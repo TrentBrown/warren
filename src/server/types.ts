@@ -420,6 +420,8 @@ export interface ServeOptions {
 	 * is then bounded only by route+id, not by liveness).
 	 */
 	runActivityCheck?: RunActivityCheck;
+	/** Take request schemes from `X-Forwarded-Proto` (see `forwarded-proto.ts`). */
+	trustForwardedProto?: boolean;
 }
 
 /**

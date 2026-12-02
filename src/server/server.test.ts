@@ -248,6 +248,25 @@ describe("startServer — lifecycle", () => {
 		expect(body.error.hint).toBe("fix it");
 	});
 
+	test("trustForwardedProto takes ctx.url's scheme from X-Forwarded-Proto", async () => {
+		const routes: Route[] = [
+			{
+				method: "GET",
+				pattern: "/origin",
+				policy: "readPublic",
+				handler: (ctx) => new Response(ctx.url.origin, { status: 200 }),
+			},
+		];
+		const headers = { "x-forwarded-proto": "https" };
+		handle = startServer(await depsFor(repos), tcpOpts({ routes }));
+		const off = await (await fetch(`${tcpUrl(handle)}/origin`, { headers })).text();
+		expect(off.startsWith("http://")).toBe(true);
+		await handle.stop();
+		handle = startServer(await depsFor(repos), tcpOpts({ routes, trustForwardedProto: true }));
+		const on = await (await fetch(`${tcpUrl(handle)}/origin`, { headers })).text();
+		expect(on).toBe(tcpUrl(handle).replace(/^http:/, "https:"));
+	});
+
 	test("handler that throws plain Error → 500 internal_error", async () => {
 		const routes: Route[] = [
 			{

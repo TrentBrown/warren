@@ -146,7 +146,7 @@ The data directory contains the database, project clones, workspaces, and the mi
 
 The Docker socket grants control over the Docker daemon. Treat the warren control-plane container as trusted operator infrastructure. Do not expose the socket to agent containers.
 
-Warren serves plain HTTP. A reverse proxy or ingress must provide TLS. Read [Security](../../SECURITY.md) before exposing an instance beyond a trusted network.
+Warren serves plain HTTP. A reverse proxy or ingress must provide TLS. Warren builds some absolute URLs, such as the GitHub App manifest's callback and setup URLs, from the request it receives, so behind a TLS-terminating proxy they carry `http://`. Set `WARREN_TRUST_FORWARDED_PROTO=1` when every request reaches warren through a proxy that sets `X-Forwarded-Proto` (Caddy, Tailscale Serve, and most ingress controllers do). Warren then takes each request's scheme from that header. Leave it unset when clients can reach warren directly, because they could forge the header. Read [Security](../../SECURITY.md) before exposing an instance beyond a trusted network.
 
 ## Diagnostics
 

@@ -135,8 +135,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 
 	// Load the operator-facing TOML config (pl-9ba1 step 7 / warren-3909).
 	const fileConfig = await loadWarrenServerConfigFromFile({ env });
-	// warren-f796: the LocalBootBackend owns the local-topology seams; warren-9a26
-	// dropped the burrow client from it (the daemon is gone).
+	// warren-f796: LocalBootBackend owns the local-topology seams (warren-9a26: no burrow client).
 	const broker = new RunEventBroker();
 
 	logger.info(
@@ -169,9 +168,8 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 	const warrenConfigs = createWarrenConfigCache();
 	const runBranchPrefixDefault = loadRunBranchPrefixFromEnv(env);
 	const previewPortRange = loadPreviewPortRangeFromEnv(env);
-	// Dialect-polymorphic allocator (warren-adfb): sqlite uses BEGIN/COMMIT
-	// + mutex; postgres adds `pg_advisory_xact_lock` for cross-process
-	// serialization. Constructed unconditionally for both dialects.
+	// Dialect-polymorphic allocator (warren-adfb): sqlite BEGIN/COMMIT + mutex; postgres adds
+	// `pg_advisory_xact_lock` for cross-process serialization. Built for both dialects.
 	const adapter = DrizzleAdapter.for(db);
 	const portAllocator = new PreviewPortAllocator(adapter, previewPortRange);
 	const previewLaunchConfig = loadPreviewLaunchConfigFromEnv(env);
@@ -232,6 +230,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 		repos,
 		logger,
 		transport: serverConfig.transport,
+		trustForwardedProto: serverConfig.trustForwardedProto,
 		previewPorts: runtimeProvider.capabilities.previewPorts,
 		...(opts.now !== undefined ? { now: opts.now } : {}),
 	});
@@ -446,6 +445,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 		auth,
 		logger,
 		runActivityCheck,
+		trustForwardedProto: serverConfig.trustForwardedProto,
 		...(mainPreamble !== undefined ? { previewProxy: mainPreamble } : {}),
 	});
 

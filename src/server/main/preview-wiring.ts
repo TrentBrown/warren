@@ -128,6 +128,8 @@ export function createPreviewAuthAndProxy(input: PreviewWiringInput): PreviewWir
 
 export interface PreviewSurfaceInput extends PreviewWiringInput {
 	readonly transport: Transport;
+	/** `WARREN_TRUST_FORWARDED_PROTO`, applied to the dedicated preview listener too. */
+	readonly trustForwardedProto?: boolean;
 }
 
 export interface PreviewSurface {
@@ -187,6 +189,7 @@ export function bootPreviewSurface(input: PreviewSurfaceInput): PreviewSurface {
 		port: bindPort,
 		proxy: previewProxy,
 		logger,
+		trustForwardedProto: input.trustForwardedProto ?? false,
 	});
 	const resolvedPort =
 		previewListener.transport.kind === "tcp" ? previewListener.transport.port : null;
