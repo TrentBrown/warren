@@ -6,6 +6,7 @@ import type { AutoMergeConfig } from "../../warren-config/pr-config.ts";
 import { type AutoOpenPrConfig, type BuildPrContentInput, buildPrContent } from "../pr.ts";
 import type { PrTemplateOverrides } from "../pr-template.ts";
 import { runAutoMergeArm } from "./auto-merge-arm.ts";
+import { isGoverned } from "./governed-delivery.ts";
 import type { ReapPipelineContext, ReapPipelineState } from "./pipeline.ts";
 import { type CloneFetchConfig, gatherPrContext, type PrContext } from "./pr-context.ts";
 import type { ReapExec } from "./types.ts";
@@ -195,6 +196,8 @@ export interface RunPrOpenInput {
 	readonly baseBranch: string | null;
 	/** Host workspace path, or `null` under K8s (PR-context git reads degrade). */
 	readonly workspacePath: string | null;
+	/** Governed delivery: describe the delivered commit, not the workspace HEAD. */
+	readonly headRef?: string;
 	readonly previewOptedIn: boolean;
 	readonly exec: ReapExec;
 	readonly emit: (kind: string, payload: unknown) => Promise<unknown>;
@@ -276,6 +279,7 @@ export async function runPrOpen(input: RunPrOpenInput): Promise<OpenedPr | null>
 		const cloneFetch = await resolveCloneFetchConfig(input);
 		const prContext = await gatherPrContext({
 			workspacePath: input.workspacePath,
+			...(input.headRef !== undefined ? { headRef: input.headRef } : {}),
 			projectPath: input.project.localPath,
 			baseBranch,
 			prompt: input.run.prompt,
@@ -373,6 +377,9 @@ export async function prOpenStep(
 	) {
 		return;
 	}
+	// Governed delivery: a PR only when the authorization asked for one and it was delivered.
+	const governed = isGoverned(ctx.run);
+	if (governed && !(state.governedOpenPr && state.delivery?.outcome === "delivered")) return;
 	// warren-45e6: a reap input without a forge (tests) skips pr_open as if disabled.
 	const forge = ctx.input.forge;
 	if (forge === undefined) return;
@@ -384,6 +391,7 @@ export async function prOpenStep(
 		branch,
 		baseBranch: ctx.baseBranch,
 		workspacePath: ctx.workspacePath,
+		...(governed && state.delivery?.commit != null ? { headRef: state.delivery.commit } : {}),
 		previewOptedIn: ctx.input.previewConfig !== undefined,
 		exec: ctx.exec,
 		emit: ctx.emit,
@@ -392,7 +400,10 @@ export async function prOpenStep(
 		setPrUrl: (id, url) => ctx.input.repos.runs.setPrUrl(id, url),
 		providerError: ctx.input.providerErrorPr?.message,
 		...(ctx.input.prTemplate !== undefined ? { prTemplate: ctx.input.prTemplate } : {}),
-		...(ctx.input.prAutoMerge !== undefined ? { prAutoMerge: ctx.input.prAutoMerge } : {}),
+		// Governed runs never arm auto-merge: the merge stays a human decision.
+		...(ctx.input.prAutoMerge !== undefined && !governed
+			? { prAutoMerge: ctx.input.prAutoMerge }
+			: {}),
 		...(ctx.input.sleep !== undefined ? { sleep: ctx.input.sleep } : {}),
 	});
 	state.prUrl = state.openedPr?.url ?? null;

@@ -50,6 +50,7 @@ import type {
 	PreviewState,
 	PullRequestLifecycle,
 	RunCostBasis,
+	RunDeliveryMode,
 	RunFailureReason,
 	RunMode,
 	RunState,
@@ -178,6 +179,7 @@ export interface RunRow {
 	/** Salvage-before-destroy (warren-cd3b): rescue branch + git bundle of a finalize_failed run's work. */
 	salvageRef: string | null;
 	salvagePath: string | null;
+	deliveryMode?: RunDeliveryMode; // governed delivery (docs/design/governed-delivery.md); absent on older servers
 	/** Per-run cost in USD (warren-a7dc), the bridge's `get_session_stats` start/end delta. Null for non-pi runtimes. */
 	costUsd: number | null;
 	costBasis: RunCostBasis; // warren-f3c3: `subscription_estimate` = estimate, not a bill

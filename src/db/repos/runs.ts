@@ -8,6 +8,9 @@ import type {
 	CloneKind,
 	PullRequestLifecycle,
 	RunCostBasis,
+	RunDeliveryAuthorization,
+	RunDeliveryMode,
+	RunDeliveryResult,
 	RunFailureReason,
 	RunMode,
 	RunRow,
@@ -17,6 +20,11 @@ import type {
 import type { DrizzleAdapter } from "./drizzle-adapter.ts";
 import { fixAttemptHistoryByPrUrl, listPrCandidatesByProject } from "./runs-ci-fixer.ts";
 import { deleteNeverStarted } from "./runs-delete.ts";
+import {
+	initialDeliveryColumns,
+	setDeliveryAuthorization,
+	setDeliveryResult,
+} from "./runs-delivery.ts";
 import {
 	type RunOutcomeFacts,
 	setOutcomeFacts as setOutcomeFactsBody,
@@ -65,15 +73,10 @@ export interface CreateRunInput {
 	trigger: string;
 	sandboxId?: string | null;
 	sandboxRunId?: string | null;
-	/** Worker hosting the burrow (warren-135b); denormalized for run routing. */
-	workerId?: string | null;
+	workerId?: string | null; // burrow host (warren-135b), denormalized for routing
 	/** Seeds issue back-link (pl-bb70 step 3); null = no seed. */
 	seedId?: string | null;
-	/**
-	 * Run mode (pl-0344 step 1 / warren-67b6). `batch` (default) is the
-	 * historical single-shot run; `interactive` is the respawn-per-turn
-	 * primitive (warren-1117). Fixed at run-create time.
-	 */
+	/** Run mode (pl-0344 / warren-67b6); `batch` default, fixed at run-create time. */
 	mode?: RunMode;
 	/** Continuation/replicate back-link (warren-4b11 / warren-e96f); null for root runs. */
 	parentRunId?: string | null;
@@ -93,6 +96,8 @@ export interface CreateRunInput {
 	model?: string | null;
 	/** Cost basis (warren-f3c3); defaults to `api`. */
 	costBasis?: RunCostBasis;
+	/** Delivery mode (docs/design/governed-delivery.md); default `standard`. */
+	deliveryMode?: RunDeliveryMode;
 	/** Queued-instant override (warren-0af9); defaults to the wall clock at insert. */
 	now?: Date;
 }
@@ -168,6 +173,7 @@ export class RunsRepo {
 			deletions: null,
 			salvageRef: null,
 			salvagePath: null,
+			...initialDeliveryColumns(input.deliveryMode),
 			costUsd: null,
 			costBasis,
 			tokensInput: null,
@@ -312,6 +318,14 @@ export class RunsRepo {
 
 	markReaped(id: string, at: Date = new Date()): Promise<void> {
 		return markReaped(this.adapter, id, at);
+	}
+
+	/** Governed delivery (runs-delivery.ts): guarded authorization; null ⇒ guard refused. */
+	setDeliveryAuthorization(id: string, auth: RunDeliveryAuthorization | null) {
+		return setDeliveryAuthorization(this.adapter, id, auth);
+	}
+	setDeliveryResult(id: string, result: RunDeliveryResult): Promise<void> {
+		return setDeliveryResult(this.adapter, id, result);
 	}
 
 	async markRunning(id: string, now: Date = new Date()): Promise<RunRow> {

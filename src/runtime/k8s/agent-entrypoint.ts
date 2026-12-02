@@ -58,6 +58,7 @@
  * a real agent binary, or a real network.
  */
 
+import { homedir } from "node:os";
 import { extractAgentEventEnvelope } from "../../core/event-envelope.ts";
 import {
 	type AdapterRuntimeEvent,
@@ -259,6 +260,7 @@ export async function runAgent(
 		await runtime.prepareWorkspace({
 			runId: env.runId,
 			workspacePath: env.workspacePath,
+			homePath: homedir(), // $HOME: the agent image's private HOME (/tmp), not /workspace
 			frontmatter: ctx.frontmatter,
 		});
 	}

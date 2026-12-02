@@ -82,6 +82,7 @@ export const LOCAL_PROVIDER_CAPABILITIES: RuntimeCapabilities = Object.freeze({
 	enforcedResourceLimits: true,
 	workspaceArchive: true,
 	workspaceGc: true,
+	governedDelivery: true, // exact-commit push (docs/design/governed-delivery.md)
 });
 
 export class LocalProvider implements RuntimeProvider {

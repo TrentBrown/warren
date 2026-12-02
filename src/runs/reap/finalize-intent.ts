@@ -8,11 +8,20 @@
 import { mintGitCredential } from "../../forge/credentials.ts";
 import type { FinalizeIntent, FinalizeResult, RunHandle } from "../../runtime/contract.ts";
 import type { GitSpawnCredential } from "../../workspace/git/credential-env.ts";
+import { deliveryIntentFor, type GovernedPlan } from "./governed-delivery.ts";
 import type { ReapPipelineContext } from "./pipeline.ts";
 import { seededArtifactResetPaths } from "./seed-reset.ts";
 
-/** Build the seam handle + neutral intent, then run the §4 finalize. */
-export async function runProviderFinalize(ctx: ReapPipelineContext): Promise<FinalizeResult> {
+/**
+ * Build the seam handle + neutral intent, then run the §4 finalize. A
+ * governed run (`plan` set, docs/design/governed-delivery.md) gets
+ * `push: false`, no artifact merges / bookkeeping commits / seeded resets, and
+ * a `delivery` intent; its push credential is minted only when deliverable.
+ */
+export async function runProviderFinalize(
+	ctx: ReapPipelineContext,
+	plan?: GovernedPlan,
+): Promise<FinalizeResult> {
 	const handle: RunHandle = {
 		runId: ctx.run.id,
 		sandboxId: ctx.run.sandboxId as string, // non-null in the pipeline branch (reapRun guards it)
@@ -27,12 +36,15 @@ export async function runProviderFinalize(ctx: ReapPipelineContext): Promise<Fin
 	// closed as a `branch_push` stage failure on a private repo — rather than
 	// skipping the merges wholesale.
 	let gitCredential: GitSpawnCredential | undefined;
-	if (ctx.input.forge !== undefined) {
+	if (ctx.input.forge !== undefined && (plan === undefined || plan.deliver)) {
 		try {
 			gitCredential = await mintGitCredential(ctx.input.forge, ctx.project.gitUrl);
 		} catch (err) {
 			await ctx.fail("branch_push", err);
 		}
+	}
+	if (plan !== undefined) {
+		return ctx.provider.finalize(handle, governedIntent(ctx, plan, gitCredential));
 	}
 	const intent: FinalizeIntent = {
 		branch: ctx.branch ?? "",
@@ -49,4 +61,24 @@ export async function runProviderFinalize(ctx: ReapPipelineContext): Promise<Fin
 		...(ctx.baseBranch !== null ? { baseBranch: ctx.baseBranch } : {}),
 	};
 	return ctx.provider.finalize(handle, intent);
+}
+
+/**
+ * The governed intent: legacy `push: false` (an older backend pushes nothing),
+ * no merges / bookkeeping commits / seeded resets, plus the `delivery` intent.
+ */
+function governedIntent(
+	ctx: ReapPipelineContext,
+	plan: GovernedPlan,
+	gitCredential: GitSpawnCredential | undefined,
+): FinalizeIntent {
+	return {
+		branch: ctx.branch ?? "",
+		push: false,
+		artifacts: [],
+		commit: [],
+		delivery: deliveryIntentFor(plan),
+		...(gitCredential !== undefined ? { gitCredential } : {}),
+		...(ctx.baseBranch !== null ? { baseBranch: ctx.baseBranch } : {}),
+	};
 }

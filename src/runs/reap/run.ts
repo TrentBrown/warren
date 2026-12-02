@@ -6,6 +6,7 @@ import { lifecycleBus } from "../lifecycle-bus.ts";
 import { isInfraLostRunFailure } from "../retry/infra-lost-retry.ts";
 import { bindBridgeLogger } from "../stream/index.ts";
 import { runWorkspaceDestroy } from "./destroy.ts";
+import { isGoverned, settleGovernedSkip } from "./governed-delivery.ts";
 import { classifyInfraLoss, infraLossEventPayload, REAP_INFRA_LOSS_KIND } from "./infra-loss.ts";
 import { createPipelineState, runReapPipeline } from "./pipeline.ts";
 import { detectTerminalProviderError, providerErrorEventPayload } from "./provider-error.ts";
@@ -34,7 +35,8 @@ export async function reapRun(input: ReapRunInput): Promise<ReapRunResult> {
 		return buildAlreadyTerminalResult(run);
 	}
 
-	// warren-7116: runtime-terminal edge (before any reap work) — first-write-wins.
+	// warren-7116: runtime-terminal edge (before any reap work) — first-write-wins. It also
+	// freezes a governed run's delivery authorization (runs-delivery.ts guard).
 	if (run.startedAt !== null) {
 		await input.repos.runs.markAgentEnded(run.id, now());
 	}
@@ -147,9 +149,8 @@ export async function reapRun(input: ReapRunInput): Promise<ReapRunResult> {
 		outcome: pipelineInput.outcome,
 	});
 
-	// warren-4e2a: a spawn-exec failure produced zero agent work — skip the
-	// seeds commit + branch push (same posture as never_started; the push
-	// would pollute the repo). `inferFailureReason` classifies it below.
+	// warren-4e2a: a spawn-exec failure produced zero agent work — skip the seeds commit +
+	// branch push (as never_started). `inferFailureReason` classifies it below.
 	const spawnExecFailed =
 		stateOnEntry !== "queued" &&
 		input.outcome === "failed" &&
@@ -189,6 +190,7 @@ export async function reapRun(input: ReapRunInput): Promise<ReapRunResult> {
 		});
 	}
 
+	await settleGovernedSkip({ run, input, emit, log, now, state, stateOnEntry, spawnExecFailed });
 	// Flip succeeded→failed: dropped_commit (72b9), ref-dispatch no_changes (ba08;
 	// fresh-branch no-ops stay succeeded/89b0), provider_error (edc3), finalize_failed (495d).
 	const finalizeFailed = state.finalizeFailed && input.outcome === "succeeded";
@@ -295,6 +297,7 @@ export async function reapRun(input: ReapRunInput): Promise<ReapRunResult> {
 			runId: run.id,
 			workspacePath,
 			baseBranch,
+			rescuePush: !isGoverned(run), // governed: bundle only, nothing unreviewed to origin
 			...(input.salvageDir !== undefined ? { salvageDir: input.salvageDir } : {}),
 			...(gitCredential !== undefined ? { gitCredential } : {}),
 			exec,
@@ -395,10 +398,8 @@ export async function reapRun(input: ReapRunInput): Promise<ReapRunResult> {
 		fail: (step, err) => fail(step, err),
 	});
 
-	// warren-9b77: persist the destruction warren-side so the fallback GC
-	// sweep and the `/readyz` stale-workspace diagnostic never re-strand
-	// this workspace. Best-effort like the destroy itself — a bookkeeping
-	// failure surfaces as an event and the GC simply reclaims it later.
+	// warren-9b77: persist the destruction so the fallback GC + `/readyz` diagnostic never
+	// re-strand it. Best-effort: a failure surfaces as an event; the GC reclaims it later.
 	if (workspaceDestroyed && run.sandboxId !== null) {
 		try {
 			await input.repos.runs.clearBurrowIdForWorkspace(run.sandboxId);
@@ -416,9 +417,7 @@ export async function reapRun(input: ReapRunInput): Promise<ReapRunResult> {
 	// consumer sees the settled summary (the hook warren-df3e subscribes
 	// to). No-op unless a bus is installed with a subscriber.
 	const bus = lifecycleBus();
-	// warren-bc9c: persist the push as a real event row so delivery
-	// analytics can time the push -> PR-open gap; independent of the
-	// bus guard so the row exists even with no bus installed.
+	// warren-bc9c: persist the push as an event row (push -> PR-open analytics), bus or not.
 	if (state.branchPushed && branch !== null) {
 		await emit("reap.branch_pushed", { branch, baseBranch, commitsAhead: state.commitsAhead });
 	}

@@ -293,7 +293,11 @@ describe("runWorkspaceInit", () => {
 		for (const pattern of [".pi/sessions/", ".warren/agent.json", ".gitconfig.burrow"]) {
 			expect(body).toContain(`\n${pattern}\n`);
 		}
-		expect(body).not.toContain(".claude/");
+		// Never the broad `.claude/` prefix (it would eat tracked files); only the
+		// exact credential file is excluded (governed-delivery workspace hygiene).
+		const lines = body.split("\n");
+		expect(lines).not.toContain(".claude/");
+		expect(lines).toContain(".claude/.credentials.json");
 	});
 
 	test("refuses a seed path that escapes the workspace", async () => {

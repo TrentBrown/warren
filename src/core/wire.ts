@@ -59,6 +59,7 @@ export type RunMode = (typeof RUN_MODES)[number];
 export * from "./wire-actor.ts";
 // Cost-basis vocabulary (warren-f3c3) lives in ./wire-cost.ts (file-size budget).
 export * from "./wire-cost.ts";
+export * from "./wire-delivery.ts";
 // The steering-inbox vocabulary (warren-3d0b) lives in ./wire-inbox.ts.
 export * from "./wire-inbox.ts";
 // The analytics-insight vocabulary (warren-be04) lives in
@@ -66,10 +67,9 @@ export * from "./wire-inbox.ts";
 export * from "./wire-insight.ts";
 // The ops-overview window vocabulary (warren-7194) lives in ./wire-ops.ts.
 export * from "./wire-ops.ts";
-// The runtime-id vocabulary (warren-c4be) lives in ./wire-runtime.ts
-// (file-size budget); re-exported for one canonical home.
+// The runtime-id vocabulary (warren-c4be) lives in ./wire-runtime.ts.
 export * from "./wire-runtime.ts";
-// The IssueTracker seam vocabulary (warren-6c29) lives in ./wire-tracker.ts.
+// IssueTracker (warren-6c29) and governed-delivery vocabularies: sibling modules.
 export * from "./wire-tracker.ts";
 
 /**

@@ -21,4 +21,6 @@ export interface InstanceFactsResponse {
 	dbBackend?: "sqlite" | "postgres" | null;
 	uptimeSeconds?: number;
 	admission?: InstanceAdmissionFacts | null;
+	/** Operator-only. A missing field means unsupported (older builds). */
+	capabilities?: { governedDelivery: boolean };
 }

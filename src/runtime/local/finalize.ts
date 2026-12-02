@@ -17,11 +17,8 @@
  * mirror), keeping reap core free of backend concerns. The in-process engine
  * resolves the target off its run store and reads straight off the host FS.
  *
- * - **Event capture**: the merge functions emit ~10 per-record kinds
- *   (`mulch.record.*`, `seeds.closed/created`, `seeds.plan_mirrored`,
- *   `reap.seeds_committed`) plus per-line/stage `reap_failed`. finalize
- *   hands them a COLLECTING emit/fail that appends `{kind, payload}` to
- *   `FinalizeResult.events` for the domain to re-emit; counts ride the deltas.
+ * - **Event capture**: the merge functions' ~10 per-record kinds plus `reap_failed`
+ *   are COLLECTED into `FinalizeResult.events` for the domain to re-emit.
  * - **Merge vs commit gating**: `intent.artifacts` gates the three merges;
  *   `commit` (default = the merge set) gates the seeds bookkeeping commit.
  * - **Deliberately NOT here** (domain-owned, §4): PR-open / preview /
@@ -53,9 +50,11 @@ import type {
 	FinalizeStageOutcome,
 } from "../contract.ts";
 import { finalizeCommitStage, finalizeMergeStage } from "../contract.ts";
+import type { FinalizeDeliveryResult } from "../contract-delivery.ts";
 import { RuntimeProviderError } from "../errors.ts";
 import { collectMulchUsageEvent } from "../mulch-usage.ts";
 import { PUSH_REJECTED_EVENT, parsePushRejection } from "../push-rejection.ts";
+import { finalizeGovernedLocal } from "./finalize-governed.ts";
 import { finalizeSeedReset } from "./finalize-seed-reset.ts";
 
 /** Clone-relative (posix) tracker paths — the delta `path` fields + read-back keys. */
@@ -66,11 +65,7 @@ const SEEDS_PLANS_REL = ".seeds/plans.jsonl";
 /** The merge helpers ignore `emit`'s return row, so a placeholder cast is sound. */
 const DISCARDED_EVENT_ROW = {} as unknown as EventRow;
 
-/**
- * Collects the merge functions' `emit`/`fail` emissions into
- * `FinalizeResult.events` so the domain can re-emit them (warren-1f56); `fail`
- * mirrors reap's `reap_failed` payload shape (`{step, message[, path]}`).
- */
+/** Collects `emit`/`fail` into `FinalizeResult.events` (warren-1f56; `reap_failed` shape). */
 class EventCollector {
 	readonly events: FinalizeEvent[] = [];
 	emit = async (kind: string, payload: unknown): Promise<EventRow> => {
@@ -104,29 +99,20 @@ class StageTrail {
 	}
 }
 
-/** Injectable disk/shell seam so tests drive finalize without touching a real FS. */
+/** Injectable disk/shell seam (tests drive finalize without a real FS). */
 export interface FinalizeDeps {
 	readonly fs?: ReapFs;
 	readonly exec?: ReapExec;
 }
 
-/**
- * The finalize TARGET the pipeline runs against (warren-413d): a live
- * workspace path plus a tracker-file reader. The in-process backend resolves
- * the path off its run store and reads tracker files straight off the host
- * FS — the workspace is a local worktree.
- */
+/** The finalize TARGET (warren-413d): a live workspace path plus a tracker-file reader. */
 export interface FinalizeTarget {
 	readonly workspacePath: string;
 	/** Read a workspace-relative tracker file; `null` when absent. */
 	readonly readTracker: (relPath: string) => Promise<string | null>;
 }
 
-/**
- * The finalize pipeline over an already-resolved target (warren-413d). The
- * in-process LocalProvider calls this directly with its store-resolved
- * workspace path + host-FS tracker reads.
- */
+/** The finalize pipeline over an already-resolved target (warren-413d). */
 export async function finalizeLocalWorkspace(
 	target: FinalizeTarget,
 	intent: FinalizeIntent,
@@ -166,7 +152,7 @@ export async function finalizeLocalWorkspace(
 
 	await finalizeSeedReset(intent, workspacePath, fs, exec, trail, collector);
 
-	const push = await finalizePush(intent, workspacePath, exec, trail, collector);
+	const { push, delivery } = await pushStage(intent, workspacePath, exec, trail, collector);
 	const prBranch =
 		push.pushed && push.commitsAhead !== null && push.commitsAhead > 0 ? intent.branch : null;
 
@@ -184,16 +170,13 @@ export async function finalizeLocalWorkspace(
 			...(plans !== undefined ? { plans } : {}),
 		},
 		prBranch,
+		...(delivery !== undefined ? { delivery } : {}),
 		stages: trail.outcomes,
 		events: collector.events,
 	};
 }
 
-/**
- * Resolve the host project-clone path the merges write into. `""` (unused
- * sentinel) when `artifacts` is empty; otherwise the hint is mandatory — the
- * local backend cannot merge without it (mirrors `create()`'s `hostClonePathHint`).
- */
+/** The host clone path the merges write into; `""` when `artifacts` is empty, else required. */
 function resolveClonePath(intent: FinalizeIntent, artifacts: Set<string>): string {
 	if (artifacts.size === 0) return "";
 	const hint = intent.projectClonePathHint;
@@ -238,11 +221,7 @@ async function finalizeMulch(
 	}
 }
 
-/**
- * Read back the post-merge body of every domain file the workspace carried,
- * scoped to the expertise files `mergeMulch` iterated so untouched project
- * domains never leak into the delta.
- */
+/** Post-merge bodies of the workspace's mulch domains only (untouched domains never leak). */
 async function readMergedMulchFiles(
 	workspacePath: string,
 	clonePath: string,
@@ -369,12 +348,9 @@ const NO_PUSH: PushOutcome = {
 };
 
 /**
- * The base ref `commits_ahead` counts from, resolved BEFORE the push: the
- * intent's `baseBranch` as-is, except on a ref-dispatch repair run where the
- * pre-push tip of `origin/<baseBranch>` must be pinned to a SHA first (see
- * `repairBaseTrackingRef`). `null` ⇒ no `baseBranch`, count skipped; an
- * `error` ⇒ the tracking ref could not be resolved, count fails (never a
- * structural `0`).
+ * The `commits_ahead` base, resolved BEFORE the push: `baseBranch`, or on a repair run the
+ * pre-push `origin/<base>` SHA (`repairBaseTrackingRef`). `null` ⇒ count skipped; `error` ⇒
+ * the tracking ref is unresolvable and the count fails (never a structural `0`).
  */
 type CountBase = { ref: string } | { error: unknown } | null;
 
@@ -397,6 +373,37 @@ async function resolveCountBase(
 	} catch (err) {
 		return { error: err };
 	}
+}
+
+/** The push stage: governed intents push the authorized commit (./finalize-governed.ts). */
+async function pushStage(
+	intent: FinalizeIntent,
+	workspacePath: string,
+	exec: ReapExec,
+	trail: StageTrail,
+	collector: EventCollector,
+): Promise<{ push: PushOutcome; delivery?: FinalizeDeliveryResult }> {
+	if (intent.delivery === undefined) {
+		return { push: await finalizePush(intent, workspacePath, exec, trail, collector) };
+	}
+	const base = await resolveCountBase(intent, workspacePath, exec);
+	const countBase = base !== null && "ref" in base ? base.ref : null;
+	const g = await finalizeGovernedLocal(
+		{ ...intent, delivery: intent.delivery },
+		countBase,
+		workspacePath,
+		exec,
+		{ trail, collector },
+	);
+	return {
+		push: {
+			...NO_PUSH,
+			pushed: g.pushed,
+			commitsAhead: g.commitsAhead,
+			commitsAheadBase: g.commitsAheadBase,
+		},
+		delivery: g.delivery,
+	};
 }
 
 /**

@@ -116,6 +116,31 @@ export const RAW_FAILURE_EVENT_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Governed-delivery events (docs/design/governed-delivery.md). The run
+ * projection redacts `deliveryAuthorization` and `deliveryResult` (operator
+ * intent, raw push stderr, host paths), so the public stream must not
+ * republish them. A spectator keeps only the closed-vocabulary `outcome` and
+ * `reason`: the fact that a delivery was authorized, delivered, withheld or
+ * failed.
+ */
+export const DELIVERY_EVENT_KINDS: ReadonlySet<string> = new Set([
+	"delivery.authorized",
+	"delivery.authorization_revoked",
+	"reap.delivery_delivered",
+	"reap.delivery_withheld",
+	"reap.delivery_failed",
+]);
+
+function sanitizeDeliveryPayload(payload: unknown): Record<string, unknown> {
+	if (typeof payload !== "object" || payload === null) return {};
+	const { outcome, reason } = payload as Record<string, unknown>;
+	return {
+		...(typeof outcome === "string" ? { outcome } : {}),
+		...(typeof reason === "string" ? { reason } : {}),
+	};
+}
+
+/**
  * The body half of the body/log split for {@link RAW_FAILURE_EVENT_KINDS}:
  * keep every field except `path` (stripped — no marker, the field existing
  * at all is operator-only shape) and the free-text carriers `message` and
@@ -215,6 +240,9 @@ export function projectEvent<T extends ProjectableEvent>(
 ): T | null {
 	if (!isPublicOnly(actor)) return row;
 	if (INTERNAL_EVENT_KINDS.has(row.kind)) return null;
+	if (DELIVERY_EVENT_KINDS.has(row.kind)) {
+		return { ...row, payloadJson: sanitizeDeliveryPayload(row.payloadJson) };
+	}
 	const payload = RAW_FAILURE_EVENT_KINDS.has(row.kind)
 		? sanitizeFailurePayload(row.payloadJson)
 		: row.payloadJson;

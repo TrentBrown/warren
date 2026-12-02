@@ -27,6 +27,7 @@ import { validateTargetBranch } from "../target-branch.ts";
 import { readCachedAgent, readProjectDefaults, resolveOverride } from "./agent-cache.ts";
 import { injectWarrenCallbackEnv } from "./callback-env.ts";
 import { resolveContinuationRef, resolveExistingBranch } from "./continuation.ts";
+import { validateDeliveryMode } from "./delivery-mode.ts";
 import { writeDispatchContext } from "./dispatch-context.ts";
 import { injectGitIdentityEnv, warnIfGitIdentityUnconfigured } from "./git-identity.ts";
 import {
@@ -90,6 +91,13 @@ async function dispatchRun(input: SpawnRunInput): Promise<SpawnRunResult> {
 	const existingBranch = await resolveExistingBranch(input, project);
 	const baseRefField = existingBranch ?? input.ref;
 	const pushTarget = existingBranch ?? targetBranch;
+	validateDeliveryMode({
+		deliveryMode: input.deliveryMode,
+		capabilities: input.runtimeProvider.capabilities,
+		pushTarget,
+		defaultBranch: project.defaultBranch,
+		...(baseRefField !== undefined ? { baseRef: baseRefField } : {}),
+	});
 
 	const baseAgent = readCachedAgent(agentRow.renderedJson, agentRow.name);
 	const burrowConfig = parseBurrowConfig(baseAgent.sections.burrow_config);
@@ -218,6 +226,7 @@ async function dispatchRun(input: SpawnRunInput): Promise<SpawnRunResult> {
 		// warren-aaf7: freeze the base-commit pin so the projections can echo
 		// it; the PR base resolution (reap) reads `ref` only, never this.
 		...(input.baseCommit !== undefined ? { baseCommit: input.baseCommit } : {}),
+		...(input.deliveryMode !== undefined ? { deliveryMode: input.deliveryMode } : {}),
 		now: input.now?.(),
 	});
 	// warren-a0a2: expose the run id the instant the row exists so the cron
@@ -250,6 +259,7 @@ async function dispatchRun(input: SpawnRunInput): Promise<SpawnRunResult> {
 	);
 
 	const runEnv = composeRunEnv(run.id, projectDefaults?.qualityGate, input.serverEnv);
+	if (input.deliveryMode === "governed") runEnv.WARREN_DELIVERY_MODE = "governed"; // pod salvage
 
 	// warren-b802: per-project runtime override (planner stays 'builtin').
 	const runtimeOverride = interactiveRuntimeOverride(agent.name, projectDefaults);

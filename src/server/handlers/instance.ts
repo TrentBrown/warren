@@ -35,6 +35,9 @@ export function instanceFactsHandler(
 			authMode: resolveAuthKind(env),
 			dbBackend: deps.db?.dialect ?? null,
 			uptimeSeconds: process.uptime(),
+			// Governed delivery (docs/design/governed-delivery.md): the boot-resolved
+			// provider's own capability, so the answer is what dispatch enforces.
+			governedDelivery: deps.runtimeProvider?.capabilities.governedDelivery === true,
 		});
 		// Body varies with Authorization; Vary keeps a shared cache from
 		// serving the operator body to an anonymous visitor.

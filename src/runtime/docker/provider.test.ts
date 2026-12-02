@@ -36,6 +36,7 @@ describe("DockerProvider", () => {
 		expect(provider.capabilities.networkPolicy).toBe("coarse");
 		expect(provider.capabilities.previewPorts).toBe(false);
 		expect(provider.capabilities.midRunSteering).toBe(true);
+		expect(provider.capabilities.governedDelivery).toBe(true);
 	});
 
 	test("reports kind docker (warren-e1f1)", () => {

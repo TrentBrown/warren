@@ -10,6 +10,7 @@
 import type { Route, RouteHandler, RoutePolicy, ServerDeps } from "../types.ts";
 import { getAgentHandler, listAgentsHandler } from "./agents.ts";
 import { healAlertHandler } from "./alerts.ts";
+import { isApiPath } from "./api-paths.ts";
 import { readyzHandler } from "./diagnostics.ts";
 import { listEventsHandler } from "./events-query.ts";
 import { streamLifecycleEventsHandler } from "./events-stream.ts";
@@ -50,6 +51,7 @@ import {
 } from "./projects.ts";
 import { getProjectWarrenConfigHandler } from "./projects.warren-config.ts";
 import {
+	authorizeDeliveryHandler,
 	cancelRunHandler,
 	createRunHandler,
 	getRunFinalizeIntentHandler,
@@ -65,6 +67,7 @@ import {
 	postRunSalvageHandler,
 	previewLoginHandler,
 	previewTeardownHandler,
+	revokeDeliveryHandler,
 	steerRunHandler,
 	streamRunEventsHandler,
 } from "./runs/index.ts";
@@ -118,8 +121,8 @@ interface RouteEntry {
  *   unread rows and flips them to delivered), so an anonymous poll would
  *   silently drain the operator's steering queue.
  * - `dispatch` — starts or steers agent work: the run and plan-run
- *   lifecycle, the trigger fire, the pod's finalize callback, and the
- *   `/alerts/heal` intake (a webhook that dispatches a healer run).
+ *   lifecycle (incl. governed delivery authorization), the trigger fire, the
+ *   pod's finalize callback, and the `/alerts/heal` healer-dispatch webhook.
  * - `admin` — instance-level mutation: registering / deleting / refreshing
  *   projects and the agent registry.
  *
@@ -337,6 +340,21 @@ const ROUTE_TABLE: readonly RouteEntry[] = [
 	},
 	{ method: "POST", pattern: "/runs/:id/steer", policy: "dispatch", build: steerRunHandler },
 	{ method: "POST", pattern: "/runs/:id/cancel", policy: "dispatch", build: cancelRunHandler },
+	// Governed delivery (docs/design/governed-delivery.md): bind one exact commit to
+	// the run's pinned branch while the agent is live. Run-scoped tokens never reach it.
+	{
+		method: "POST",
+		pattern: "/runs/:id/delivery-authorization",
+		policy: "dispatch",
+		build: authorizeDeliveryHandler,
+	},
+	// Revoke the binding under the same liveness rules.
+	{
+		method: "DELETE",
+		pattern: "/runs/:id/delivery-authorization",
+		policy: "dispatch",
+		build: revokeDeliveryHandler,
+	},
 	// warren-e1b0: POST, not GET — the bearer rides the `Authorization`
 	// header like every other /runs route instead of a `?token=` query
 	// string that would land in history / Referer / proxy logs.
@@ -397,48 +415,8 @@ export function buildApiRoutes(deps: ServerDeps): Route[] {
 	}));
 }
 
-/**
- * Top-level prefixes the API claims. Any pathname under one of these is
- * an API request: it requires auth (except `/healthz`, see
- * `isAuthExempt`) and the SPA fallback in `ui.ts` refuses to serve
- * `index.html` for it. Kept in sync with `ROUTE_TABLE` by hand — the
- * router patterns are richer than prefixes (`/agents/:name`,
- * `/runs/:id/events`) so we can't derive these without either parsing
- * the patterns or duplicating the policy.
- */
-export const API_PREFIXES: readonly string[] = [
-	"/agents",
-	"/alerts",
-	"/analytics",
-	"/projects",
-	"/runs",
-	"/healthz",
-	"/readyz",
-	"/version",
-	"/metrics",
-	"/ops",
-	"/preview",
-	"/plan-runs",
-	"/whoami",
-	// warren-2eec: instance facts surface (`GET /instance`).
-	"/instance",
-	"/github-app",
-	"/setup", // warren-48f8: the setup-handoff redemption page (an API path, not SPA).
-	"/events",
-	"/extensions", // warren-1b40: the judge export proxy surface.
-	"/forge", // warren-2601: installation repo listing for the Add Project picker.
-];
-
-/**
- * True iff `pathname` is one of the API surfaces above. Cheap prefix
- * scan — a handful of entries, no allocations on the hot path.
- */
-export function isApiPath(pathname: string): boolean {
-	for (const prefix of API_PREFIXES) {
-		if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return true;
-	}
-	return false;
-}
+// The API prefix list + `isApiPath` live in ./api-paths.ts (file-size budget).
+export { API_PREFIXES, isApiPath } from "./api-paths.ts";
 
 /**
  * API paths the auth gate skips entirely — derived from the routes whose

@@ -191,6 +191,7 @@ export const K8S_PROVIDER_CAPABILITIES: RuntimeCapabilities = Object.freeze({
 	enforcedResourceLimits: true,
 	workspaceArchive: false,
 	workspaceGc: false,
+	governedDelivery: true, // in-pod finalize pushes delivery.commit (finalize-collect.ts)
 });
 
 export { defaultCoreApiFactory } from "./core-api-factory.ts";

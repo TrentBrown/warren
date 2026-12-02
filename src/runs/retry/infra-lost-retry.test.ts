@@ -63,6 +63,7 @@ interface Harness {
 		/** Extra frontmatter frozen onto the run, beside the cap. */
 		frontmatter?: Record<string, unknown>;
 		failureReason?: "sandbox_run_lost" | "crashed" | "provider_error" | "preempted";
+		deliveryMode?: "standard" | "governed";
 	}) => Promise<RunRow>;
 }
 
@@ -95,6 +96,7 @@ async function setup(): Promise<Harness> {
 				trigger: "manual",
 				...(over.seedId !== undefined ? { seedId: over.seedId } : {}),
 				...(over.retryOf !== undefined ? { retryOf: over.retryOf } : {}),
+				...(over.deliveryMode !== undefined ? { deliveryMode: over.deliveryMode } : {}),
 				now: NOW,
 			});
 			await repos.runs.markRunning(run.id, NOW);
@@ -238,6 +240,14 @@ describe("infra-lost run auto-retry (warren-4af7)", () => {
 		expect(h.spawnCalls).toHaveLength(0);
 		const decision = await decideInfraLostRetry(h.repos, original);
 		expect(decision.skip).toBe("already_retried");
+	});
+
+	test("governed infra-lost run → no retry (its controller owns continuation)", async () => {
+		const governed = await h.run({ deliveryMode: "governed" });
+		const decision = await decideInfraLostRetry(h.repos, governed);
+		expect(decision).toMatchObject({ retry: false, skip: "governed_delivery" });
+		await hookFor(h)(governed.id);
+		expect(h.spawnCalls).toHaveLength(0);
 	});
 
 	test("non-infra-lost failure → no retry", async () => {

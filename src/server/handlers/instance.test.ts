@@ -29,6 +29,7 @@ interface InstanceBody {
 		maxPendingPods: number;
 		maxProjectConcurrency: number | null;
 	} | null;
+	capabilities?: { governedDelivery: boolean };
 }
 
 const SECRET_MARKERS = [
@@ -69,8 +70,8 @@ describe("GET /instance", () => {
 		await db.close();
 	});
 
-	async function serve(auth: AuthProvider): Promise<string> {
-		const deps = await depsFor(repos, new FakeProvider());
+	async function serve(auth: AuthProvider, provider = new FakeProvider()): Promise<string> {
+		const deps = await depsFor(repos, provider);
 		handle = startServer(
 			{ ...deps, db },
 			{
@@ -98,6 +99,28 @@ describe("GET /instance", () => {
 		// Local runtime: admission caps are K8s-only knobs, so they stay null.
 		expect(body.admission).toBeNull();
 		expectNoSecrets(body);
+	});
+
+	test("advertises governedDelivery from the active provider (docs/design/governed-delivery.md)", async () => {
+		const base = await serve(bearerAuth(TOKEN));
+		const res = await fetch(`${base}/instance`, {
+			headers: { authorization: `Bearer ${TOKEN}` },
+		});
+		const body = (await res.json()) as InstanceBody;
+		expect(body.capabilities).toEqual({ governedDelivery: true });
+	});
+
+	test("reports governedDelivery false when the provider does not declare it", async () => {
+		const provider = new FakeProvider();
+		Object.defineProperty(provider, "capabilities", {
+			value: { ...provider.capabilities, governedDelivery: undefined },
+		});
+		const base = await serve(bearerAuth(TOKEN), provider);
+		const res = await fetch(`${base}/instance`, {
+			headers: { authorization: `Bearer ${TOKEN}` },
+		});
+		const body = (await res.json()) as InstanceBody;
+		expect(body.capabilities).toEqual({ governedDelivery: false });
 	});
 
 	test("reduces to the static projection for a public spectator", async () => {

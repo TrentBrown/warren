@@ -101,6 +101,8 @@ export const PUBLIC_RUN_FIELDS = [
 	"previewPort",
 	"previewStartedAt",
 	"previewLastHitAt",
+	// Governed delivery: the dispatch-time mode is a label of the same class as `mode`.
+	"deliveryMode",
 ] as const satisfies readonly (keyof RunRow)[];
 
 /**
@@ -115,6 +117,9 @@ export const PUBLIC_RUN_FIELDS = [
  * - `previewFailureMessage` — free text carrying a subprocess stderr tail.
  * - `salvagePath` — a host filesystem path (warren-cd3b); internal topology,
  *   same posture as the runtime handles.
+ * - `deliveryAuthorization` / `deliveryResult` — governed-delivery control
+ *   state and evidence (docs/design/governed-delivery.md). They carry operator
+ *   intent and raw push stderr, so they are operator-only.
  */
 export const REDACTED_RUN_FIELDS = [
 	"renderedAgentJson",
@@ -123,6 +128,8 @@ export const REDACTED_RUN_FIELDS = [
 	"workerId",
 	"previewFailureMessage",
 	"salvagePath",
+	"deliveryAuthorization",
+	"deliveryResult",
 ] as const satisfies readonly (keyof RunRow)[];
 
 /** A run row as a `readPublic`-only caller sees it. */

@@ -78,6 +78,8 @@ export async function setup(
 		priorRetries?: number;
 		/** Stamp the failed run itself as a dispatched provider retry (default: `priorRetries > 0`). */
 		stampFailedRun?: boolean;
+		/** Delivery mode of the failed run (docs/design/governed-delivery.md). */
+		deliveryMode?: "standard" | "governed";
 	} = {},
 ): Promise<Fixture> {
 	const db = await openDatabase({ path: ":memory:" });
@@ -105,6 +107,7 @@ export async function setup(
 		sandboxRunId: "run_zzzzzzzzzzzz",
 		...(opts.seedId !== null ? { seedId: opts.seedId ?? "warren-339d" } : {}),
 		...(ancestorId !== null ? retryLinks(ancestorId) : {}),
+		...(opts.deliveryMode !== undefined ? { deliveryMode: opts.deliveryMode } : {}),
 	});
 	await repos.runs.markRunning(run.id);
 	await repos.runs.finalize(run.id, "failed", new Date(), "provider_error");

@@ -54,6 +54,7 @@ describe("K8sProvider", () => {
 			enforcedResourceLimits: true,
 			workspaceArchive: false,
 			workspaceGc: false,
+			governedDelivery: true,
 		});
 	});
 

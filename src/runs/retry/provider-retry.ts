@@ -274,9 +274,9 @@ async function maybeRetryProviderError(
 	if (run.failureReason !== "provider_error") return;
 	const projectId = run.projectId;
 	if (projectId === null) return;
-	// Plan-run children retry at the coordinator level (warren-6de9); a
-	// run-level retry underneath would double-dispatch the child.
+	// Plan-run children (warren-6de9) and governed runs: their coordinator owns retries.
 	if (run.trigger === "plan-run" || run.trigger === "auto_plan_run") return;
+	if (run.deliveryMode === "governed") return;
 
 	const events = await input.repos.events.listByRun(runId);
 	const emit = makeRunEventEmitter(input, now);
