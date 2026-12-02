@@ -65,6 +65,29 @@ describe("buildBwrapArgv", () => {
 		expect(restrictedWithProxy).toContain("--share-net");
 	});
 
+	test("open networking mounts systemd-resolved config files read-only when present", () => {
+		const argv = buildBwrapArgv(baseProfile({ network: "open" }), cmd());
+		for (const path of [
+			"/run/systemd/resolve/stub-resolv.conf",
+			"/run/systemd/resolve/resolv.conf",
+		]) {
+			expectAdjacent(argv, "--ro-bind-try", path, path);
+		}
+		expect(argv).not.toContain("/run");
+	});
+
+	test("isolated and restricted networking do not add resolver mounts", () => {
+		for (const profile of [
+			baseProfile({ network: "none" }),
+			baseProfile({ network: "restricted" }),
+			baseProfile({ network: "restricted", proxyAddress: { host: "127.0.0.1", port: 51234 } }),
+		]) {
+			const argv = buildBwrapArgv(profile, cmd());
+			expect(argv).not.toContain("/run/systemd/resolve/stub-resolv.conf");
+			expect(argv).not.toContain("/run/systemd/resolve/resolv.conf");
+		}
+	});
+
 	test("workspace is bound read-write at /workspace", () => {
 		const argv = buildBwrapArgv(baseProfile({ workspace: "/host/ws" }), cmd());
 		expectAdjacent(argv, "--bind", "/host/ws", "/workspace");
