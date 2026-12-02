@@ -34,6 +34,17 @@ export interface InstanceAdmissionFacts {
 	readonly maxProjectConcurrency: number | null;
 }
 
+/**
+ * What the active runtime provider can do, as advertised to operators. Each
+ * entry is an affirmative boolean read from the boot-resolved provider. A
+ * client must treat a missing field as unsupported: builds older than the
+ * field do not emit it (docs/design/governed-delivery.md).
+ */
+export interface InstanceCapabilities {
+	/** Exact-commit governed delivery (`POST /runs` `delivery.mode: "governed"`). */
+	readonly governedDelivery: boolean;
+}
+
 /** The full operator projection. */
 export interface InstanceFacts {
 	readonly version: string;
@@ -43,6 +54,8 @@ export interface InstanceFacts {
 	readonly uptimeSeconds: number;
 	/** Null under `local`/`docker` — the knobs are K8s-only there. */
 	readonly admission: InstanceAdmissionFacts | null;
+	/** Operator-only; the public projection omits it. */
+	readonly capabilities: InstanceCapabilities;
 }
 
 /**
@@ -55,6 +68,8 @@ export interface InstanceFactsInput {
 	readonly authMode: InstanceAuthMode;
 	readonly dbBackend: InstanceDbBackend | null;
 	readonly uptimeSeconds: number;
+	/** The active provider's `capabilities.governedDelivery`; absent ⇒ `false` (fail closed). */
+	readonly governedDelivery?: boolean;
 }
 
 /**
@@ -70,6 +85,7 @@ export function buildInstanceFacts(input: InstanceFactsInput): InstanceFacts {
 		dbBackend: input.dbBackend,
 		uptimeSeconds: Math.max(0, Math.floor(input.uptimeSeconds)),
 		admission: runtime === "k8s" ? resolveAdmissionCaps(input.env) : null,
+		capabilities: { governedDelivery: input.governedDelivery === true },
 	};
 }
 

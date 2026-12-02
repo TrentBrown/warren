@@ -145,7 +145,19 @@ the run projection's redaction.
 commit after the review, and Warren still delivers only the reviewed
 commit.
 
-### 1.5 K8s
+### 1.5 Capability discovery
+
+The operator `GET /instance` body carries
+`capabilities: { governedDelivery: boolean }`, read from the boot-resolved
+runtime provider. It is the same capability flag dispatch enforces.
+
+A controller must confirm `governedDelivery === true` before it dispatches a
+governed run, and must treat a missing field as unsupported. Builds older than
+this field do not emit it, and they would ignore `delivery` and push HEAD. The
+version string alone is not proof. The public spectator projection omits
+`capabilities`.
+
+### 1.6 K8s
 
 The in-pod intent carries `delivery` beside `push: false`. The pod runs the
 same `finalizeGoverned` helper and reports `delivery` in its result. The

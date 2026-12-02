@@ -22,7 +22,10 @@ Releases **0.9.10 and earlier** live in
   `reap.delivery_*` events. A governed run never arms auto-merge, never
   pushes a rescue ref, and opens a pull request only when the
   authorization asks for one. Local, Docker and K8s support it. Standard
-  runs are unchanged. See `docs/design/governed-delivery.md`.
+  runs are unchanged. The operator `GET /instance` advertises
+  `capabilities.governedDelivery` for the active runtime. Controllers must
+  see `true` before they dispatch, and must treat a missing field as
+  unsupported. See `docs/design/governed-delivery.md`.
 
 ### Fixed
 

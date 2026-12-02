@@ -37,7 +37,20 @@ describe("buildInstanceFacts", () => {
 			dbBackend: "sqlite",
 			uptimeSeconds: 12,
 			admission: null,
+			capabilities: { governedDelivery: false },
 		});
+	});
+
+	test("advertises governedDelivery only when the provider affirms it", () => {
+		expect(buildInstanceFacts(baseInput()).capabilities).toEqual({ governedDelivery: false });
+		expect(buildInstanceFacts({ ...baseInput(), governedDelivery: true }).capabilities).toEqual({
+			governedDelivery: true,
+		});
+	});
+
+	test("keeps capabilities out of the public projection", () => {
+		const facts = buildInstanceFacts({ ...baseInput(), governedDelivery: true });
+		expect(publicInstanceFacts(facts)).not.toHaveProperty("capabilities");
 	});
 
 	test("surfaces K8s admission caps only under WARREN_RUNTIME=k8s", () => {
