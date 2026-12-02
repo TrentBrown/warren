@@ -1,0 +1,21 @@
+# P5 scale-up failure on cluster #1 (created with --kubernetes-api-allow-ip <upcloud-1>/32)
+
+Timeline (UTC, 2026-12-02)
+- 19:28:04 cluster create started with the API filter = upcloud-1/32; first node Ready 19:40:43
+- 19:48:57 cluster-autoscaler v1.29.5 scales workers 1->2 (Pending cilium-operator/coredns replicas)
+  -> UpCloud API: HTTP 500 ERROR_GENERIC_ERROR; autoscaler backs off 5 min
+- 19:53:58 retry succeeds; server workers-…z7bfl created and started
+- 20:00:22 z7bfl cloud-init: kubeadm join preflight fails:
+  "couldn't validate the identity of the API Server: failed to request the cluster-info ConfigMap:
+   Get https://lb-<id>-2.upcloudlb.com:6443/...". kubelet then crash-loops (no /var/lib/kubelet/config.yaml).
+- The join endpoint resolves to a private LB address (100.102.x) routed over the cluster SDN (eth0,
+  172.24.10.0/24). From z7bfl: TCP connects, TLS is closed right after ClientHello. From the original
+  node (same subnet): GET /version -> 200.
+- 20:2x filter changed to UpCloud sjo1 /22s, then 172.24.10.0/24 + upcloud-1, then 0.0.0.0/0 (20:27:24).
+  z7bfl still could not complete TLS for 3+ minutes after each change.
+- 20:31:07 manual scale 2->3 with the filter open; node workers-…vhszm fails the same preflight at 20:36:25.
+- UKS reports both new nodes "pending" and the node group "scaling-up"; the autoscaler loop blocks
+  polling the group state ("waiting(N) … state running (scaling-up)") every ~3.5 s.
+
+Conclusion for cluster #1: no node added after creation could join. The creation-time API filter is the
+leading suspect; the cluster is recreated without one to test that.

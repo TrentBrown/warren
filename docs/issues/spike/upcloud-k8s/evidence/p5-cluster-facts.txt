@@ -1,0 +1,83 @@
+# P5 cluster facts — 2026-12-02T19:48:08Z
+cluster create started: 2026-12-02T19:28:04Z; upctl --wait=all returned: at 2026-12-02T19:40:47Z
+server version: v1.36.4
+kubeconfig auth: client certificate + key (fields: ["client-certificate-data","client-key-data"]); API endpoint https://lb-<id>.upcloudlb.com:7443, IP-filtered to upcloud-1
+--- nodes
+NAME                  VER       OS                             KERNEL                 RUNTIME              CPU   MEM         PODS
+workers-mhhw9-tpkx6   v1.36.4   Debian GNU/Linux 13 (trixie)   6.12.113+deb13-amd64   containerd://2.4.2   4     7995320Ki   110
+--- kube-system pods
+cilium-operator                     quay.io/cilium/operator-generic:v1.18.6@sha256:34a827ce9ed021c8adf8f0feca131f53b3c54a3ef529053d871d0347ec4d69af
+cilium                                 quay.io/cilium/cilium-envoy:v1.35.9-1767794330-db497dd19e346b39d81d7b5c0dedf6c812bcc5c9@sha256:81398e449f2d3d0a6a70527e4f641aaa685d3156bea0bb30712fae3fd8822b86
+cilium                                       quay.io/cilium/cilium:v1.18.6@sha256:42ec562a5ff6c8a860c0639f5a7611685e253fd9eb2d2fcdade693724c9166a4
+coredns                           coredns/coredns:1.11.3
+csi-upcloud-node                             k8s.gcr.io/sig-storage/csi-node-driver-registrar:v2.5.0
+csi-upcloud-snapshot-controller   k8s.gcr.io/sig-storage/snapshot-controller:v4.2.1
+konnectivity                           registry.k8s.io/kas-network-proxy/proxy-agent:v0.36.0
+--- daemonsets
+kube-system   cilium               1     1     1     1     1     kubernetes.io/os=linux   10m
+kube-system   cilium-envoy         1     1     1     1     1     kubernetes.io/os=linux   10m
+kube-system   csi-upcloud-node     1     1     1     1     1     <none>                   5m21s
+kube-system   konnectivity-agent   1     1     1     1     1     <none>                   10m
+--- cilium config (selected keys)
+bpf-events-policy-verdict-enabled=true
+bpf-lb-sock=false
+bpf-policy-map-max=16384
+bpf-policy-stats-map-max=65536
+cluster-pool-ipv4-cidr=192.168.0.0/16
+cluster-pool-ipv4-mask-size=24
+default-lb-service-ipam=lbipam
+enable-endpoint-lockdown-on-policy-overflow=false
+enable-hubble=true
+enable-internal-traffic-policy=true
+enable-ipv4=true
+enable-ipv4-big-tcp=false
+enable-ipv4-masquerade=true
+enable-k8s-networkpolicy=true
+enable-l7-proxy=true
+enable-lb-ipam=true
+enable-policy=default
+enable-policy-secrets-sync=true
+hubble-network-policy-correlation-enabled=true
+ipam=cluster-pool
+ipam-cilium-node-update-rate=15s
+kube-proxy-replacement=true
+kube-proxy-replacement-healthz-bind-address=
+policy-cidr-match-mode=
+policy-default-local-cluster=false
+policy-secrets-namespace=cilium-secrets
+policy-secrets-only-from-secrets-namespace=true
+routing-mode=tunnel
+tunnel-protocol=vxlan
+tunnel-source-port-range=0-0
+--- helm releases
+NAME              	NAMESPACE  	REVISION	UPDATED                                	STATUS  	CHART                   	APP VERSION
+cilium            	kube-system	1       	2026-12-02 19:37:43.857214558 +0000 UTC	deployed	cilium-1.18.6           	1.18.6     
+coredns           	kube-system	1       	2026-12-02 19:37:41.450459019 +0000 UTC	deployed	coredns-1.32.0          	1.11.3     
+konnectivity-agent	kube-system	1       	2026-12-02 19:37:42.627694422 +0000 UTC	deployed	konnectivity-agent-0.2.0	0.31.0     
+--- storageclasses
+NAME                                      DEFAULT   PROVISIONER               RECLAIM   BINDING     EXPAND
+upcloud-block-storage-hdd                 false     storage.csi.upcloud.com   Retain    Immediate   true
+upcloud-block-storage-maxiops             true      storage.csi.upcloud.com   Retain    Immediate   true
+upcloud-block-storage-maxiops-encrypted   false     storage.csi.upcloud.com   Retain    Immediate   true
+upcloud-block-storage-standard            false     storage.csi.upcloud.com   Retain    Immediate   true
+--- csidriver
+storage.csi.upcloud.com   [Persistent]
+--- runtimeclasses
+No resources found
+--- namespaces + PSA labels
+cilium-secrets {}
+default {}
+kube-node-lease {}
+kube-public {}
+kube-system {}
+--- networkpolicy CRDs
+customresourcedefinition.apiextensions.k8s.io/ciliumcidrgroups.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliumclusterwidenetworkpolicies.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliumendpoints.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliumidentities.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliuml2announcementpolicies.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliumloadbalancerippools.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliumnetworkpolicies.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliumnodeconfigs.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliumnodes.cilium.io
+customresourcedefinition.apiextensions.k8s.io/ciliumpodippools.cilium.io

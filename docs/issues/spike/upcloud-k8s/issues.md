@@ -34,7 +34,7 @@ render check.
 
 ## I-3 - Images and test repo
 
-- **Status:** in progress (images built locally; GHCR push needs a write:packages PAT; test repo created, repo PAT pending)
+- **Status:** in progress (test repo created; images were built, then deleted at Trent's request to free upcloud-1's disk. Rebuild only once the GHCR token is in hand, push immediately, then delete the local images and build cache)
 - **Estimate:** 1.5h
 - **Plan steps:** P3, P4
 - **Rubric criteria:** none (supporting)

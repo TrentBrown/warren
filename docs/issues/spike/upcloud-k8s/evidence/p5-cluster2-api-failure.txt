@@ -1,0 +1,12 @@
+# P5 cluster #2 (recreated with NO API IP filter) — control-plane endpoint never answered
+
+- 20:48 upctl kubernetes create (same plan: dev-md, k8s 1.36, us-sjo1, 1x CLOUDNATIVE-4xCPU-8GB, no --kubernetes-api-allow-ip)
+- UKS reported the cluster "running" with control_plane_ip_filter=null; the node group stayed "scaling-up"
+  and its single server workers-…bcfrx was "started" the whole time.
+- 21:18 through 21:41: every request from upcloud-1 to the public API endpoint (lb-<id>-1.upcloudlb.com:7443,
+  resolving to an UpCloud LB address) fails: TCP connects, the LB sends no ServerHello, curl reports
+  "TLS connect error: unexpected eof while reading"; kubectl reports EOF.
+- status.upcloud.com at 21:20 listed maintenance in DE-FRA1 only; nothing for US-SJO1.
+- Same TLS-close symptom as cluster #1's scaled nodes on the private join endpoint (lb-<id>-2:6443).
+- 21:42 cluster #2 deleted to stop spend. The spike is parked pending Trent's call (retry later, another zone,
+  or stop with partial results).

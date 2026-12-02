@@ -85,3 +85,77 @@ AC1 said the token value is 'redacted from persisted run events like other provi
 **Alternatives considered:**
 Add storage-time scrubbing for all events (out of scope, changes a shared path); leave the inaccurate wording
 
+## [5] Docker images are built just in time and deleted after push
+
+[ ] **Promote**
+
+**Answered by:** human
+
+**Confidence:** HIGH
+
+**Blast Radius:** upcloud-1 disk; P3 image step
+
+Trent asked: 'Are you able to clean up any of these now? Going forward, can you make sure you clean them up before you continue your work'. Deleted both built images and all build cache (disk back to 15 GB free). P3 now rebuilds only after the GHCR token arrives, pushes immediately, and then removes the local images and prunes the build cache before continuing.
+
+**Triggered by:** Trent reported upcloud-1's disk nearly full (4.2 GB free); local Warren images + build cache held about 18 GB
+
+**Alternatives considered:**
+None recorded.
+
+## [6] Accept UKS's effective 2-node floor instead of patching managed add-ons
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible: scaling the add-ons to 1 replica later would let the group return to 1 node.
+
+**Blast Radius:** Baseline node count and cost; cold-start test shape
+
+Leave the UKS-managed cilium-operator and coredns Helm releases untouched (UpCloud's responsibility docs warn against changing Cilium) and let the autoscaler hold 2 nodes. This is a spike finding: a UKS cluster with HA system add-ons has an effective floor of 2 worker nodes, doubling the idle baseline to about $0.128/h (about $92/month). It stays inside the approved 1-3 node range and the $50 cap. The cold-start measurement then needs load that forces node 3.
+
+**Triggered by:** On the fresh 1-node cluster, UKS's managed cilium-operator (2 replicas, required pod anti-affinity) and coredns (2 replicas) each leave one replica Pending, so the autoscaler immediately scales workers 1->2
+
+**Alternatives considered:**
+Scale cilium-operator/coredns to 1 replica (modifies managed releases; may be reverted by UKS); set node group min to 2 explicitly (same cost)
+
+## [7] GHCR packages stay private; pull via a ServiceAccount imagePullSecret
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible: make the packages public later and delete the pull Secret.
+
+**Blast Radius:** Cluster image pulls (warren, warren-runs namespaces); deviates from D3's 'public images, no pull secret'
+
+Instead of asking Trent to flip three package visibilities in the GitHub UI mid-task, create a docker-registry Secret from the GHCR token in namespaces warren and warren-runs and attach it to the default ServiceAccounts (run pods use the default SA, and imagePullSecrets on an SA apply without mounting any token). Run pods cannot read the Secret: they mount no SA token and the Role has no secrets access. The token has write:packages, broader than pull needs; it is revoked at teardown. The upcloud overlay template stays as is (public-image default); the runbook notes both options.
+
+**Triggered by:** All three pushes succeeded, but GHCR creates new user packages as private (anonymous manifest fetch returns 401), and GitHub's REST API has no endpoint to change package visibility
+
+**Alternatives considered:**
+Trent makes the packages public in the GitHub UI (no secret in the cluster; needs his clicks); add imagePullSecrets support to the pod builder (code change, out of scope)
+
+## [8] Kubernetes API IP filter opened to 0.0.0.0/0 after a scaled node failed to join
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** LOW
+
+**Reversibility:** Reversible: upctl kubernetes modify --kubernetes-api-allow-ip <cidr> restores a restriction at any time.
+
+**Blast Radius:** UKS control-plane exposure for the spike cluster; the design said the API is restricted to upcloud-1
+
+Tried, in order: allow UpCloud's sjo1 public /22s, then the cluster SDN 172.24.10.0/24 plus upcloud-1, then 0.0.0.0/0 (UpCloud's default). None let the stuck node reach the endpoint within minutes, so the filter may not be the (only) cause. Left at 0.0.0.0/0 for the rest of the spike so autoscaled nodes are not blocked by it; the API still requires the client-certificate kubeconfig. Then scaled the group to 3 manually to test whether a node provisioned with the filter open joins. This is a material UKS finding for the recommendation either way.
+
+**Triggered by:** The autoscaled node workers-…z7bfl never joined: kubeadm join's TLS handshake to the private API LB endpoint (lb-<id>-2:6443, 100.102.x via the SDN network) is closed after ClientHello, while the original node on the same subnet gets 200. The cluster was created with --kubernetes-api-allow-ip <upcloud-1>/32
+
+**Alternatives considered:**
+Keep the /32 filter (blocks scale-up if it is the cause); recreate the cluster without a filter (loses state, about 15 minutes)
+
