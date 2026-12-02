@@ -46,6 +46,7 @@ import {
 	pickImagePullPolicy,
 	resolveProviderSecrets,
 	resolveRepoCacheConfig,
+	resolveSubscriptionTokenSecret,
 } from "./pod-env.ts";
 import {
 	clampRequests,
@@ -75,9 +76,8 @@ export {
 	ENV_WORKSPACE_PATH,
 	serviceDnsCallbackUrl,
 } from "./pod-env.ts";
-// warren-653f: the resource-quantity types/helpers live in `./pod-resources.ts`
-// (split out for the file-size ratchet); re-exported so `./pod-spec.ts` stays the
-// single import surface for the pod shape.
+// warren-653f: resource-quantity types/helpers live in `./pod-resources.ts` (size
+// ratchet); re-exported so `./pod-spec.ts` stays the pod shape's one import surface.
 export type { ResolvedResourceQuantities } from "./pod-resources.ts";
 
 // --- Pod-shape constants ---------------------------------------------------
@@ -238,6 +238,8 @@ export interface K8sPodConfig {
 	 * names.
 	 */
 	providerSecrets: Record<string, { name: string; key: string }>;
+	/** `CLAUDE_CODE_OAUTH_TOKEN` Secret for subscription-auth runs (`./pod-env.ts`). */
+	subscriptionTokenSecret: { name: string; key: string };
 	/** Optional PVC-backed git-mirror cache on the init container (§4.3, pod-env.ts). */
 	repoCache?: { claimName: string; mountPath: string };
 	/** SIGTERM grace (seconds) `cancel()` deletes the pod with (step 19). */
@@ -329,6 +331,7 @@ export function resolveK8sPodConfig(
 			key: pickString(env, "WARREN_K8S_GIT_SECRET_KEY", DEFAULT_K8S_GIT_SECRET_KEY),
 		},
 		providerSecrets: resolveProviderSecrets(env),
+		subscriptionTokenSecret: resolveSubscriptionTokenSecret(env),
 		cancelGracePeriodSeconds: pickNonNegativeInt(
 			env,
 			"WARREN_K8S_CANCEL_GRACE_SECONDS",

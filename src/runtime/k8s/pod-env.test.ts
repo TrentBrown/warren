@@ -3,8 +3,11 @@ import type { RunSpec } from "../contract.ts";
 import {
 	buildRunPodVolumes,
 	DEFAULT_REPO_CACHE_MOUNT_PATH,
+	DEFAULT_SUBSCRIPTION_TOKEN_SECRET_KEY,
 	REPO_CACHE_VOLUME_NAME,
 	resolveRepoCacheConfig,
+	resolveSubscriptionTokenSecret,
+	SUBSCRIPTION_TOKEN_ENV_KEY,
 	serviceDnsCallbackUrl,
 } from "./pod-env.ts";
 import { buildRunPod, type K8sPodConfig, resolveK8sPodConfig } from "./pod-spec.ts";
@@ -218,5 +221,79 @@ describe("generic provider Secret mapping (warren-fb8d)", () => {
 			expect(ref.valueFrom?.secretKeyRef?.name).toMatch(/^warren-/);
 		}
 		expect(secretRefs.some((e) => e.name.includes("ACME"))).toBe(false);
+	});
+});
+
+describe("subscription token Secret (TrentBrown/warren#1)", () => {
+	function envVar(pod: ReturnType<typeof buildRunPod>, name: string) {
+		return (pod.spec?.containers?.[0]?.env ?? []).find((e) => e.name === name);
+	}
+
+	test("CLAUDE_CODE_OAUTH_TOKEN rides an optional ref to the anthropic Secret by default", () => {
+		expect(config.subscriptionTokenSecret).toEqual({
+			name: "warren-anthropic-key",
+			key: DEFAULT_SUBSCRIPTION_TOKEN_SECRET_KEY,
+		});
+		const found = envVar(buildRunPod(baseSpec(), config), SUBSCRIPTION_TOKEN_ENV_KEY);
+		expect(found?.value).toBeUndefined();
+		expect(found?.valueFrom?.secretKeyRef).toEqual({
+			name: "warren-anthropic-key",
+			key: "oauth-token",
+			optional: true,
+		});
+	});
+
+	test("the Secret coordinates honor the env overrides", () => {
+		const overridden = resolveK8sPodConfig({
+			WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME: "claude-sub",
+			WARREN_K8S_ANTHROPIC_OAUTH_SECRET_KEY: "token",
+		});
+		const found = envVar(buildRunPod(baseSpec(), overridden), SUBSCRIPTION_TOKEN_ENV_KEY);
+		expect(found?.valueFrom?.secretKeyRef).toEqual({
+			name: "claude-sub",
+			key: "token",
+			optional: true,
+		});
+	});
+
+	test("blank or whitespace-only overrides fall back to the defaults", () => {
+		expect(
+			resolveSubscriptionTokenSecret({
+				WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME: "",
+				WARREN_K8S_ANTHROPIC_OAUTH_SECRET_KEY: "   ",
+			}),
+		).toEqual({ name: "warren-anthropic-key", key: "oauth-token" });
+	});
+
+	test("a domain-supplied token is not shadowed or duplicated by the ref", () => {
+		const pod = buildRunPod(
+			baseSpec({ env: { WARREN_API_TOKEN: "tok", [SUBSCRIPTION_TOKEN_ENV_KEY]: "inline" } }),
+			config,
+		);
+		const matches = (pod.spec?.containers?.[0]?.env ?? []).filter(
+			(e) => e.name === SUBSCRIPTION_TOKEN_ENV_KEY,
+		);
+		expect(matches).toHaveLength(1);
+		expect(matches[0]?.value).toBe("inline");
+		expect(matches[0]?.valueFrom).toBeUndefined();
+	});
+
+	test("the canonical provider refs are unchanged beside it", () => {
+		const pod = buildRunPod(baseSpec(), config);
+		expect(envVar(pod, "ANTHROPIC_API_KEY")?.valueFrom?.secretKeyRef).toEqual({
+			name: "warren-anthropic-key",
+			key: "api-key",
+			optional: true,
+		});
+		expect(envVar(pod, "OPENROUTER_API_KEY")?.valueFrom?.secretKeyRef).toEqual({
+			name: "warren-openrouter-key",
+			key: "api-key",
+			optional: true,
+		});
+	});
+
+	test("the init container never receives the token", () => {
+		const init = buildRunPod(baseSpec(), config).spec?.initContainers?.[0];
+		expect((init?.env ?? []).some((e) => e.name === SUBSCRIPTION_TOKEN_ENV_KEY)).toBe(false);
 	});
 });

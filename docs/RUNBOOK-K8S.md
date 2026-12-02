@@ -514,6 +514,7 @@ Two namespaces hold secrets — the run namespace deliberately gets a smaller cr
 | `warren-secrets/warren-public-allowlist` | `warren` | `WARREN_PUBLIC_ALLOWLIST` | comma-separated owners (`my-org`) and/or repos (`some-owner/some-repo`) a public instance may hold; read **only** under `WARREN_AUTH=public`, where an empty value refuses the boot |
 | `warren-git-token/token` | `warren-runs` | `WARREN_GIT_TOKEN` (init pod) | optional init clone/push token. A private-repo run reaches `Init:Error` without it. |
 | `warren-anthropic-key/api-key` | `warren-runs` | agent pod `secretKeyRef` | OPTIONAL agent key source (`WARREN_K8S_ANTHROPIC_SECRET_NAME`/`_KEY`); a run whose key rides the dispatch env still schedules when this Secret is absent |
+| `warren-anthropic-key/oauth-token` | `warren-runs` | agent pod `secretKeyRef` → `CLAUDE_CODE_OAUTH_TOKEN` | OPTIONAL Claude subscription token from `claude setup-token` (`WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME`/`_KEY`). Claude Code prefers `ANTHROPIC_API_KEY` when both are set, so a subscription-only deployment provisions this key and leaves `api-key` out |
 
 `base/secrets.yaml` ships **placeholder templates** so that `kustomize build` resolves — never `kubectl apply` it as-is.
 Create secrets imperatively.
@@ -644,6 +645,7 @@ Manifest values live in `deploy/k8s/base/deployment.yaml` plus the overlays.
 | `WARREN_K8S_MAX_PENDING_PODS` | `20` | admission: Pending pods; `0` disables |
 | `WARREN_K8S_MAX_PROJECT_CONCURRENCY` | unset (unlimited) | admission: global per-project default |
 | `WARREN_K8S_ANTHROPIC_SECRET_NAME` / `_KEY` | `warren-anthropic-key` / `api-key` | optional agent-key `secretKeyRef` |
+| `WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME` / `_KEY` | `warren-anthropic-key` / `oauth-token` | optional `CLAUDE_CODE_OAUTH_TOKEN` `secretKeyRef` (subscription auth) |
 | `WARREN_K8S_GIT_SECRET_NAME` / `_KEY` | `warren-git-token` / `token` | init-container git token source |
 | `WARREN_K8S_EPHEMERAL_STORAGE_REQUEST_MIB` / `_LIMIT_MIB` | `10240` / `10240` (10Gi) | cluster-wide default ephemeral-storage budget (request + limit + emptyDir `sizeLimit`). A per-project `resources` block beats it (§7.3.1) |
 | `WARREN_K8S_MEMORY_REQUEST_MIB` / `_LIMIT_MIB` | `2048` / `4096` | cluster-wide default memory budget; a per-project `resources` block beats it. On the deploy-gke pipeline, set via the repo variables of the same names (warren-ff6f) — the render step re-wires the env on each deploy so the sizing survives releases |
