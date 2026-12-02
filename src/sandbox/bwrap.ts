@@ -101,6 +101,19 @@ export function buildBwrapArgv(
 		argv.push("--ro-bind-try", path, path);
 	}
 
+	// On systemd-resolved hosts, /etc/resolv.conf can point outside the
+	// mounted /etc tree into /run. Mount only the two standard resolver
+	// files, not /run or the resolver's sockets. These are optional on
+	// hosts with a regular resolv.conf.
+	if (profile.network === "open") {
+		for (const path of [
+			"/run/systemd/resolve/stub-resolv.conf",
+			"/run/systemd/resolve/resolv.conf",
+		]) {
+			argv.push("--ro-bind-try", path, path);
+		}
+	}
+
 	for (const path of profile.toolchainPaths) {
 		argv.push("--ro-bind", path, path);
 	}
