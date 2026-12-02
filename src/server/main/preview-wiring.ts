@@ -130,6 +130,8 @@ export interface PreviewSurfaceInput extends PreviewWiringInput {
 	readonly transport: Transport;
 	/** `WARREN_TRUST_FORWARDED_PROTO`, applied to the dedicated preview listener too. */
 	readonly trustForwardedProto?: boolean;
+	/** Listener factory seam; defaults to `startPreviewServer` (tests observe its options). */
+	readonly startListener?: typeof startPreviewServer;
 }
 
 export interface PreviewSurface {
@@ -184,7 +186,7 @@ export function bootPreviewSurface(input: PreviewSurfaceInput): PreviewSurface {
 	}
 
 	const bindPort = previewLaunchConfig.port ?? (transport.port > 0 ? transport.port + 1 : 0);
-	const previewListener = startPreviewServer({
+	const previewListener = (input.startListener ?? startPreviewServer)({
 		hostname: transport.hostname,
 		port: bindPort,
 		proxy: previewProxy,

@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Repos } from "../db/repos/index.ts";
 import { bootPreviewSurface } from "./main/preview-wiring.ts";
-import { startPreviewServer } from "./preview-server.ts";
+import { type PreviewServerOptions, startPreviewServer } from "./preview-server.ts";
 import type { Logger, PreviewProxyHandler } from "./types.ts";
 
 const logger = {
@@ -68,7 +68,9 @@ describe("startPreviewServer forwarded-proto trust", () => {
 });
 
 describe("bootPreviewSurface forwarded-proto wiring", () => {
-	test("boots the dedicated listener with the flag on", async () => {
+	/** Boot a path-mode TCP surface, capturing the options its listener factory receives. */
+	async function listenerOptions(trustForwardedProto: boolean | undefined) {
+		const seen: PreviewServerOptions[] = [];
 		const surface = bootPreviewSurface({
 			token: "secret",
 			previewLaunchConfig: { mode: "path", host: null, port: null },
@@ -76,15 +78,24 @@ describe("bootPreviewSurface forwarded-proto wiring", () => {
 			repos: {} as Repos,
 			logger,
 			transport: { kind: "tcp", hostname: "127.0.0.1", port: 0 },
-			trustForwardedProto: true,
+			...(trustForwardedProto !== undefined ? { trustForwardedProto } : {}),
+			startListener: (opts) => {
+				seen.push(opts);
+				return startPreviewServer(opts);
+			},
 		});
-		try {
-			const res = await fetch(`${surface.previewListener?.url}/whoami`, {
-				headers: { "x-forwarded-proto": "https" },
-			});
-			expect(res.status).toBe(404);
-		} finally {
-			await surface.previewListener?.stop();
-		}
+		await surface.previewListener?.stop();
+		return seen;
+	}
+
+	test("passes the flag through to the dedicated preview listener", async () => {
+		const seen = await listenerOptions(true);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.trustForwardedProto).toBe(true);
+	});
+
+	test("defaults the dedicated listener's trust to false", async () => {
+		expect((await listenerOptions(undefined))[0]?.trustForwardedProto).toBe(false);
+		expect((await listenerOptions(false))[0]?.trustForwardedProto).toBe(false);
 	});
 });
