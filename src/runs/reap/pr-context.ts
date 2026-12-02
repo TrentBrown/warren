@@ -54,6 +54,12 @@ export interface GatherPrContextInput {
 	 * the project clone (`projectPath`).
 	 */
 	readonly workspacePath: string | null;
+	/**
+	 * The local head the sections describe; default `HEAD`. A governed run
+	 * passes its delivered commit, so a PR never lists commits that were not
+	 * delivered (docs/design/governed-delivery.md).
+	 */
+	readonly headRef?: string;
 	readonly projectPath: string;
 	readonly baseBranch: string;
 	readonly prompt: string;
@@ -136,7 +142,7 @@ async function gatherCommitStats(input: GatherPrContextInput): Promise<CommitSta
 			exec: input.exec,
 			cwd: input.workspacePath,
 			baseRef: input.baseBranch,
-			headRef: "HEAD",
+			headRef: input.headRef ?? "HEAD",
 		});
 	}
 	// warren-ab66: no host workspace under K8s — fetch the pushed branch into the

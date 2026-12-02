@@ -110,7 +110,8 @@ A governed run gets none of these:
 - a rescue-ref push (salvage is bundle-only, local and in-pod).
 
 A pull request opens only when the commit was delivered, `openPr` is
-`true`, operator auto-open is enabled, and `commitsAhead > 0`.
+`true`, operator auto-open is enabled, and `commitsAhead > 0`. Its body
+describes `base..<commit>`, never a drifted workspace HEAD.
 
 ### 1.4 Evidence
 
@@ -131,7 +132,9 @@ like `deliveryAuthorization`.
 
 Reap also emits the same payload as one of three events:
 `reap.delivery_delivered`, `reap.delivery_withheld`, or
-`reap.delivery_failed`.
+`reap.delivery_failed`. On the public event stream, these events and the two
+`delivery.authorization*` events keep only `outcome` and `reason`, to match
+the run projection's redaction.
 
 | Outcome | Run state |
 |---|---|

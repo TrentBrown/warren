@@ -196,6 +196,8 @@ export interface RunPrOpenInput {
 	readonly baseBranch: string | null;
 	/** Host workspace path, or `null` under K8s (PR-context git reads degrade). */
 	readonly workspacePath: string | null;
+	/** Governed delivery: describe the delivered commit, not the workspace HEAD. */
+	readonly headRef?: string;
 	readonly previewOptedIn: boolean;
 	readonly exec: ReapExec;
 	readonly emit: (kind: string, payload: unknown) => Promise<unknown>;
@@ -277,6 +279,7 @@ export async function runPrOpen(input: RunPrOpenInput): Promise<OpenedPr | null>
 		const cloneFetch = await resolveCloneFetchConfig(input);
 		const prContext = await gatherPrContext({
 			workspacePath: input.workspacePath,
+			...(input.headRef !== undefined ? { headRef: input.headRef } : {}),
 			projectPath: input.project.localPath,
 			baseBranch,
 			prompt: input.run.prompt,
@@ -388,6 +391,7 @@ export async function prOpenStep(
 		branch,
 		baseBranch: ctx.baseBranch,
 		workspacePath: ctx.workspacePath,
+		...(governed && state.delivery?.commit != null ? { headRef: state.delivery.commit } : {}),
 		previewOptedIn: ctx.input.previewConfig !== undefined,
 		exec: ctx.exec,
 		emit: ctx.emit,
