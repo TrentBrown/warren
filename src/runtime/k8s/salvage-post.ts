@@ -28,6 +28,8 @@ export interface SalvagePostEnv {
 	readonly branch: string | undefined;
 	/** Pod-carried push credential (warren-6016) — the no_intent fallback. */
 	readonly gitToken: string | undefined;
+	/** Governed delivery: no credential reaches salvage, so no rescue-ref push. */
+	readonly governed?: boolean;
 	readonly salvageMaxWaitMs: number;
 	readonly postMaxAttempts: number;
 	readonly postRetryBaseMs: number;
@@ -122,14 +124,19 @@ export async function salvageAndPost(
 	// the pod-carried `WARREN_GIT_TOKEN` (warren-6016) is the PAT-mode last
 	// resort for when the control plane itself is unreachable (a rollout is
 	// exactly the no_intent case).
+	// Governed delivery: nothing unreviewed reaches origin, so the bundle is the only capture.
+	const governed = env.governed === true;
 	const callbackToken =
-		gitToken === undefined ? await fetchCallbackGitCredential(env, http, log) : undefined;
+		!governed && gitToken === undefined
+			? await fetchCallbackGitCredential(env, http, log)
+			: undefined;
+	const rescueToken = governed ? undefined : (gitToken ?? callbackToken ?? env.gitToken);
 	const salvage = await collectSalvage(
 		{
 			runId: env.runId,
 			workspacePath: env.workspacePath,
 			baseBranch: env.baseBranch,
-			gitToken: gitToken ?? callbackToken ?? env.gitToken,
+			gitToken: rescueToken,
 		},
 		{ git, readFileBytes, rm },
 	);

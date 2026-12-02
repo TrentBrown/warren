@@ -50,6 +50,8 @@ export interface RecordOutcomeFactsInput {
 	readonly commitsAhead: number | null;
 	/** Whether finalize pushed the branch (gates the K8s clone fetch). */
 	readonly branchPushed: boolean;
+	/** Local diff head; defaults to `HEAD` (a governed run passes its delivered commit). */
+	readonly head?: string;
 	readonly exec: ReapExec;
 	/** Boot-resolved forge; mints the K8s clone-fetch credential. */
 	readonly forge?: Forge;
@@ -127,8 +129,8 @@ async function measureOutcome(input: RecordOutcomeFactsInput): Promise<OutcomeMe
 	// LocalProvider: read straight off the still-live host worktree.
 	if (input.workspacePath !== null) {
 		const [stats, baseSha] = await Promise.all([
-			numstat(input.exec, input.workspacePath, input.baseBranch, "HEAD"),
-			mergeBase(input.exec, input.workspacePath, input.baseBranch, "HEAD"),
+			numstat(input.exec, input.workspacePath, input.baseBranch, input.head ?? "HEAD"),
+			mergeBase(input.exec, input.workspacePath, input.baseBranch, input.head ?? "HEAD"),
 		]);
 		return { stats, baseSha };
 	}

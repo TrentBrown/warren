@@ -90,6 +90,7 @@ describe("resolveRuntimeProvider", () => {
 			enforcedResourceLimits: true,
 			workspaceArchive: true,
 			workspaceGc: true,
+			governedDelivery: true,
 		});
 	});
 
@@ -114,6 +115,7 @@ describe("resolveRuntimeProvider", () => {
 			enforcedResourceLimits: true,
 			workspaceArchive: false,
 			workspaceGc: false,
+			governedDelivery: true,
 		});
 	});
 
@@ -132,6 +134,7 @@ describe("resolveRuntimeProvider", () => {
 			enforcedResourceLimits: true,
 			workspaceArchive: false,
 			workspaceGc: true,
+			governedDelivery: true,
 		});
 	});
 

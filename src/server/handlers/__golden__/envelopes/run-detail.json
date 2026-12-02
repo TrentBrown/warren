@@ -57,6 +57,9 @@
 			"filesChanged": null,
 			"insertions": null,
 			"deletions": null,
+			"deliveryMode": "standard",
+			"deliveryAuthorization": null,
+			"deliveryResult": null,
 			"maxCostUsd": null
 		}
 	}

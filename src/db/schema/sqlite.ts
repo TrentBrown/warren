@@ -47,9 +47,12 @@ import {
 	PREVIEW_STATES,
 	PULL_REQUEST_LIFECYCLES,
 	RUN_COST_BASES,
+	RUN_DELIVERY_MODES,
 	RUN_FAILURE_REASONS,
 	RUN_MODES,
 	RUN_STATES,
+	type RunDeliveryAuthorization,
+	type RunDeliveryResult,
 	TABLE_NAMES,
 } from "./columns.ts";
 
@@ -189,14 +192,9 @@ export const runs = sqliteTable(
 		tokensOutput: integer("tokens_output"),
 		tokensCacheRead: integer("tokens_cache_read"),
 		tokensCacheWrite: integer("tokens_cache_write"),
-		// Per-run preview environment columns (R-19 / docs/design/preview-environments.md). All nullable
-		// because only projects that opt in via `.warren/defaults.json`'s
-		// `preview` block exercise this path; non-opted-in runs leave every
-		// field null. Populated by reap's `preview_launch` sub-step, the
-		// readiness probe, the host reverse proxy (last_hit_at), and the
-		// eviction worker / manual teardown route. ISO8601 TEXT mirrors the
-		// existing started_at/ended_at convention so cross-dialect passthrough
-		// (mx-845f11) stays lossless.
+		// Per-run preview columns (R-19 / docs/design/preview-environments.md), all
+		// nullable: only opted-in projects populate them (reap's `preview_launch`,
+		// the readiness probe, the reverse proxy, eviction). ISO8601 TEXT (mx-845f11).
 		previewState: text("preview_state", { enum: PREVIEW_STATES }),
 		previewPort: integer("preview_port"),
 		previewStartedAt: text("preview_started_at"),
@@ -223,15 +221,9 @@ export const runs = sqliteTable(
 		// parent's pushed branch; `replicate` re-dispatches its exact config
 		// against the project default base. Null for root runs. See `CLONE_KINDS`.
 		cloneKind: text("clone_kind", { enum: CLONE_KINDS }),
-		// Infra-lost auto-retry back-link (warren-4af7): when a run terminalizes
-		// `failed` with an infra-lost failure reason (`sandbox_run_lost`), warren
-		// dispatches ONE replacement run and records the original run's id here.
-		// Distinct from `parent_run_id`: a retry re-dispatches the SAME prompt
-		// against the same base (no continuation), and the link drives the
-		// one-retry budget — a run whose `retry_of` is set, or that already has
-		// a retry pointing at it, gets no further automatic retry. Nullable:
-		// the overwhelming majority of runs are first attempts. Plain text (no
-		// FK) for symmetry with the other run back-links.
+		// Infra-lost auto-retry back-link (warren-4af7): the original run's id on its ONE
+		// replacement run (same prompt + base, no continuation). Drives the one-retry
+		// budget. Nullable (most runs are first attempts); plain text, no FK.
 		retryOf: text("retry_of"),
 		// Declared provider/model at dispatch time (warren-2ede / pl-103e),
 		// frozen from the rendered agent frontmatter after the override chain
@@ -263,6 +255,14 @@ export const runs = sqliteTable(
 		filesChanged: integer("files_changed"),
 		insertions: integer("insertions"),
 		deletions: integer("deletions"),
+		// Governed delivery (docs/design/governed-delivery.md): the mode fixed at
+		// dispatch, the operator's exact-commit authorization (null = none), and
+		// reap's delivery evidence (null = standard run or not yet reaped).
+		deliveryMode: text("delivery_mode", { enum: RUN_DELIVERY_MODES }).notNull().default("standard"),
+		deliveryAuthorization: text("delivery_authorization", {
+			mode: "json",
+		}).$type<RunDeliveryAuthorization>(),
+		deliveryResult: text("delivery_result", { mode: "json" }).$type<RunDeliveryResult>(),
 	},
 	(t) => [
 		index(INDEX_NAMES.runsState).on(t.state),

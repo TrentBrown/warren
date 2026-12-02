@@ -24,6 +24,8 @@ import type {
 	FinalizeStageOutcome,
 } from "../contract.ts";
 import { finalizeCommitStage, finalizeMergeStage } from "../contract.ts";
+import type { FinalizeDeliveryResult } from "../contract-delivery.ts";
+import { finalizeGoverned } from "../governed-finalize.ts";
 import { collectMulchUsageEvent } from "../mulch-usage.ts";
 import { PUSH_REJECTED_EVENT, parsePushRejection } from "../push-rejection.ts";
 import type { InPodFinalizeIntent } from "./finalize-wire.ts";
@@ -408,7 +410,7 @@ export async function collectFinalizeResult(
 	);
 	for (const key of commit) trail.skipped(finalizeCommitStage(key));
 
-	const push = await runPush(intent, workspacePath, deps.git, trail, collector);
+	const { push, delivery } = await pushStage(intent, workspacePath, deps.git, trail, collector);
 	const prBranch =
 		push.pushed && push.commitsAhead !== null && push.commitsAhead > 0 ? intent.branch : null;
 
@@ -427,6 +429,55 @@ export async function collectFinalizeResult(
 			...(plans !== undefined ? { plans } : {}),
 		},
 		prBranch,
+		...(delivery !== undefined ? { delivery } : {}),
 		stages: trail.outcomes,
 	};
+}
+
+/**
+ * The push stage. A governed intent (docs/design/governed-delivery.md) pushes
+ * exactly the authorized commit through the shared `finalizeGoverned`, over
+ * the same temporarily-authenticated origin as the standard push. It never
+ * pushes HEAD.
+ */
+async function pushStage(
+	intent: InPodFinalizeIntent,
+	workspacePath: string,
+	git: FinalizeGitRunner,
+	trail: StageTrail,
+	collector: EventCollector,
+): Promise<{ push: PushOutcome; delivery?: FinalizeDeliveryResult }> {
+	if (intent.delivery === undefined) {
+		return { push: await runPush(intent, workspacePath, git, trail, collector) };
+	}
+	const base = await resolveCountBase(intent, workspacePath, git);
+	const countBase = base !== null && "ref" in base ? base.ref : null;
+	const restore =
+		intent.delivery.commit !== undefined
+			? await authenticateOrigin(intent.gitToken, workspacePath, git)
+			: async () => {};
+	try {
+		const g = await finalizeGoverned(
+			intent.delivery,
+			intent.branch,
+			countBase,
+			(args) => git([...args], { cwd: workspacePath, timeoutMs: 60_000 }),
+			{
+				stageOk: (stage) => trail.ok(stage),
+				stageSkipped: (stage) => trail.skipped(stage),
+				stageFailed: (stage, err) => trail.failed(stage, err),
+				failPush: (err) => collector.fail("branch_push", err, workspacePath),
+				event: (ev) => {
+					collector.events.push(ev);
+				},
+			},
+		);
+		const push = { pushed: g.pushed, commitsAhead: g.commitsAhead };
+		return {
+			push: { ...NO_PUSH, ...push, commitsAheadBase: g.commitsAheadBase },
+			delivery: g.delivery,
+		};
+	} finally {
+		await restore();
+	}
 }

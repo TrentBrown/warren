@@ -200,6 +200,12 @@ describe("createProviderRetryLifecycleExtension", () => {
 		}
 	});
 
+	test("does not retry a governed run (its controller owns continuation)", async () => {
+		const fixture = await setup({ deliveryMode: "governed" });
+		const { spawn } = await fire(fixture);
+		expect(spawn.calls).toHaveLength(0);
+	});
+
 	test("does not retry a non-provider_error failure", async () => {
 		const fixture = await setup();
 		// Re-finalize is not possible on a terminal row; create a second run

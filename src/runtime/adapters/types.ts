@@ -264,6 +264,13 @@ export interface AdapterSpawnContext {
 export interface AdapterPrepareContext {
 	readonly runId: string;
 	readonly workspacePath: string;
+	/**
+	 * Host path of the run's private HOME, which is separate from the workspace
+	 * (warren-c865). Harness credentials and generated configuration belong
+	 * here, never in the application source tree
+	 * (docs/design/governed-delivery.md, workspace hygiene).
+	 */
+	readonly homePath: string;
 	/** Per-run frontmatter (see {@link AgentFrontmatter}); carries the mulch arm. */
 	readonly frontmatter?: AgentFrontmatter;
 }

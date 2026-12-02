@@ -48,9 +48,12 @@ import {
 	PREVIEW_STATES,
 	PULL_REQUEST_LIFECYCLES,
 	RUN_COST_BASES,
+	RUN_DELIVERY_MODES,
 	RUN_FAILURE_REASONS,
 	RUN_MODES,
 	RUN_STATES,
+	type RunDeliveryAuthorization,
+	type RunDeliveryResult,
 	TABLE_NAMES,
 } from "./columns.ts";
 
@@ -171,6 +174,10 @@ export const runs = pgTable(
 		filesChanged: integer("files_changed"),
 		insertions: integer("insertions"),
 		deletions: integer("deletions"),
+		// Governed delivery (docs/design/governed-delivery.md); see the sqlite twin.
+		deliveryMode: text("delivery_mode", { enum: RUN_DELIVERY_MODES }).notNull().default("standard"),
+		deliveryAuthorization: jsonb("delivery_authorization").$type<RunDeliveryAuthorization>(),
+		deliveryResult: jsonb("delivery_result").$type<RunDeliveryResult>(),
 	},
 	(t) => [
 		index(INDEX_NAMES.runsState).on(t.state),

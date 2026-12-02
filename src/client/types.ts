@@ -19,6 +19,9 @@ import type {
 	PreviewState,
 	PullRequestLifecycle,
 	RunCostBasis,
+	RunDeliveryAuthorization,
+	RunDeliveryMode,
+	RunDeliveryResult,
 	RunFailureReason,
 	RunMode,
 	RunState,
@@ -45,6 +48,11 @@ export {
 	type PullRequestLifecycle,
 	RUN_TERMINAL_STATES,
 	type RunCostBasis,
+	type RunDeliveryAuthorization,
+	type RunDeliveryMode,
+	type RunDeliveryOutcome,
+	type RunDeliveryResult,
+	type RunDeliveryWithheldReason,
 	type RunFailureReason,
 	type RunMode,
 	type RunState,
@@ -167,6 +175,12 @@ export interface RunRow {
 	 */
 	salvageRef: string | null;
 	salvagePath: string | null;
+	/** Delivery mode fixed at dispatch (docs/design/governed-delivery.md); absent on older servers. */
+	deliveryMode?: RunDeliveryMode;
+	/** Governed runs: the operator's exact-commit authorization; operator-only, null when none. */
+	deliveryAuthorization?: RunDeliveryAuthorization | null;
+	/** Governed runs: reap's delivery evidence; operator-only, null until reaped. */
+	deliveryResult?: RunDeliveryResult | null;
 	costUsd: number | null;
 	/** How `costUsd` was priced (warren-f3c3): `subscription_estimate` when
 	 * the run authenticated via CLAUDE_CODE_OAUTH_TOKEN — an API-priced
@@ -253,6 +267,29 @@ export interface CreateRunInput {
 	maxCostUsd?: number;
 	/** Mulch experiment arm: "on" installs mulch's Claude hooks, "off" injects no mulch. */
 	mulch?: "on" | "off";
+	/** Governed delivery (docs/design/governed-delivery.md); omitted ⇒ standard. */
+	delivery?: { mode: RunDeliveryMode };
+}
+
+/** `POST /runs/:id/delivery-authorization` body: one exact commit to the run's branch. */
+export interface AuthorizeDeliveryInput {
+	commit: string;
+	branch: string;
+	openPr?: boolean;
+	/** Absent ⇒ no lease; `null` ⇒ the branch must not exist yet; SHA ⇒ pinned tip. */
+	expectedRemoteSha?: string | null;
+}
+
+export interface AuthorizeDeliveryResponse {
+	run: RunRow;
+	authorization: RunDeliveryAuthorization;
+	/** True when an identical authorization was already stored. */
+	replayed: boolean;
+}
+
+export interface RevokeDeliveryAuthorizationResponse {
+	run: RunRow;
+	revoked: boolean;
 }
 
 /**

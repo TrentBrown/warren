@@ -40,6 +40,7 @@ import type {
 	FinalizeStageOutcome,
 } from "../contract.ts";
 import { isFinalizeStage } from "../contract.ts";
+import type { FinalizeDeliveryIntent, FinalizeDeliveryResult } from "../contract-delivery.ts";
 
 /** Wire-format version tag so the intent shape can evolve unambiguously. */
 export const IN_POD_FINALIZE_WIRE_VERSION = 1 as const;
@@ -74,6 +75,12 @@ export interface InPodFinalizeIntent {
 	 * for public repos / when warren holds no token.
 	 */
 	gitToken?: string;
+	/**
+	 * Governed delivery (docs/design/governed-delivery.md). The intent still
+	 * carries `push: false`, so a pod image that predates this field pushes
+	 * nothing. A current pod pushes exactly `delivery.commit`, never HEAD.
+	 */
+	delivery?: FinalizeDeliveryIntent;
 }
 
 /** The envelope the in-pod harness POSTs to `POST /runs/:id/finalize-result`. */
@@ -284,7 +291,35 @@ export function validateFinalizeResult(value: unknown): FinalizeResult {
 		events: validateEvents(o.events),
 		artifacts,
 		prBranch: optStringOrNull(o, "prBranch", "result"),
+		...(o.delivery !== undefined ? { delivery: validateDelivery(o.delivery) } : {}),
 		stages: validateStages(o.stages),
+	};
+}
+
+/** Narrow the governed-delivery evidence a pod reports (docs/design/governed-delivery.md). */
+function validateDelivery(value: unknown): FinalizeDeliveryResult {
+	const o = asRecord(value, "result.delivery");
+	const label = "result.delivery";
+	const expected = o.expectedRemoteSha;
+	if (expected !== undefined && expected !== null && typeof expected !== "string") {
+		throw new ValidationError(`${label}.expectedRemoteSha must be a string, null, or absent`);
+	}
+	if (o.replayed !== undefined && typeof o.replayed !== "boolean") {
+		throw new ValidationError(`${label}.replayed must be a boolean`);
+	}
+	if (o.error !== undefined && typeof o.error !== "string") {
+		throw new ValidationError(`${label}.error must be a string`);
+	}
+	return {
+		commit: optStringOrNull(o, "commit", label),
+		branch: reqStringAllowEmpty(o, "branch", label),
+		tree: optStringOrNull(o, "tree", label),
+		headAtFinalize: optStringOrNull(o, "headAtFinalize", label),
+		headMatchesCommit: reqBoolean(o, "headMatchesCommit", label),
+		...(expected !== undefined ? { expectedRemoteSha: expected as string | null } : {}),
+		delivered: reqBoolean(o, "delivered", label),
+		...(o.replayed === true ? { replayed: true } : {}),
+		...(typeof o.error === "string" ? { error: o.error } : {}),
 	};
 }
 

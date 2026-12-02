@@ -10,6 +10,29 @@ Releases **0.9.10 and earlier** live in
 
 ## [Unreleased]
 
+### Added
+
+- **Governed delivery (opt-in).** `POST /runs` takes
+  `delivery: { mode: "governed" }`. Such a run pushes nothing at reap
+  unless an operator authorized one exact commit to the run's pinned
+  branch while the agent was live, through the new
+  `POST`/`DELETE /runs/:id/delivery-authorization`. Reap then pushes
+  `<commit>:refs/heads/<branch>`, never `HEAD`, and only for a succeeded,
+  uncancelled run. It records `deliveryResult` evidence and the
+  `reap.delivery_*` events. A governed run never arms auto-merge, never
+  pushes a rescue ref, and opens a pull request only when the
+  authorization asks for one. Local, Docker and K8s support it. Standard
+  runs are unchanged. See `docs/design/governed-delivery.md`.
+
+### Fixed
+
+- **Credentials stay out of the workspace.** The claude-code adapter wrote
+  the forwarded OAuth credential and a generated
+  `.claude/settings.local.json` into the workspace, where a broad
+  `git add -A` could commit them. Both now live only in the run's private
+  HOME, and `.claude/.credentials.json` is excluded from run commits by its
+  exact name.
+
 ## [0.19.3] — 2026-10-07
 
 The hardening patch. Local runs get a narrowed git-metadata sandbox, the

@@ -97,6 +97,7 @@ export type InfraLostRetrySkip =
 	| "is_retry"
 	| "already_retried"
 	| "plan_run_child"
+	| "governed_delivery"
 	| "no_project"
 	| "budget_exhausted";
 
@@ -140,6 +141,9 @@ export async function decideInfraLostRetry(
 	// (warren-6de9 shape + the infra-lost cause appended in warren-4af7) —
 	// the run-level hook must not double-dispatch it.
 	if ((await repos.planRuns.findChildByRunId(run.id)) !== null) return no("plan_run_child");
+	// Governed delivery: the authorizing controller owns continuation; an
+	// unrequested second workload would break its run-identity reconcile.
+	if (run.deliveryMode === "governed") return no("governed_delivery");
 	if (run.projectId === null) return no("no_project");
 	// Cumulative spend: the retry inherits the original cap minus what the
 	// first attempt already burned. Null cap ⇒ uncapped ⇒ null remaining.

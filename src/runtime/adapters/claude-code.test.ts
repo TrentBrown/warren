@@ -6,18 +6,23 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	assertHomeOutsideWorkspace,
 	CLAUDE_CODE_SANDBOX_TMPDIR,
 	CLAUDE_CODE_SETTINGS_PATH,
 	claudeCodeAdapter,
 	claudeCodeBurrowTmpdir,
+	createClaudeCodeAdapter,
 	encodeClaudeStdin,
 } from "./claude-code.ts";
 import { forwardClaudeHostCredentials } from "./claude-credentials.ts";
 import type { AdapterSpawnContext, SteeringMessage } from "./types.ts";
+
+const SYNTHETIC_CREDENTIAL = '{"claudeAiOauth":{"accessToken":"synthetic-test-marker-0000"}}';
 
 function fakeMessage(extra: Partial<SteeringMessage> = {}): SteeringMessage {
 	return {
@@ -130,27 +135,35 @@ describe("claudeCodeAdapter stdin-hold surface", () => {
 
 describe("claudeCodeAdapter.prepareWorkspace", () => {
 	let dir: string;
+	let home: string;
+	// Synthetic credential only: these tests never read the host's real login.
+	const adapter = createClaudeCodeAdapter(async (h) => {
+		await writeFile(join(h, ".claude", ".credentials.json"), SYNTHETIC_CREDENTIAL);
+	});
 	beforeEach(async () => {
 		dir = await mkdtemp(join(tmpdir(), "warren-claude-prep-"));
+		home = await mkdtemp(join(tmpdir(), "warren-claude-home-"));
 	});
 	afterEach(async () => {
 		await rm(dir, { recursive: true, force: true });
+		await rm(home, { recursive: true, force: true });
 	});
 
-	test("writes a default .claude/settings.local.json", async () => {
-		await claudeCodeAdapter.prepareWorkspace?.({ runId: "run_test", workspacePath: dir });
-		const body = await readFile(join(dir, CLAUDE_CODE_SETTINGS_PATH), "utf8");
-		const parsed = JSON.parse(body);
-		expect(parsed).toMatchObject({ permissions: {}, hooks: {} });
+	test("writes the default settings into the private HOME, not the workspace", async () => {
+		await adapter.prepareWorkspace?.({ runId: "run_test", workspacePath: dir, homePath: home });
+		const body = await readFile(join(home, CLAUDE_CODE_SETTINGS_PATH), "utf8");
+		expect(JSON.parse(body)).toMatchObject({ permissions: {}, hooks: {} });
+		expect(existsSync(join(dir, ".claude"))).toBe(false);
 	});
 
 	test('installs mulch\'s SessionStart + PreToolUse hooks under the mulch "on" arm', async () => {
-		await claudeCodeAdapter.prepareWorkspace?.({
+		await adapter.prepareWorkspace?.({
 			runId: "run_test",
 			workspacePath: dir,
+			homePath: home,
 			frontmatter: { mulch: "on" },
 		});
-		const parsed = JSON.parse(await readFile(join(dir, CLAUDE_CODE_SETTINGS_PATH), "utf8"));
+		const parsed = JSON.parse(await readFile(join(home, CLAUDE_CODE_SETTINGS_PATH), "utf8"));
 		expect(parsed.hooks.SessionStart[0].hooks[0].command).toBe("ml prime");
 		expect(parsed.hooks.PreToolUse[0]).toEqual({
 			matcher: "Read|Edit|Write|MultiEdit|NotebookEdit|Bash",
@@ -159,21 +172,51 @@ describe("claudeCodeAdapter.prepareWorkspace", () => {
 	});
 
 	test('keeps hooks empty under the mulch "off" arm', async () => {
-		await claudeCodeAdapter.prepareWorkspace?.({
+		await adapter.prepareWorkspace?.({
 			runId: "run_test",
 			workspacePath: dir,
+			homePath: home,
 			frontmatter: { mulch: "off" },
 		});
-		const parsed = JSON.parse(await readFile(join(dir, CLAUDE_CODE_SETTINGS_PATH), "utf8"));
+		const parsed = JSON.parse(await readFile(join(home, CLAUDE_CODE_SETTINGS_PATH), "utf8"));
 		expect(parsed.hooks).toEqual({});
 	});
 
 	test("plants .sandbox-tmp/ + a `*` .gitignore (burrow-8452)", async () => {
-		await claudeCodeAdapter.prepareWorkspace?.({ runId: "run_test", workspacePath: dir });
+		await adapter.prepareWorkspace?.({ runId: "run_test", workspacePath: dir, homePath: home });
 		const fs = await import("node:fs");
 		const tmpDir = join(dir, CLAUDE_CODE_SANDBOX_TMPDIR);
 		expect(fs.statSync(tmpDir).isDirectory()).toBe(true);
 		expect(await readFile(join(tmpDir, ".gitignore"), "utf8")).toBe("*\n");
+	});
+
+	test("forwards the credential into HOME only", async () => {
+		await adapter.prepareWorkspace?.({ runId: "run_test", workspacePath: dir, homePath: home });
+		expect(await readFile(join(home, ".claude", ".credentials.json"), "utf8")).toBe(
+			SYNTHETIC_CREDENTIAL,
+		);
+		expect(existsSync(join(dir, ".claude", ".credentials.json"))).toBe(false);
+	});
+
+	test("refuses a HOME inside the workspace before writing anything", async () => {
+		const inside = join(dir, "home");
+		await expect(
+			adapter.prepareWorkspace?.({ runId: "run_test", workspacePath: dir, homePath: inside }),
+		).rejects.toThrow("inside the workspace");
+		await expect(
+			adapter.prepareWorkspace?.({ runId: "run_test", workspacePath: dir, homePath: dir }),
+		).rejects.toThrow("inside the workspace");
+		expect(existsSync(inside)).toBe(false);
+		expect(existsSync(join(dir, ".claude"))).toBe(false);
+	});
+
+	test("a sibling directory whose name starts with the workspace's is outside it", () => {
+		expect(() => assertHomeOutsideWorkspace(`${dir}-home`, dir)).not.toThrow();
+		expect(() => assertHomeOutsideWorkspace("/elsewhere", dir)).not.toThrow();
+	});
+
+	test("declares exactly the credential file as a commit exclude", () => {
+		expect(claudeCodeAdapter.commitExcludes).toEqual([".claude/.credentials.json"]);
 	});
 });
 

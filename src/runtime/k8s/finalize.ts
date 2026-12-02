@@ -161,6 +161,7 @@ export function toInPodIntent(
 		commit: resolveCommit(intent),
 		...(intent.baseBranch !== undefined ? { baseBranch: intent.baseBranch } : {}),
 		...(gitToken !== undefined && gitToken !== "" ? { gitToken } : {}),
+		...(intent.delivery !== undefined ? { delivery: { ...intent.delivery } } : {}),
 	};
 }
 

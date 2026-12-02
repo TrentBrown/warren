@@ -19,6 +19,7 @@
  */
 
 import { join } from "node:path";
+import type { RunDeliveryResult } from "../../core/wire.ts";
 import type { EventRow, ProjectRow, RunRow } from "../../db/schema.ts";
 import type { PreviewSidecarResolver } from "../../preview/launch/index.ts";
 import type { FinalizeResult, FinalizeStage, RuntimeProvider } from "../../runtime/contract.ts";
@@ -28,6 +29,7 @@ import type { BoundBridgeLogger } from "../stream/index.ts";
 import { dispatchAutoPlanRuns, hasAutoPlanRunFrontmatter, parsePlanIds } from "./auto-plan-run.ts";
 import { applyK8sCloneDeltas } from "./clone-apply.ts";
 import { runProviderFinalize } from "./finalize-intent.ts";
+import { applyGovernedFinalize, isGoverned, planGovernedDelivery } from "./governed-delivery.ts";
 import { type DiffStats, recordOutcomeFacts } from "./outcome-facts.ts";
 import { type OpenedPr, prOpenStep } from "./pr-open.ts";
 import { runPreviewAnnotate, runPreviewLaunch } from "./preview.ts";
@@ -80,6 +82,10 @@ export interface ReapPipelineState {
 	autoPlanRunCreated: boolean;
 	autoPlanRunId: string | null;
 	autoPlanRunPlanId: string | null;
+	/** Governed delivery evidence (docs/design/governed-delivery.md); null on standard runs. */
+	delivery: RunDeliveryResult | null;
+	/** The governed authorization asked for a PR (`openPr`) and was deliverable. */
+	governedOpenPr: boolean;
 }
 
 /** Fresh state with every field at its "nothing happened yet" default. */
@@ -109,6 +115,8 @@ export function createPipelineState(): ReapPipelineState {
 		autoPlanRunCreated: false,
 		autoPlanRunId: null,
 		autoPlanRunPlanId: null,
+		delivery: null,
+		governedOpenPr: false,
 	};
 }
 
@@ -281,6 +289,11 @@ async function autoDispatchStep(
 	state: ReapPipelineState,
 	plans: { ids: Set<string> | null; body: string | null; baseline: Set<string> | null },
 ): Promise<void> {
+	// Governed delivery: nothing derived from the unreviewed workspace dispatches work.
+	if (isGoverned(ctx.run)) {
+		await ctx.emit("auto_plan_run_skipped", { reason: "governed_delivery" });
+		return;
+	}
 	// warren-486c: never dispatch against a mirror commit that never reached origin.
 	if (state.mirrorDurabilityFailed) {
 		await ctx.emit("auto_plan_run_skipped", { reason: "mirror_durability_failed" });
@@ -428,10 +441,14 @@ export async function runReapPipeline(
 	// CLONE baseline read BEFORE finalize's plans mirror mutates it.
 	const baselinePlanIds = await snapshotBaselinePlanIds(ctx);
 
+	// Governed delivery: decide once, after `agent_ended_at` froze the authorization.
+	const plan = isGoverned(ctx.run)
+		? await planGovernedDelivery(ctx.input, ctx.run, ctx.branch)
+		: undefined;
 	let finalizeResult: FinalizeResult;
 	let finalizeThrew = false;
 	try {
-		finalizeResult = await runProviderFinalize(ctx);
+		finalizeResult = await runProviderFinalize(ctx, plan);
 	} catch (err) {
 		// warren-d31b: a thrown finalize means delivery is UNKNOWN — degrade to
 		// a no-op result rather than crash reap, but fail closed below so the run
@@ -445,7 +462,9 @@ export async function runReapPipeline(
 	recordFinalizeErrors(ctx, finalizeResult);
 	applyFinalizeToState(state, finalizeResult);
 	if (finalizeThrew) state.finalizeFailed = true;
-	await emitEmptyPushIfNeeded(ctx, state, finalizeResult);
+	// A governed run's evidence replaces empty-push classification: the commit is the operator's.
+	if (plan !== undefined) await applyGovernedFinalize(ctx, state, plan, finalizeResult);
+	else await emitEmptyPushIfNeeded(ctx, state, finalizeResult);
 
 	// warren-e9e1 (leg 2): K8s merged in-pod, so apply finalize's mirror deltas to
 	// the clone host-side. Gated on the K8s discriminator; the local path already
@@ -465,6 +484,7 @@ export async function runReapPipeline(
 			project: ctx.project,
 			commitsAhead: state.commitsAhead,
 			branchPushed: state.branchPushed,
+			...(state.delivery?.commit != null ? { head: state.delivery.commit } : {}),
 			exec: ctx.exec,
 			...(ctx.input.forge !== undefined ? { forge: ctx.input.forge } : {}),
 			log: ctx.log,

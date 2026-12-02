@@ -6,6 +6,7 @@ import { readProviderFrontmatter } from "../../../registry/schema.ts";
 import { validateBaseCommit, validateDispatchRef } from "../../../runs/base-commit.ts";
 import { readMaxCostUsd } from "../../../runs/cost-cap.ts";
 import { spawnRun } from "../../../runs/index.ts";
+import { parseDeliveryField } from "../../../runs/spawn/delivery-mode.ts";
 import { MULCH_ARM_VALUES } from "../../../runtime/adapters/mulch-arm.ts";
 import type { TrackerContext } from "../../../tracker/contract.ts";
 import type { GitSpawnCredential } from "../../../workspace/git/credential-env.ts";
@@ -355,6 +356,8 @@ async function buildHttpSpawnOptions(
 	const trigger = optionalString(body, "trigger");
 	// Mulch experiment arm ("on" | "off"); omitted keeps default behavior.
 	const mulchArm = optionalEnum(body, "mulch", MULCH_ARM_VALUES);
+	// Governed delivery (docs/design/governed-delivery.md): `{ mode }`, nothing else.
+	const deliveryMode = parseDeliveryField(body);
 	const {
 		agentName,
 		projectId,
@@ -398,6 +401,7 @@ async function buildHttpSpawnOptions(
 		...(trigger !== undefined ? { trigger } : {}),
 		...(maxCostUsd !== undefined ? { maxCostUsdOverride: maxCostUsd } : {}),
 		...(mulchArm !== undefined ? { mulchArm } : {}),
+		...(deliveryMode !== undefined ? { deliveryMode } : {}),
 		seedId,
 		...(targetBranch !== undefined ? { targetBranch } : {}),
 		...(effectiveExistingBranch !== undefined ? { existingBranch: effectiveExistingBranch } : {}),
