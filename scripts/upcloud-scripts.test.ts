@@ -161,3 +161,32 @@ describe("build-push.sh", () => {
 		);
 	});
 });
+
+describe("sample-density.sh", () => {
+	test("aggregates phases, usage (numeric min/max), OOMKills and throttling", () => {
+		stub(
+			"kubectl",
+			`args="$*"
+case "$args" in
+  *"top nodes"*) echo "node-a 500m 12% 2000Mi 25%" ;;
+  *"top pods"*) printf 'synth-p-1 300m 704Mi\nsynth-p-2 292m 788Mi\nsynth-p-3 315m 708Mi\n' ;;
+  *"exec "*) printf 'nr_periods=100 nr_throttled=2 throttled_usec=500000 ' ;;
+  *"-o jsonpath"*) printf 'node-a\nnode-a\nnode-b\n' ;;
+  *"-o name"*) printf 'pod/synth-p-1\npod/synth-p-2\n' ;;
+  *"-o json"*) echo '{"items":[{"status":{"containerStatuses":[{"state":{"terminated":{"reason":"OOMKilled"}}}]}},{"status":{"containerStatuses":[{"state":{"running":{}}}]}}]}' ;;
+  *"--no-headers"*) printf 'synth-p-1 1/1 Running 0 1m\nsynth-p-2 1/1 Running 0 1m\nsynth-p-3 0/1 Pending 0 1m\n' ;;
+  *) echo "unexpected kubectl $args" >&2; exit 9 ;;
+esac`,
+		);
+		const r = run("sample-density.sh", ["p"], { KUBECONFIG: join(dir, "k.yaml") });
+		expect(r.err).toBe("");
+		expect(r.code).toBe(0);
+		expect(r.out).toMatch(/2 Running/);
+		expect(r.out).toMatch(/1 Pending/);
+		expect(r.out).toMatch(/2 node-a\n\s+1 node-b/);
+		expect(r.out).toContain("cpu_m avg=302 min=292 max=315");
+		expect(r.out).toContain("mem_mi avg=733 min=704 max=788");
+		expect(r.out).toMatch(/OOMKilled containers:\n1\n/);
+		expect(r.out).toContain("pods=2 nr_periods=200 nr_throttled=4 throttled_s=1.0");
+	});
+});

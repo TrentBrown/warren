@@ -4,7 +4,7 @@ server version: v1.36.4
 kubeconfig auth: client certificate + key (fields: ["client-certificate-data","client-key-data"]); API endpoint https://lb-<id>.upcloudlb.com:7443, IP-filtered to upcloud-1
 --- nodes
 NAME                  VER       OS                             KERNEL                 RUNTIME              CPU   MEM         PODS
-workers-mhhw9-tpkx6   v1.36.4   Debian GNU/Linux 13 (trixie)   6.12.113+deb13-amd64   containerd://2.4.2   4     7995320Ki   110
+<cluster1-node-a>   v1.36.4   Debian GNU/Linux 13 (trixie)   6.12.113+deb13-amd64   containerd://2.4.2   4     7995320Ki   110
 --- kube-system pods
 cilium-operator                     quay.io/cilium/operator-generic:v1.18.6@sha256:34a827ce9ed021c8adf8f0feca131f53b3c54a3ef529053d871d0347ec4d69af
 cilium                                 quay.io/cilium/cilium-envoy:v1.35.9-1767794330-db497dd19e346b39d81d7b5c0dedf6c812bcc5c9@sha256:81398e449f2d3d0a6a70527e4f641aaa685d3156bea0bb30712fae3fd8822b86

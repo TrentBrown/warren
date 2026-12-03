@@ -24,6 +24,8 @@ The cluster autoscaler manifest is `deploy/k8s/overlays/upcloud/addons/cluster-a
   Keep this directory out of the repository.
 - `GHCR_OWNER` is the lower-case GHCR namespace for the images.
 - `GHCR_USER` is the GitHub login that owns the GHCR token.
+- `DOCKER` is the docker command that `build-push.sh` runs.
+  The default is `docker`.
 - `IMAGE_TAG` is the image tag.
   The default is the short commit SHA.
 
@@ -31,7 +33,9 @@ The cluster autoscaler manifest is `deploy/k8s/overlays/upcloud/addons/cluster-a
 
 1. Create the network and the cluster with `upctl`.
    Section 10.7 of the runbook has the commands.
-2. Run `build-push.sh`.
+2. Log in to GHCR and run `build-push.sh`.
+   Use the same docker command for both.
+   Set `DOCKER="sudo docker"` when your user is not in the docker group.
    GitHub creates the packages as private, and `deploy.sh` creates the `ghcr-pull` pull secret.
 3. Install the autoscaler.
 4. Run `deploy.sh`.

@@ -1574,7 +1574,10 @@ kubectl apply -f https://raw.githubusercontent.com/UpCloudLtd/autoscaler/a108dd2
 CID=$(upctl kubernetes show warren-uks -o json | jq -r .uuid)
 sed "s/\${UPCLOUD_CLUSTER_ID}/$CID/" deploy/k8s/overlays/upcloud/addons/cluster-autoscaler.yaml | kubectl apply -f -
 
-# 3. Images (docker login ghcr.io first). New GHCR packages are private.
+# 3. Images. New GHCR packages are private. DOCKER is the docker command the script runs.
+#    Use DOCKER="sudo docker" when your user is not in the docker group, and log in the same way.
+export DOCKER="sudo docker"
+$DOCKER login ghcr.io -u <github login>
 GHCR_OWNER=<owner> deploy/upcloud/build-push.sh
 
 # 4. Warren. Write deploy/k8s/overlays/upcloud-live first (see the overlay header).
