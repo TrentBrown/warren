@@ -318,7 +318,11 @@ jobs:
   # It deliberately does NOT gate the release: a dead credential breaks the
   # merge queue, not this release (which is cut with github.token). So it is a
   # sibling job with no `needs` edge — visible when it fails, never blocking.
+  #
+  # It runs only where the auto-merge app is configured. A fork without the
+  # app has no merge queue to protect, and the job would fail on every run.
   app-heartbeat:
+    if: ${{ vars.AUTO_MERGE_APP_ID != '' }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
