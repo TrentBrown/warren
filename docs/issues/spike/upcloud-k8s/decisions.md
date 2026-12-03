@@ -54,3 +54,12 @@ alternatives and reversibility); [5] and [9] are human. None is superseded excep
   on a new billed cluster, or leaving the PR as a draft.
 - **Answer:** "Amend R3 (Recommended)", recorded as a human `amend` decision
   (spec Changes C8) with implementation authority.
+
+### H6 — First-hand confirmation of the pre-spend approval and credentials (2026-12-03)
+
+- **Question:** confirm that before any UpCloud spend Trent approved the shown
+  plan (upctl network and `dev-md` cluster commands, `CLOUDNATIVE-4xCPU-8GB`
+  autoscaling 1–3, about $0.064/h per node, under $10 expected) and that he
+  supplied the UpCloud token, GHCR PAT, repo-scoped PAT and setup-token himself
+  through the secret cards, declining the Tailscale card.
+- **Answer:** "Yes, I confirm both" (run store `goal-continue-5`).
