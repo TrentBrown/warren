@@ -14,6 +14,7 @@ The findings are in `docs/RUNBOOK-K8S.md`, section "UpCloud Managed Kubernetes (
 | `inventory.sh` | Prints the UpCloud resources that matter to the spike, in every zone. It is read-only, and it fails if a listing fails. |
 | `check-overlay-render.sh` | Renders the `upcloud` overlay with `kubectl kustomize` and checks the result. |
 | `print-evidence.sh` | Prints the committed spike evidence with git blob ids, for review receipts. |
+| `sample-density.sh` | Samples one density pass: phases, pods per node, node and pod usage, OOMKills and CPU throttling. |
 
 The cluster autoscaler manifest is `deploy/k8s/overlays/upcloud/addons/cluster-autoscaler.yaml`.
 
@@ -24,6 +25,8 @@ The cluster autoscaler manifest is `deploy/k8s/overlays/upcloud/addons/cluster-a
   Keep this directory out of the repository.
 - `GHCR_OWNER` is the lower-case GHCR namespace for the images.
 - `GHCR_USER` is the GitHub login that owns the GHCR token.
+- `KUBECONFIG` selects the cluster for `deploy.sh`, `density.sh` and `sample-density.sh`.
+  The default is `~/.kube/uks.yaml`, the path that runbook section 10.7 writes.
 - `DOCKER` is the docker command that `build-push.sh` runs.
   The default is `docker`.
 - `IMAGE_TAG` is the image tag.

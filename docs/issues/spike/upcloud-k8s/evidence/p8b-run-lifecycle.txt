@@ -1,7 +1,9 @@
 # P8b run lifecycle timelines from Warren's stored run events (GET /runs/:id/events), cluster #3 us-chi1
 # Only ts, kind and payload type/subtype/reason are shown (no tool contents). Warren synthesizes k8s.* events from the
-# pod watcher, the agent emits state_change/init and result, and reap.* events are the control-plane finalize steps
-# that run after the pod-watcher observes the run pod terminal. reap.workspace_destroyed deletes the pod.
+# pod watcher, the agent emits state_change/init and result, and reap.* events are the control-plane finalize steps.
+# CORRECTED at review: warren drives reap from the agent's terminal event on the log stream, independent of the pod
+# phase (src/runtime/k8s/finalize-entrypoint.ts header), and reap.workspace_destroyed deletes the pod. These timelines
+# therefore show the run's logical completion, finalize and pod deletion; they do NOT show a Kubernetes Succeeded phase.
 
 ## cold2 (run_kkgw70dhjhtr)
 2026-12-02T23:46:42.297Z  k8s.pod_warning    FailedScheduling
