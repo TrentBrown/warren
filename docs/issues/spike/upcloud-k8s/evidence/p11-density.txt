@@ -1,0 +1,66 @@
+# P11 density — synthetic run-shaped pods (no model calls), cluster #3 us-chi1, 3x CLOUDNATIVE-4xCPU-8GB
+Load per pod (ASSUMED profile, not measured from a real run): 700 MiB resident, CPU busy 30% of each second; limits 4 CPU / 4 GiB; labels + securityContext of a run pod.
+
+### Pass 1 — requests 1 CPU / 2 GiB (Warren default), 20 pods
+## 2026-12-02T23:52:01Z pass p1
+phases:
+     12 Pending
+      8 Running
+running pods per node:
+      2 workers-gk5ck-dbwvv
+      3 workers-gk5ck-g8q7g
+      3 workers-gk5ck-rzs6l
+nodes:
+workers-gk5ck-dbwvv   753m    18%   2919Mi   37%   
+workers-gk5ck-g8q7g   1145m   28%   2998Mi   38%   
+workers-gk5ck-rzs6l   933m    23%   2938Mi   37%   
+pod usage (min/avg/max):
+  cpu_m avg=310 min=300 max=323  mem_mi avg=705 max=710  (n=8)
+OOMKilled/restarts:
+0
+cpu throttling (cpu.stat, running pods):
+  pods=8 nr_periods=1345 nr_throttled=0 throttled_s=0.0
+
+### Pass 2 — requests 250m / 1 GiB, 20 pods
+## 2026-12-02T23:52:54Z pass p2
+phases:
+      1 Pending
+     19 Running
+running pods per node:
+      5 workers-gk5ck-dbwvv
+      7 workers-gk5ck-g8q7g
+      7 workers-gk5ck-rzs6l
+nodes:
+workers-gk5ck-dbwvv   1571m   39%   5101Mi   65%   
+workers-gk5ck-g8q7g   2157m   53%   5980Mi   76%   
+workers-gk5ck-rzs6l   2136m   53%   5899Mi   75%   
+pod usage (min/avg/max):
+  cpu_m avg=306 min=259 max=340  mem_mi avg=704 max=705  (n=19)
+OOMKilled/restarts:
+0
+cpu throttling (cpu.stat, running pods):
+  pods=19 nr_periods=3980 nr_throttled=0 throttled_s=0.0
+
+### Pass 2 memory spike — 3 pods on workers-gk5ck-g8q7g allocate +1.5 GiB each for 75 s (23:53:17)
+node memory 76% -> 83% (kubectl top); MemoryPressure stayed False (kubelet eviction did not act in time)
+kernel System OOM events on the node at 23:53:20, victims: python3 x2 (synth-p2-15, synth-p2-17 -> OOMKilled, exit 137), cilium-operator, konnectivity proxy-agent
+cilium-operator and konnectivity-agent on that node restarted once each and recovered; nodes stayed Ready; warren /healthz ok
+
+## 2026-12-02T23:54:14Z pass p2
+phases:
+      2 OOMKilled
+     18 Running
+running pods per node:
+      5 workers-gk5ck-dbwvv
+      6 workers-gk5ck-g8q7g
+      7 workers-gk5ck-rzs6l
+nodes:
+workers-gk5ck-dbwvv   1571m   39%   5100Mi   65%   
+workers-gk5ck-g8q7g   1855m   46%   6489Mi   83%   
+workers-gk5ck-rzs6l   2144m   53%   5901Mi   75%   
+pod usage (min/avg/max):
+  cpu_m avg=301 min=292 max=315  mem_mi avg=788 max=708  (n=18)
+OOMKilled/restarts:
+2
+cpu throttling (cpu.stat, running pods):
+  pods=18 nr_periods=10638 nr_throttled=0 throttled_s=0.0

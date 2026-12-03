@@ -1,0 +1,30 @@
+# P12 gVisor on UKS (cluster #3, us-chi1) — about 1h of the 2h timebox, 2026-12-02/03
+
+Install: privileged DaemonSet deploy/k8s/overlays/upcloud/addons/gvisor-installer.yaml
+- gVisor release 20261123.2 (gvisor.tar.bz2, sha512 verified) -> /usr/local/bin/{runsc,containerd-shim-runsc-v1,gvisor-bin/}
+- containerd 2.4.2 config: runtimes.runsc (io.containerd.runsc.v1) + options.ConfigPath=/etc/containerd/runsc.toml
+- containerd restarted once per node; nodes stayed Ready; running pods survived
+- RuntimeClass gvisor (handler runsc). Nodes have no vmx/svm, so the default systrap platform is used.
+Pitfalls hit (fixed in the manifest): host has no bzip2 (unpack in the container); install must run with
+hostNetwork for DNS; this release needs the gvisor-bin/ sidecars (gvisor_sentry) beside runsc.
+
+Probe pod (busybox, runtimeClassName gvisor): uname -> 4.19.0-gvisor; dmesg -> "Starting gVisor..."
+
+Networking:
+- Default netstack: no network at all (DNS timeout, HTTP fail), with or without NetworkPolicy.
+  cilium-dbg monitor on the node: "drop (Unsupported L2 protocol) ... bpf_lxc.c:1555" with garbled Ethernet
+  headers from the sandbox's endpoint. gso=false, software-gso=false, rx-checksum-offload=false: still broken.
+- runsc netgofer = "proxy" (EXPERIMENTAL): works. DNS + HTTP OK.
+- Under gVisor+netgofer, a pod with run labels in warren-runs: metadata 169.254.169.254 blocked, postgres blocked,
+  DNS ok, example.com ok, warren callback {"ok":true}. NetworkPolicy still applies.
+
+Warren runs with .warren/config.yaml resources.runtimeClass: gvisor
+- Before netgofer: run_zhkwwyjjts4j and a retry failed in workspace-init ("Could not resolve host: github.com"),
+  Warren marked them failed/never_started; no model call was made.
+- With netgofer proxy: run_zt1vr2d4a7wg succeeded (PR on the test repo), dispatch -> agent init 4.4 s,
+  apiKeySource none (subscription), costBasis subscription_estimate. In-pod: uname 4.19.0-gvisor;
+  pid 1 bun uid 0 (inside the sandbox) CapEff 0xe0 NoNewPrivs 1; claude uid 1001 CapEff 0 NoNewPrivs 1;
+  dmesg not permitted to the agent; metadata blocked (curl 000); api.github.com 200.
+
+Side finding (pre-existing Warren bug, filed as follow-up): when the clone fails, workspace-init logs the
+full clone URL including the x-access-token credential in plain text (pod logs).

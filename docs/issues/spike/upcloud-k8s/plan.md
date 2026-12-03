@@ -61,7 +61,7 @@ UpCloud API credential (`P5`), Tailscale OAuth client + ACL tag edits (`P7`),
   passes); Trent creates the repo-scoped PAT. Supporting step.
 - **P5.** Cluster (billed; go-ahead first): present exact `upctl` commands,
   CIDR, node plan and cost; create the SDN network and the `dev-md` cluster in
-  `us-sjo1` with one `CLOUDNATIVE-4xCPU-8GB` node, SSH key and API IP filter;
+  `us-sjo1` (moved to `us-chi1`, spec C1) with one `CLOUDNATIVE-4xCPU-8GB` node, SSH key and API IP filter;
   fetch kubeconfig and record its auth shape; record CNI, StorageClasses and
   node runtime; install the UpCloud cluster-autoscaler (`1:3`). Milestone
   comment. **Advances:** R5 (storage/CNI facts), R6.

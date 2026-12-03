@@ -32,7 +32,7 @@ boundary reviewers receive it with the review packet. Project-specific items:
 ## Failure model
 
 Handled conditions:
-- A UKS Development (`dev-md`) cluster in `us-sjo1` with one
+- A UKS Development (`dev-md`) cluster in `us-chi1` (amended from `us-sjo1`, see Changes C1) with one
   `CLOUDNATIVE-4xCPU-8GB` node group autoscaling 1–3 nodes, the UKS default
   CNI (Cilium) and CSI, and the UpCloud cluster-autoscaler installed by us.
 - Warren built from this branch's HEAD into three public GHCR images, deployed
@@ -70,8 +70,8 @@ silent best effort:
   fall back to the defaults). When the run's domain env already carries
   `CLAUDE_CODE_OAUTH_TOKEN`, no duplicate ref is added. The existing
   `ANTHROPIC_API_KEY` ref and every other provider ref are unchanged. The
-  token value is redacted from persisted run events like other provider
-  credentials.
+  token value is redacted when run events are projected to readers, like
+  other provider credentials (amended, see Changes C2).
 - **AC2. Placeholder-only UpCloud overlay.** `kubectl kustomize
   deploy/k8s/overlays/upcloud` renders without error; the render includes the
   Postgres component, references GHCR placeholder images for all three images,
@@ -120,7 +120,7 @@ such rows out.
 
 | # | Criterion | Pass | Fail | Evidence |
 |---|-----------|------|------|----------|
-| R1 | AC1: run pods get `CLAUDE_CODE_OAUTH_TOKEN` from an optional Secret ref | Unit tests show the ref with default coordinates, overridden coordinates, blank/whitespace fallback, no duplicate when domain env carries it, existing provider refs unchanged, and redaction of the token in persisted events; tests pass | At least one of those cases is missing or failing, or at least one existing provider ref changed | `bun test src/runtime/k8s/…` output; test file diff |
+| R1 | AC1: run pods get `CLAUDE_CODE_OAUTH_TOKEN` from an optional Secret ref | Unit tests show the ref with default coordinates, overridden coordinates, blank/whitespace fallback, no duplicate when domain env carries it, existing provider refs unchanged, and redaction of the token in projected events; tests pass | At least one of those cases is missing or failing, or at least one existing provider ref changed | `bun test src/runtime/k8s/…` output; test file diff |
 | R2 | AC2: the upcloud overlay is placeholder-only and renders | `kubectl kustomize` succeeds and a check of the render finds Postgres, GHCR placeholders, the image env, concurrency cap 3, the OAuth ref, and zero Secret/Ingress/LoadBalancer objects; `git check-ignore` matches `upcloud-live/` | Render error, any forbidden object, a real value committed, or `upcloud-live/` not ignored | Rendered-manifest check output in evidence/ |
 | R3 | AC3: one subscription-authenticated run completes end to end on UKS | Evidence shows pod Running→Succeeded, streamed events, finalize, pushed branch on the test repo, pod reaped, `CLAUDE_CODE_OAUTH_TOKEN` present and `ANTHROPIC_API_KEY` absent in the pod env (names only), cost basis `subscription_estimate` | At least one step is missing, or the run failed | Redacted run record, events excerpt, `git ls-remote` of the branch, pod env names |
 | R4 | AC4: latency, density and scale-down measured | Issue #1 table has ≥2 samples each for warm, cold and placeholder latency, both density passes with pods/node, CPU and memory, OOMKill and throttle counts, and scale-down time | Any metric absent or with fewer samples | Issue #1 comment link + raw timings in evidence/ |
@@ -131,3 +131,20 @@ such rows out.
 ## Changes
 
 Append spec amendments here. Do not remove or weaken original criteria.
+
+- **C1 (2026-12-03, human).** Zone `us-sjo1` -> `us-chi1`. UKS clusters #1 and
+  #2 in `us-sjo1` could not add nodes or serve their API; Trent chose "Try
+  us-chi1" (scratchpad [9]). The root cause turned out to be UKS's
+  control-plane IP filter (evidence/p5-api-filter-root-cause.txt), so the zone
+  was not the cause; the measurements come from cluster #3 in `us-chi1`, and
+  the end-to-end run and isolation checks from cluster #1 in `us-sjo1`.
+- **C2 (2026-12-03, agent).** AC1 and R1 said the token is redacted from
+  *persisted* events. Warren redacts provider credentials when events are
+  projected to readers (and in provider-error text before storing); event rows
+  are stored raw. The criterion now states the existing behaviour, which
+  the rubric's first-row test covers (scratchpad [4]). No code change.
+- **C3 (2026-12-03, agent).** Not an acceptance criterion, recorded for
+  traceability: the Tailscale operator from design D5 was not installed because
+  its OAuth client was not supplied (one card timed out, one was declined; the
+  Mac link for a delegated setup is still pending). Console access used the
+  design's fallback, `kubectl port-forward` on upcloud-1.

@@ -1,0 +1,97 @@
+# gVisor (runsc) on UKS worker nodes, a TrentBrown/warren#1 spike experiment.
+#
+# UKS has no managed sandbox runtime. This privileged DaemonSet installs a pinned
+# gVisor release on every worker node, adds a `runsc` handler to containerd, and
+# restarts containerd once. Running containers survive the restart because their
+# shims keep running. The DaemonSet runs on every node the autoscaler adds, so new
+# nodes get gVisor too. UKS nodes have no hardware virtualization extensions, so
+# gVisor uses its default systrap platform.
+#
+# The `gvisor` RuntimeClass at the bottom is what `.warren/config.yaml`
+# `resources.runtimeClass: gvisor` selects.
+#
+# UpCloud makes the customer responsible for the data plane. Editing the
+# containerd config and restarting containerd on a managed node is outside what
+# UpCloud documents, so treat this as an experiment, not a supported install.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: gvisor-installer
+  namespace: kube-system
+  labels: {app: gvisor-installer}
+spec:
+  selector:
+    matchLabels: {app: gvisor-installer}
+  template:
+    metadata:
+      labels: {app: gvisor-installer}
+    spec:
+      hostPID: true
+      # The install script runs chrooted into the host, so it needs the host's
+      # network namespace for the host's DNS resolver.
+      hostNetwork: true
+      automountServiceAccountToken: false
+      priorityClassName: system-node-critical
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: install
+          image: debian:13-slim
+          securityContext:
+            privileged: true
+          env:
+            - {name: GVISOR_RELEASE, value: "20261123.2"}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              REL="$GVISOR_RELEASE"
+              CFG=/host/etc/containerd/config.toml
+              if [ -x /host/usr/local/bin/gvisor-bin/gvisor_sentry ] && grep -q 'runsc.toml' "$CFG" \
+                && chroot /host /usr/local/bin/runsc --version | grep -q "release-$REL"; then
+                echo "gvisor $REL already installed"; exec sleep infinity
+              fi
+              # Download and unpack inside this container: the node image has no bzip2.
+              apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl bzip2 >/dev/null
+              D=$(mktemp -d); BASE="https://storage.googleapis.com/gvisor/releases/release/$REL/x86_64"
+              curl -fsSL -o "$D/gvisor.tar.bz2" "$BASE/gvisor.tar.bz2"
+              curl -fsSL -o "$D/gvisor.tar.bz2.sha512" "$BASE/gvisor.tar.bz2.sha512"
+              (cd "$D" && sha512sum -c gvisor.tar.bz2.sha512)
+              tar -xjf "$D/gvisor.tar.bz2" -C "$D"
+              # runsc finds its sidecars (gvisor_sentry and friends) in gvisor-bin/ beside it.
+              install -m 755 "$D/runsc" /host/usr/local/bin/runsc
+              install -m 755 "$D/containerd-shim-runsc-v1" /host/usr/local/bin/containerd-shim-runsc-v1
+              rm -rf /host/usr/local/bin/gvisor-bin
+              cp -a "$D/gvisor-bin" /host/usr/local/bin/gvisor-bin
+              rm -rf "$D"
+              # Networking: with gVisor's default netstack on the veth, the UKS Cilium
+              # datapath dropped the sandbox's frames ("Unsupported L2 protocol"), and
+              # turning off GSO and checksum offload did not help. The experimental
+              # netgofer proxy mode works. runsc reads it from the file that the
+              # runtime's ConfigPath option names.
+              printf '[runsc_config]\n  netgofer = "proxy"\n' > /host/etc/containerd/runsc.toml
+              if ! grep -q 'runtimes.runsc' "$CFG"; then
+                cp "$CFG" "$CFG.pre-gvisor"
+                printf '\n[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc]\n  runtime_type = "io.containerd.runsc.v1"\n' >> "$CFG"
+              fi
+              if ! grep -q 'runsc.toml' "$CFG"; then
+                printf '[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc.options]\n  TypeUrl = "io.containerd.runsc.v1.options"\n  ConfigPath = "/etc/containerd/runsc.toml"\n' >> "$CFG"
+              fi
+              chroot /host systemctl restart containerd
+              chroot /host /usr/local/bin/runsc --version | head -1
+              echo "gvisor $REL installed"
+              exec sleep infinity
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: host, mountPath: /host}
+      volumes:
+        - name: host
+          hostPath: {path: /}
+---
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc

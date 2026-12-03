@@ -184,3 +184,15 @@ test repo.
   node; the placeholder-pod measurement shows how much is avoidable.
 
 ## Changes
+
+- **2026-12-03.** Zone moved to `us-chi1` by Trent after two `us-sjo1`
+  failures (spec C1, scratchpad [9]). The UKS API filter must include the
+  cluster's private CIDR plus each operator address; a null or `0.0.0.0/0`
+  filter blocked access (scratchpad [10]).
+- **2026-12-03.** GHCR packages stayed private (GitHub creates them private
+  and has no API to change visibility); the cluster pulls with a
+  ServiceAccount imagePullSecret (scratchpad [7]).
+- **2026-12-03.** Tailscale operator not installed; `kubectl port-forward`
+  fallback used (spec C3).
+- **2026-12-03.** UKS's managed add-ons give an effective two-node floor
+  (scratchpad [6]).

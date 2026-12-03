@@ -1,0 +1,21 @@
+# Root cause of the cluster #1 and #2 failures: UKS's control-plane IP filter (cluster #3, us-chi1)
+
+Cluster #3: dev-md, k8s 1.36, us-chi1, created with NO --kubernetes-api-allow-ip (filter null).
+- 23:21:55 upctl --wait=all returned; first node Ready 23:21:52.
+- 23:22-23:23 upcloud-1 -> public API (lb-<id>-1:7443): TLS EOF. The cluster's own node -> public API: EOF.
+  So a null filter is NOT "open" on UKS today: it denies everyone (UpCloud's API docs say null = no filtering).
+- 23:23:15 upctl kubernetes modify --kubernetes-api-allow-ip <upcloud-1>/32 --kubernetes-api-allow-ip 172.24.20.0/24
+- 23:23:56 upcloud-1 -> API: HTTP 200 (about 30 s after the change).
+- 23:24:26 cluster-autoscaler v1.29.5: Scale-up workers 1->2 (Pending cilium-operator/coredns replicas)
+- 23:25:40 new node registered; 23:25:57 Ready. Scale-up to Ready: 91 s. kubeadm join over the private
+  endpoint (lb-<id>-2:6443, reached from the cluster subnet) succeeded because 172.24.20.0/24 was allowed.
+
+Explains the earlier failures:
+- Cluster #1 (us-sjo1) allowed only upcloud-1/32. The first node joined during creation; nodes added later join
+  via the private endpoint with a source address in the cluster subnet, which the filter did not allow.
+  The later edits either did not include the subnet long enough (172.24.10.0/24 was set for about 3 minutes) or
+  used 0.0.0.0/0, which appears to behave like null (deny all) rather than "allow all".
+- Cluster #2 (us-sjo1) had a null filter: nobody could reach its API.
+
+Rule for UKS: always set the control-plane filter explicitly, and always include the cluster's private
+network CIDR plus each operator address. Never leave it null and never use 0.0.0.0/0.

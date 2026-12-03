@@ -159,3 +159,39 @@ Tried, in order: allow UpCloud's sjo1 public /22s, then the cluster SDN 172.24.1
 **Alternatives considered:**
 Keep the /32 filter (blocks scale-up if it is the cause); recreate the cluster without a filter (loses state, about 15 minutes)
 
+## [9] Zone changed from us-sjo1 to us-chi1
+
+[ ] **Promote**
+
+**Answered by:** human
+
+**Confidence:** HIGH
+
+**Blast Radius:** Cluster zone (D7, design, spec failure model, mandate constraint)
+
+Trent chose 'Try us-chi1 (Recommended)': the same plan (dev-md, one CLOUDNATIVE-4xCPU-8GB node group autoscaling 1-3) in us-chi1, which also tells whether the failures are sjo1-specific. No creation-time API filter this time. Design/spec mentions of us-sjo1 get an amendment before candidate review.
+
+**Triggered by:** Two UKS failures in us-sjo1 (scaled nodes never joined; second cluster's API never answered)
+
+**Alternatives considered:**
+None recorded.
+
+## [10] API filter = operator /32 + cluster subnet (supersedes [8])
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible with upctl kubernetes modify.
+
+**Blast Radius:** UKS control-plane exposure and node joins
+
+Supersedes decision [8] (0.0.0.0/0): the API filter is now upcloud-1/32 plus the cluster's private network 172.24.20.0/24, which is both tighter and the only working shape observed. The design's intent (API restricted to upcloud-1) holds, with the cluster subnet added because UKS nodes join through the private endpoint.
+
+**Triggered by:** Cluster #3 showed a null filter denies all API access; allowing upcloud-1 plus the cluster subnet fixed both kubectl access and autoscaled node joins (91 s scale-up)
+
+**Alternatives considered:**
+None recorded.
+
