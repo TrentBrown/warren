@@ -514,6 +514,7 @@ Two namespaces hold secrets — the run namespace deliberately gets a smaller cr
 | `warren-secrets/warren-public-allowlist` | `warren` | `WARREN_PUBLIC_ALLOWLIST` | comma-separated owners (`my-org`) and/or repos (`some-owner/some-repo`) a public instance may hold; read **only** under `WARREN_AUTH=public`, where an empty value refuses the boot |
 | `warren-git-token/token` | `warren-runs` | `WARREN_GIT_TOKEN` (init pod) | optional init clone/push token. A private-repo run reaches `Init:Error` without it. |
 | `warren-anthropic-key/api-key` | `warren-runs` | agent pod `secretKeyRef` | OPTIONAL agent key source (`WARREN_K8S_ANTHROPIC_SECRET_NAME`/`_KEY`); a run whose key rides the dispatch env still schedules when this Secret is absent |
+| `warren-anthropic-key/oauth-token` | `warren-runs` | agent pod `secretKeyRef` → `CLAUDE_CODE_OAUTH_TOKEN` | OPTIONAL Claude subscription token from `claude setup-token` (`WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME`/`_KEY`). Claude Code prefers `ANTHROPIC_API_KEY` when both are set, so a subscription-only deployment provisions this key and leaves `api-key` out |
 
 `base/secrets.yaml` ships **placeholder templates** so that `kustomize build` resolves — never `kubectl apply` it as-is.
 Create secrets imperatively.
@@ -644,6 +645,7 @@ Manifest values live in `deploy/k8s/base/deployment.yaml` plus the overlays.
 | `WARREN_K8S_MAX_PENDING_PODS` | `20` | admission: Pending pods; `0` disables |
 | `WARREN_K8S_MAX_PROJECT_CONCURRENCY` | unset (unlimited) | admission: global per-project default |
 | `WARREN_K8S_ANTHROPIC_SECRET_NAME` / `_KEY` | `warren-anthropic-key` / `api-key` | optional agent-key `secretKeyRef` |
+| `WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME` / `_KEY` | `warren-anthropic-key` / `oauth-token` | optional `CLAUDE_CODE_OAUTH_TOKEN` `secretKeyRef` (subscription auth) |
 | `WARREN_K8S_GIT_SECRET_NAME` / `_KEY` | `warren-git-token` / `token` | init-container git token source |
 | `WARREN_K8S_EPHEMERAL_STORAGE_REQUEST_MIB` / `_LIMIT_MIB` | `10240` / `10240` (10Gi) | cluster-wide default ephemeral-storage budget (request + limit + emptyDir `sizeLimit`). A per-project `resources` block beats it (§7.3.1) |
 | `WARREN_K8S_MEMORY_REQUEST_MIB` / `_LIMIT_MIB` | `2048` / `4096` | cluster-wide default memory budget; a per-project `resources` block beats it. On the deploy-gke pipeline, set via the repo variables of the same names (warren-ff6f) — the render step re-wires the env on each deploy so the sizing survives releases |
@@ -1462,3 +1464,130 @@ gcloud logging read 'jsonPayload.enforcedSecurityPolicy.outcome="DENY"' --limit=
 # Roll the control plane
 kubectl -n warren rollout restart deploy/warren
 ```
+
+## 10. UpCloud Managed Kubernetes (spike)
+
+The TrentBrown/warren#1 spike ran warren's `k8s` runtime on UpCloud Managed Kubernetes (UKS) in December 2026.
+The run model was a Claude subscription token, not an API key.
+
+The scripts are in `deploy/upcloud/`.
+The overlay is `deploy/k8s/overlays/upcloud/`.
+The add-on manifests are in `deploy/k8s/overlays/upcloud/addons/`.
+The evidence is in `docs/issues/spike/upcloud-k8s/evidence/`.
+Section 10.7 has the setup commands.
+
+### 10.1 Cluster facts
+
+| Item | Value |
+|---|---|
+| Plan | `dev-md` control plane at $0, Kubernetes 1.36.4 |
+| Nodes | `CLOUDNATIVE-4xCPU-8GB`, Debian 13, containerd 2.4.2, 4 CPU and 7.6 GiB allocatable |
+| CNI | Cilium 1.18.6, vxlan tunnel, kube-proxy replacement, Kubernetes NetworkPolicy enforced |
+| Storage | `upcloud-block-storage-maxiops` is the default class, with `Retain` reclaim and `Immediate` binding, RWO only |
+| Autoscaler | Not managed. Install `deploy/k8s/overlays/upcloud/addons/cluster-autoscaler.yaml` |
+| Effective node floor | 2 nodes, because the managed `cilium-operator` and `coredns` run 2 replicas |
+| Kubeconfig | Client certificate and key |
+
+### 10.2 Control-plane IP filter
+
+Always set `--kubernetes-api-allow-ip` when you create the cluster.
+
+- Include the cluster's private network CIDR.
+  Nodes that the autoscaler adds join through a private API endpoint from that network.
+- Include each operator address.
+- Do not leave the filter empty.
+  On the spike clusters an empty filter blocked every client, including the nodes.
+- Do not use `0.0.0.0/0`.
+  On the spike cluster that value also blocked new nodes.
+
+Symptom of a wrong filter: a new node stays `pending`, and its cloud-init log shows `kubeadm join` failing to read the `cluster-info` ConfigMap.
+
+### 10.3 Measurements
+
+| Measurement | Result |
+|---|---|
+| Dispatch to agent start, warm node | 4.3 to 5.4 s |
+| Dispatch to agent start, first image pull on a node | 54 s |
+| Dispatch to agent start, cold node from the autoscaler | 160 s and 181 s |
+| Dispatch to agent start, with placeholder pods | 3.0 s and 3.9 s |
+| Autoscaler scale-up to node Ready | 91, 98 and 126 s |
+| Empty node to node removal | about 10 min, which is the upstream default |
+| Run pods per node at 1 CPU / 2 GiB requests | 2 to 3 |
+| Run pods per node at 250m / 1 GiB requests | 5 to 7 |
+
+Synthetic pods with an assumed load of 700 MiB and 0.3 CPU ran with no CPU throttling.
+At 1 GiB memory requests a short memory spike on one node caused a node-level OOM.
+The kernel killed two workload pods and also `cilium-operator` and the konnectivity agent.
+Both recovered after one restart.
+Keep memory requests close to real use, or use larger nodes.
+
+### 10.4 Placeholder pods
+
+`deploy/k8s/overlays/upcloud/addons/overprovisioning.yaml` holds spare room with low-priority pods.
+A run pod preempts a placeholder and starts at once.
+The placeholders run the agent and init images, so a node that they bring up already holds the images.
+
+### 10.5 gVisor
+
+`deploy/k8s/overlays/upcloud/addons/gvisor-installer.yaml` installs gVisor on each node and creates the `gvisor` RuntimeClass.
+Set `resources.runtimeClass: gvisor` in the project's `.warren/config.yaml`.
+
+- The default gVisor network stack does not work on the UKS Cilium datapath.
+  Cilium drops the frames as an unsupported L2 protocol.
+- The installer sets the experimental runsc option `netgofer = "proxy"`.
+  With that option, DNS and egress work, and the NetworkPolicy still applies.
+- The installer edits the containerd config and restarts containerd on managed nodes.
+  UpCloud does not document this, so treat it as an experiment.
+
+### 10.6 Teardown
+
+1. Scale the cluster autoscaler to zero so that it adds no nodes.
+2. Delete the `warren` and `warren-runs` namespaces.
+3. Delete the cluster with `upctl kubernetes delete`.
+4. Delete each PVC volume with `upctl storage delete`.
+   The storage classes use `Retain`, so the volumes stay after the cluster is gone.
+5. Delete the private network.
+   UpCloud refuses this for about a minute after the cluster delete.
+6. Run `deploy/upcloud/inventory.sh` and confirm that no spike resource remains.
+
+### 10.7 Setup commands
+
+These are the commands the spike used, in order.
+Run them from the repository root on an operator host.
+Replace each value in angle brackets.
+
+```bash
+# 1. Private network and cluster. The API filter must include the network CIDR (10.2).
+export UPCLOUD_TOKEN=<api token>
+upctl network create --name warren-uks-net --zone us-chi1 \
+  --ip-network address=172.24.20.0/24,dhcp=true,dhcp-default-route=false
+upctl kubernetes create --name warren-uks --plan dev-md --version 1.36 --zone us-chi1 \
+  --network warren-uks-net \
+  --node-group count=1,name=workers,plan=CLOUDNATIVE-4xCPU-8GB,storage-size=50,storage-tier=standard,ssh-key=<public key file> \
+  --kubernetes-api-allow-ip <operator ip>/32 --kubernetes-api-allow-ip 172.24.20.0/24 --wait=all
+upctl kubernetes config warren-uks --output yaml --write ~/.kube/uks.yaml
+export KUBECONFIG=~/.kube/uks.yaml
+
+# 2. Cluster autoscaler (bounds the workers group to 1-3 nodes).
+kubectl -n kube-system create secret generic upcloud-autoscaler --from-literal=token="$UPCLOUD_TOKEN"
+kubectl apply -f https://raw.githubusercontent.com/UpCloudLtd/autoscaler/a108dd2e5a2bb3069e783a3f8d4630c193d389ae/cluster-autoscaler/cloudprovider/upcloud/examples/rbac.yaml
+CID=$(upctl kubernetes show warren-uks -o json | jq -r .uuid)
+sed "s/\${UPCLOUD_CLUSTER_ID}/$CID/" deploy/k8s/overlays/upcloud/addons/cluster-autoscaler.yaml | kubectl apply -f -
+
+# 3. Images. New GHCR packages are private. DOCKER is the docker command the script runs.
+#    Use DOCKER="sudo docker" when your user is not in the docker group, and log in the same way.
+export DOCKER="sudo docker"
+$DOCKER login ghcr.io -u <github login>
+GHCR_OWNER=<owner> deploy/upcloud/build-push.sh
+
+# 4. Warren. Write deploy/k8s/overlays/upcloud-live first (see the overlay header).
+GHCR_USER=<github login> deploy/upcloud/deploy.sh
+kubectl -n warren port-forward svc/warren 18080:8080
+
+# 5. Optional add-ons: placeholder pods and gVisor (10.4, 10.5).
+kubectl apply -f deploy/k8s/overlays/upcloud/addons/gvisor-installer.yaml
+```
+
+For the placeholder add-on, replace `OWNER` and `REPLACE_IMAGE_TAG` in `overprovisioning.yaml` before you apply it.
+`deploy.sh` creates the `ghcr-pull` pull secret in both namespaces.
+The overlay attaches that secret to the `warren` ServiceAccount.

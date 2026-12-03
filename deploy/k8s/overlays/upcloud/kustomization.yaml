@@ -1,0 +1,208 @@
+# UpCloud Managed Kubernetes (UKS) overlay: the TrentBrown/warren#1 spike.
+#
+# This overlay is a TEMPLATE. The image owner and the git identity are
+# placeholders. Put real values in a gitignored sibling overlay,
+# `overlays/upcloud-live/`, that builds on this one:
+#
+#   # deploy/k8s/overlays/upcloud-live/kustomization.yaml  (gitignored)
+#   apiVersion: kustomize.config.k8s.io/v1beta1
+#   kind: Kustomization
+#   resources: [../upcloud]
+#   images:
+#     - name: ghcr.io/OWNER/warren
+#       newName: ghcr.io/<owner>/warren
+#       newTag: <git-sha>
+#   patches:
+#     - patch: |
+#         apiVersion: apps/v1
+#         kind: Deployment
+#         metadata: {name: warren, namespace: warren}
+#         spec:
+#           template:
+#             spec:
+#               containers:
+#                 - name: warren
+#                   env:
+#                     - {name: WARREN_K8S_AGENT_IMAGE, value: ghcr.io/<owner>/warren-agent:<git-sha>}
+#                     - {name: WARREN_K8S_INIT_IMAGE, value: ghcr.io/<owner>/warren-workspace-init:<git-sha>}
+#                     - {name: WARREN_GIT_AUTHOR_NAME, value: <name>}
+#                     - {name: WARREN_GIT_AUTHOR_EMAIL, value: <id>+<login>@users.noreply.github.com}
+#
+# Then: kubectl apply -k deploy/k8s/overlays/upcloud-live
+#
+# Differences from base:
+#   - Images come from GHCR. GitHub creates new packages as private, so the
+#     control plane's `warren` ServiceAccount carries the `ghcr-pull`
+#     imagePullSecret (patch below). deploy/upcloud/deploy.sh creates that
+#     docker-registry Secret in `warren` and `warren-runs` and attaches it to
+#     each namespace's default ServiceAccount, which run pods use. If you make
+#     the packages public, the missing Secret only produces a kubelet warning.
+#   - The in-cluster Postgres component is included. Its GCS backup layer
+#     (CronJob, ConfigMap, Workload Identity ServiceAccount) is deleted
+#     because it is GKE-specific.
+#   - Every placeholder Secret template is deleted from the render. Create
+#     the real Secrets imperatively first (deploy/k8s/README.md).
+#   - The Ingress is deleted. The console stays private: the Tailscale
+#     Kubernetes operator exposes the ClusterIP Service on the tailnet when
+#     it is installed (the annotation below is inert without it). Use
+#     `kubectl port-forward` otherwise. Never add a public ingress or a
+#     `type: LoadBalancer` Service here: on UKS each one also bills a
+#     managed load balancer.
+#   - Runs authenticate with a Claude subscription token, never an API key.
+#     The agent pod reads CLAUDE_CODE_OAUTH_TOKEN from
+#     `warren-runs/warren-anthropic-key` key `oauth-token`. The control plane
+#     gets the same value from `warren-secrets` key `claude-code-oauth-token`
+#     so the run's cost basis records `subscription_estimate` and the event
+#     scrubber knows the literal value. The control plane's ANTHROPIC_API_KEY
+#     env is removed.
+#   - WARREN_K8S_MAX_PROJECT_CONCURRENCY=3 caps simultaneous runs per
+#     project, which keeps subscription usage at an individual scale.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+components:
+  - ../../components/postgres
+images:
+  - name: warren
+    newName: ghcr.io/OWNER/warren
+    newTag: latest
+patches:
+  # Placeholder Secret templates: delete them all from the render.
+  - target:
+      kind: Secret
+      name: warren-secrets
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: warren-secrets
+        namespace: warren
+  - target:
+      kind: Secret
+      name: warren-git-token
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: warren-git-token
+        namespace: warren-runs
+  - target:
+      kind: Secret
+      name: warren-openrouter-key
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: warren-openrouter-key
+        namespace: warren-runs
+  - target:
+      kind: Secret
+      name: postgres-credentials
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: postgres-credentials
+        namespace: warren
+  # The Postgres backup layer targets GCS through Workload Identity.
+  - target:
+      kind: CronJob
+      name: postgres-backup
+    patch: |
+      $patch: delete
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: postgres-backup
+        namespace: warren
+  - target:
+      kind: ConfigMap
+      name: postgres-backup-config
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: postgres-backup-config
+        namespace: warren
+  - target:
+      kind: ServiceAccount
+      name: postgres-backup
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: postgres-backup
+        namespace: warren
+  # Private GHCR pulls for the control plane (see the header).
+  - patch: |
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: warren
+        namespace: warren
+      imagePullSecrets:
+        - name: ghcr-pull
+  # No public ingress on UKS.
+  - target:
+      kind: Ingress
+      name: warren
+    patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: warren
+        namespace: warren
+  # Tailnet-only exposure through the Tailscale Kubernetes operator.
+  - target:
+      kind: Service
+      name: warren
+    patch: |
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: warren
+        namespace: warren
+        annotations:
+          tailscale.com/expose: "true"
+          tailscale.com/hostname: warren-uks
+  # Strategic merge keyed by env `name`, so list position does not matter.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: warren
+        namespace: warren
+      spec:
+        template:
+          spec:
+            containers:
+              - name: warren
+                env:
+                  - name: ANTHROPIC_API_KEY
+                    $patch: delete
+                  - name: WARREN_K8S_AGENT_IMAGE
+                    value: ghcr.io/OWNER/warren-agent:latest
+                  - name: WARREN_K8S_INIT_IMAGE
+                    value: ghcr.io/OWNER/warren-workspace-init:latest
+                  - name: WARREN_K8S_MAX_PROJECT_CONCURRENCY
+                    value: "3"
+                  - name: CLAUDE_CODE_OAUTH_TOKEN
+                    valueFrom:
+                      secretKeyRef:
+                        name: warren-secrets
+                        key: claude-code-oauth-token
+                        optional: true
+                  # Agent-commit identity for run pods (warren-4e36). Without
+                  # it every in-pod `git commit` fails.
+                  - name: WARREN_GIT_AUTHOR_NAME
+                    value: warren
+                  - name: WARREN_GIT_AUTHOR_EMAIL
+                    value: CHANGE_ME+warren@users.noreply.github.com

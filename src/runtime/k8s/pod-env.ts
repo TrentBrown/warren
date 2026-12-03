@@ -91,6 +91,37 @@ export function resolveProviderSecrets(
 	return out;
 }
 
+// --- Subscription token (TrentBrown/warren#1) --------------------------------
+
+/**
+ * Claude Code's subscription credential, minted by `claude setup-token`. The
+ * provider registry lists it as an OPTIONAL anthropic key, and the generic
+ * loop in `buildAgentEnv` sources only each provider's canonical key, so
+ * without this ref a subscription-auth deployment has no way to reach a run
+ * pod. It rides the anthropic Secret by default, beside (or instead of) the
+ * `api-key` entry. When both are present Claude Code prefers the API key, so a
+ * subscription-only deployment provisions this key alone.
+ */
+export const SUBSCRIPTION_TOKEN_ENV_KEY = "CLAUDE_CODE_OAUTH_TOKEN";
+export const DEFAULT_SUBSCRIPTION_TOKEN_SECRET_KEY = "oauth-token";
+
+/**
+ * Resolve the subscription-token Secret coordinates: `warren-anthropic-key` /
+ * `oauth-token`, overridable via `WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME` /
+ * `_KEY`. A blank or whitespace-only override falls back to the default. Pure.
+ */
+export function resolveSubscriptionTokenSecret(env: K8sPodConfigEnv): {
+	name: string;
+	key: string;
+} {
+	const name = env.WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME?.trim();
+	const key = env.WARREN_K8S_ANTHROPIC_OAUTH_SECRET_KEY?.trim();
+	return {
+		name: name === undefined || name === "" ? defaultProviderSecretName("anthropic") : name,
+		key: key === undefined || key === "" ? DEFAULT_SUBSCRIPTION_TOKEN_SECRET_KEY : key,
+	};
+}
+
 // --- Repo-cache PVC (design §4.3, R2 — warren-e908) -------------------------
 
 /**
@@ -391,6 +422,17 @@ export function buildAgentEnv(spec: RunSpec, config: K8sPodConfig): V1EnvVar[] {
 		if (spec.env[envKey] !== undefined) continue;
 		vars.push({
 			name: envKey,
+			valueFrom: {
+				secretKeyRef: { name: secret.name, key: secret.key, optional: true },
+			},
+		});
+	}
+	// The subscription token (see SUBSCRIPTION_TOKEN_ENV_KEY) rides the same
+	// optional-ref shape, and the same rule: a domain env value wins.
+	if (spec.env[SUBSCRIPTION_TOKEN_ENV_KEY] === undefined) {
+		const secret = config.subscriptionTokenSecret;
+		vars.push({
+			name: SUBSCRIPTION_TOKEN_ENV_KEY,
 			valueFrom: {
 				secretKeyRef: { name: secret.name, key: secret.key, optional: true },
 			},

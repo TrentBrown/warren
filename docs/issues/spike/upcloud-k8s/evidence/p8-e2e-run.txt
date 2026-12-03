@@ -1,0 +1,12 @@
+# P8 end-to-end run — run_n4665nqchvsf
+dispatched (CLI, UTC): 2026-12-02T20:04:18.960Z
+first run.event: 2026-12-02T20:05:13.194Z  (cold image cache on the node: init pull 15.95s, agent pull 33.40s)
+agent startedAt 2026-12-02T20:05:20.364Z, finishedAt 2026-12-02T20:05:37.571Z
+terminal: {"state":"succeeded","failureReason":null,"prUrl":"https://github.com/TrentBrown/warren-uks-spike-test/pull/1"}
+events streamed: 24
+claude init: {"apiKeySource":"none","model":"claude-sonnet-4-6","claude_code_version":"2.1.150","permissionMode":"bypassPermissions"}
+subscription rate-limit event: {"status":"allowed","rateLimitType":"seven_day","isUsingOverage":false}
+warren run record: costBasis=subscription_estimate costUsd(estimate)=0.087 state=succeeded
+pushed: refs/heads/warren/run_n4665nqchvsf -> bea7bf8 on TrentBrown/warren-uks-spike-test; PR TrentBrown/warren-uks-spike-test#1
+reaped: no pods and no seed ConfigMap left in warren-runs after the run
+finding: Warren recorded model claude-sonnet-5-5 but the claude-code adapter passes no --model (only pi does), so the pinned CLI 2.1.150 ran its default claude-sonnet-4-6

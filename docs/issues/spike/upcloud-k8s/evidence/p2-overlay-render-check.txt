@@ -1,0 +1,37 @@
+# P2 render check — 2026-12-02T19:08:37Z, kubectl v1.37.3
+$ kubectl kustomize deploy/k8s/overlays/upcloud | kinds
+      1 kind: Deployment
+      1 kind: LimitRange
+      2 kind: Namespace
+      5 kind: NetworkPolicy
+      1 kind: PersistentVolumeClaim
+      1 kind: ResourceQuota
+      1 kind: Role
+      1 kind: RoleBinding
+      2 kind: Service
+      1 kind: ServiceAccount
+      1 kind: StatefulSet
+Secret objects: 0
+Ingress objects: 0
+type: LoadBalancer: 0
+REPLACE_ME: 0
+postgres StatefulSet (kind StatefulSet, metadata.name postgres): 1
+postgres-backup objects: 0
+--- control-plane env names/values of interest
+        - name: WARREN_K8S_AGENT_IMAGE
+          value: ghcr.io/OWNER/warren-agent:latest
+        - name: WARREN_K8S_INIT_IMAGE
+          value: ghcr.io/OWNER/warren-workspace-init:latest
+        - name: WARREN_K8S_MAX_PROJECT_CONCURRENCY
+          value: "3"
+        - name: CLAUDE_CODE_OAUTH_TOKEN
+              key: claude-code-oauth-token
+              name: warren-secrets
+              optional: true
+        - name: WARREN_GIT_AUTHOR_NAME
+ANTHROPIC_API_KEY env entries: 0
+control-plane image:  image: ghcr.io/OWNER/warren:latest
+ image: postgres:17
+tailscale annotations: 2
+$ git check-ignore -v deploy/k8s/overlays/upcloud-live/kustomization.yaml
+.gitignore:44:deploy/k8s/overlays/upcloud-live/	deploy/k8s/overlays/upcloud-live/kustomization.yaml

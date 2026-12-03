@@ -1,0 +1,85 @@
+# UpCloud cluster-autoscaler for the UKS spike (TrentBrown/warren#1).
+#
+# UKS has no managed autoscaler: you install UpCloud's build of the upstream
+# cluster-autoscaler yourself. This file is UpCloud's example Deployment
+# (UpCloudLtd/autoscaler@a108dd2e5a2b,
+# cluster-autoscaler/cloudprovider/upcloud/examples/cluster-autoscaler.yaml,
+# Apache-2.0) with two changes:
+#   - `--nodes=1:3:workers` bounds the spike's single node group.
+#   - The cluster UUID is a placeholder. Substitute it at apply time.
+#
+# Apply, in this order:
+#   kubectl -n kube-system create secret generic upcloud-autoscaler \
+#     --from-literal=token="$UPCLOUD_TOKEN"
+#   kubectl apply -f https://raw.githubusercontent.com/UpCloudLtd/autoscaler/a108dd2e5a2bb3069e783a3f8d4630c193d389ae/cluster-autoscaler/cloudprovider/upcloud/examples/rbac.yaml
+#   sed "s/\${UPCLOUD_CLUSTER_ID}/<cluster uuid>/" cluster-autoscaler.yaml | kubectl apply -f -
+#
+# The newest published image is v1.29.5, older than the cluster's
+# Kubernetes version. The spike records whether it still scales correctly.
+# Scale-down uses the upstream defaults: a node is removed after 10 minutes
+# unneeded, and not within 10 minutes of a scale-up.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cluster-autoscaler
+  namespace: kube-system
+  labels:
+    app: cluster-autoscaler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cluster-autoscaler
+  template:
+    metadata:
+      labels:
+        app: cluster-autoscaler
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: cluster-autoscaler
+      priorityClassName: system-cluster-critical
+      containers:
+        - name: cluster-autoscaler
+          image: ghcr.io/upcloudltd/autoscaler:v1.29.5
+          imagePullPolicy: IfNotPresent
+          resources:
+            limits:
+              cpu: 100m
+              memory: 300Mi
+            requests:
+              cpu: 100m
+              memory: 300Mi
+          command:
+            - /cluster-autoscaler
+            - --cloud-provider=upcloud
+            - --stderrthreshold=info
+            - --scale-down-enabled=true
+            - --nodes=1:3:workers
+            - --v=4
+          env:
+            - name: UPCLOUD_CLUSTER_ID
+              value: "${UPCLOUD_CLUSTER_ID}"
+            - name: UPCLOUD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: upcloud-autoscaler
+                  key: token
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: ssl-certs
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              readOnly: true
+      volumes:
+        - name: ssl-certs
+          hostPath:
+            path: /etc/ssl/certs/ca-certificates.crt

@@ -1,0 +1,76 @@
+# P8b run lifecycle timelines from Warren's stored run events (GET /runs/:id/events), cluster #3 us-chi1
+# Only ts, kind and payload type/subtype/reason are shown (no tool contents). Warren synthesizes k8s.* events from the
+# pod watcher, the agent emits state_change/init and result, and reap.* events are the control-plane finalize steps.
+# CORRECTED at review: warren drives reap from the agent's terminal event on the log stream, independent of the pod
+# phase (src/runtime/k8s/finalize-entrypoint.ts header), and reap.workspace_destroyed deletes the pod. These timelines
+# therefore show the run's logical completion, finalize and pod deletion; they do NOT show a Kubernetes Succeeded phase.
+
+## cold2 (run_kkgw70dhjhtr)
+2026-12-02T23:46:42.297Z  k8s.pod_warning    FailedScheduling
+2026-12-02T23:48:10.529Z  k8s.pod_warning    FailedScheduling
+2026-12-02T23:49:21.748Z  state_change  system/init  
+2026-12-02T23:49:22.388Z  telemetry  rate_limit_event  
+2026-12-02T23:49:22.860Z  thinking    
+2026-12-02T23:49:23.335Z  text    
+2026-12-02T23:49:23.731Z  tool_use  tool_use  
+2026-12-02T23:49:23.740Z  tool_result  tool_result  
+2026-12-02T23:49:25.791Z  tool_use  tool_use  
+2026-12-02T23:49:25.800Z  tool_result  tool_result  
+2026-12-02T23:49:26.782Z  text    
+2026-12-02T23:49:28.129Z  tool_use  tool_use  
+2026-12-02T23:49:28.192Z  tool_result  tool_result  
+2026-12-02T23:49:29.302Z  text    
+2026-12-02T23:49:29.316Z  state_change  result/success  
+2026-12-02T23:49:33.944Z  reap.pr_opened    
+2026-12-02T23:49:33.949Z  reap.completed    
+2026-12-02T23:49:33.967Z  reap.workspace_destroyed    
+2026-12-02T23:49:33.971Z  reap.branch_pushed     branch=warren/run_kkgw70dhjhtr
+
+## ph1 (run_prbrwt2td96d)
+2026-12-02T23:50:14.206Z  state_change  system/init  
+2026-12-02T23:50:15.334Z  thinking    
+2026-12-02T23:50:15.512Z  telemetry  rate_limit_event  
+2026-12-02T23:50:15.806Z  text    
+2026-12-02T23:50:16.192Z  tool_use  tool_use  
+2026-12-02T23:50:16.201Z  tool_result  tool_result  
+2026-12-02T23:50:17.708Z  tool_use  tool_use  
+2026-12-02T23:50:17.719Z  tool_result  tool_result  
+2026-12-02T23:50:18.740Z  text    
+2026-12-02T23:50:20.098Z  tool_use  tool_use  
+2026-12-02T23:50:20.150Z  tool_result  tool_result  
+2026-12-02T23:50:21.412Z  text    
+2026-12-02T23:50:21.421Z  state_change  result/success  
+2026-12-02T23:50:26.273Z  reap.pr_opened    
+2026-12-02T23:50:26.301Z  reap.completed    
+2026-12-02T23:50:26.323Z  reap.workspace_destroyed    
+2026-12-02T23:50:26.326Z  reap.branch_pushed     branch=warren/run_prbrwt2td96d
+
+## e2e run_n4665nqchvsf (cluster #1 us-sjo1, CLI stream; reap events are not in the CLI stream)
+2026-12-02T20:05:13.194Z  state_change  system
+2026-12-02T20:05:13.846Z  telemetry  rate_limit_event
+2026-12-02T20:05:14.483Z  thinking  
+2026-12-02T20:05:14.873Z  text  
+2026-12-02T20:05:15.295Z  tool_use  tool_use
+2026-12-02T20:05:15.390Z  tool_result  tool_result
+2026-12-02T20:05:15.492Z  tool_use  tool_use
+2026-12-02T20:05:15.498Z  tool_result  tool_result
+2026-12-02T20:05:17.738Z  tool_use  tool_use
+2026-12-02T20:05:17.802Z  tool_result  tool_result
+2026-12-02T20:05:19.220Z  tool_use  tool_use
+2026-12-02T20:05:19.236Z  tool_result  tool_result
+2026-12-02T20:05:20.585Z  text  
+2026-12-02T20:05:20.998Z  tool_use  tool_use
+2026-12-02T20:05:21.009Z  tool_result  tool_result
+2026-12-02T20:05:22.453Z  tool_use  tool_use
+2026-12-02T20:05:22.464Z  tool_result  tool_result
+2026-12-02T20:05:24.243Z  tool_use  tool_use
+2026-12-02T20:05:24.302Z  tool_result  tool_result
+2026-12-02T20:05:26.534Z  text  
+2026-12-02T20:05:28.128Z  tool_use  tool_use
+2026-12-02T20:05:28.176Z  tool_result  tool_result
+2026-12-02T20:05:29.890Z  text  
+2026-12-02T20:05:29.902Z  state_change  result
+  run.terminal  succeeded
+
+Pod phase observations (kubectl, isolation run run_zam966w2x6ve on cluster #1): Pending -> Running (exec checks ran while Running);
+after release the run went terminal (succeeded) and 'kubectl -n warren-runs get pods' listed no run pod (reaped).

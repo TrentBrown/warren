@@ -163,6 +163,7 @@ kubectl -n warren-runs create secret generic warren-openrouter-key \
 | `judge-secrets/judge-export-token` | warren | `WARREN_JUDGE_EXPORT_TOKEN` | bearer credential for the judge export proxy (`WARREN_JUDGE_BASE_URL` in `base/deployment.yaml`; optional — unset disables the surface) |
 | `warren-git-token/token` | warren-runs | `WARREN_GIT_TOKEN` (init pod + agent pod) | init-container clone; salvage-window rescue push (harness-only, scrubbed from the agent child) |
 | `warren-openrouter-key/api-key` | warren-runs | `OPENROUTER_API_KEY` (agent pod) | OpenRouter auth for `openrouter`-provider runs (optional) |
+| `warren-anthropic-key/oauth-token` | warren-runs | `CLAUDE_CODE_OAUTH_TOKEN` (agent pod) | Claude subscription token from `claude setup-token`. Optional. See "Subscription auth" below |
 
 ### Going public
 
@@ -283,6 +284,22 @@ rides the dispatch env still schedules when the Secret is absent. Provision the
 Secret alongside `warren-git-token` (design §6.3). `OPENROUTER_API_KEY` rides
 the same pattern (`WARREN_K8S_OPENROUTER_SECRET_NAME` / `_KEY`, default Secret
 `warren-openrouter-key` key `api-key`) for `openrouter`-provider runs.
+
+**Subscription auth.** The agent container also gets `CLAUDE_CODE_OAUTH_TOKEN`, the Claude subscription token that `claude setup-token` makes.
+
+- It rides an OPTIONAL `secretKeyRef` to Secret `warren-anthropic-key`, key `oauth-token`.
+- `WARREN_K8S_ANTHROPIC_OAUTH_SECRET_NAME` and `WARREN_K8S_ANTHROPIC_OAUTH_SECRET_KEY` override the source.
+- Claude Code uses `ANTHROPIC_API_KEY` first when both keys exist.
+
+For a subscription-only deployment, create the Secret with `oauth-token` alone:
+
+```bash
+kubectl -n warren-runs create secret generic warren-anthropic-key \
+  --from-literal=oauth-token=<token from claude setup-token>
+```
+
+The `upcloud` overlay also gives the value to the control plane as `warren-secrets/claude-code-oauth-token`.
+The control plane then records the run's cost basis as `subscription_estimate`, and the event scrubber redacts the literal value.
 
 ## Host-mode local dev: kubeconfig 401 with client-cert clusters
 

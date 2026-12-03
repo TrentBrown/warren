@@ -1,0 +1,7 @@
+# UpCloud inventory before any spike resource — 2026-12-02T19:27:49Z (redacted for a public repo)
+account credit balance: recorded privately (spend is measured per resource from `upctl account billing`)
+servers: 1 pre-existing (the upcloud-1 host itself, us-sjo1) — not a spike resource
+storages: 1 pre-existing (upcloud-1's boot disk) — not a spike resource
+kubernetes clusters: none
+load balancers: none
+private networks (us-sjo1): none

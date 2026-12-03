@@ -1,0 +1,55 @@
+# P13 teardown and spend — 2026-12-03T01:05:47Z
+
+## Post-teardown inventory (deploy/upcloud/inventory.sh, all zones; credit balance and the pre-existing operator host redacted)
+# UpCloud inventory — 2026-12-03T01:05:58Z
+account credits: <redacted>
+servers:
+  <operator host upcloud-1, pre-existing, not a spike resource>
+storages:
+  <operator host boot disk, pre-existing, not a spike resource>
+kubernetes clusters:
+  (none)
+load balancers:
+  (none)
+private networks (all zones):
+  (none)
+exit=0
+
+## UpCloud billing, December 2026 (upctl account billing --year 2026 --month 12), spike resources only
+## (the operator host's server, boot disk and IPv4 are excluded; resource ids shortened)
+  00783885…  $0.05506  hours=1
+  002ac5b8…  $0.05506  hours=1
+  007fa7ea…  $0.05506  hours=1
+  00797119…  $0.05506  hours=1
+  00f4ae53…  $0.05506  hours=1
+  001ec777…  $0.05506  hours=1
+  0055edc4…  $0.05506  hours=1
+  00a92472…  $0.05506  hours=1
+  152.44.4…  $0.00535  hours=1
+  152.44.3…  $0.00535  hours=1
+  209.50.6…  $0.00535  hours=1
+  152.44.4…  $0.00535  hours=1
+  95.111.2…  $0.00535  hours=1
+  209.50.5…  $0.00535  hours=1
+  209.94.6…  $0.00535  hours=1
+  152.44.4…  $0.00535  hours=1
+  0199dbe7…  $0.00905  hours=1
+  01e3bafc…  $0.00905  hours=1
+  01b161c4…  $0.00173  hours=1
+  01119a30…  $0.00905  hours=1
+  01d00150…  $0.00347  hours=1
+  01ecdbe7…  $0.00905  hours=1
+  01e87568…  $0.00905  hours=1
+  01f02c8e…  $0.00347  hours=1
+  01d8c473…  $0.00905  hours=1
+  016d3b93…  $0.00173  hours=1
+  015609e9…  $0.00905  hours=1
+  01efe1c9…  $0.00905  hours=1
+spike total: $0.5660800000000001 across 28 billed items (servers and node/PVC storage, plus node IPv4 addresses)
+
+Clusters created: 3 (us-sjo1 x2, us-chi1 x1); all deleted. Private networks: 2; both deleted. PVC volumes: 4 (Retain); all deleted with upctl storage delete. No load balancer was ever created. Tailscale operator never installed (no tailnet device).
+
+Note: every item above shows hours=1, but some resources lived longer (cluster #1's first node from 19:40 to about 20:45,
+cluster #3's first two nodes from 23:21/23:25 to about 00:25). UpCloud bills per started hour and may not have posted the
+latest hours yet. Upper bound: 8 servers x 2 started hours x $0.055 + node disks, PVCs and IPv4 for 2 hours ≈ $1.10.
+Either way the spike spent far less than the ~$50 cap.

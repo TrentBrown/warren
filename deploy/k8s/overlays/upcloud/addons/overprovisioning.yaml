@@ -1,0 +1,47 @@
+# Placeholder pods for UKS (TrentBrown/warren#1). They hold spare room so a real
+# run starts at once instead of waiting about 2.5 minutes for a new node.
+#
+# The pods have a negative priority. A run pod preempts one of them, and the
+# evicted placeholder goes Pending, which makes the cluster autoscaler add a
+# node in the background. Each replica is the size of one run (1 CPU / 2 GiB).
+# The placeholders run the agent image, and an init container runs the
+# workspace-init image, so a node that a placeholder brings up already holds
+# both images. Set REPLACE_IMAGE_TAG and the GHCR owner before you apply.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: warren-overprovisioning
+value: -10
+globalDefault: false
+preemptionPolicy: Never
+description: Placeholder pods that reserve room for warren run pods.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: warren-placeholder
+  namespace: warren-runs
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: warren-placeholder}
+  template:
+    metadata:
+      labels: {app: warren-placeholder}
+    spec:
+      priorityClassName: warren-overprovisioning
+      terminationGracePeriodSeconds: 0
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: prepull-init
+          image: ghcr.io/OWNER/warren-workspace-init:REPLACE_IMAGE_TAG
+          command: ["true"]
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 64Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      containers:
+        - name: hold
+          image: ghcr.io/OWNER/warren-agent:REPLACE_IMAGE_TAG
+          command: ["sleep", "infinity"]
+          resources: {requests: {cpu: "1", memory: 2Gi}, limits: {cpu: "1", memory: 2Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
