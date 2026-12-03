@@ -19,6 +19,7 @@
 
 import { previewError } from "../preview/proxy/responses.ts";
 import { errorLogFields, renderError } from "./errors.ts";
+import { applyForwardedProto } from "./forwarded-proto.ts";
 import { bindRequestIdLogger, extractOrGenerateRequestId, stampRequestId } from "./request-id.ts";
 import { jsonResponse, withSecurityHeaders } from "./response.ts";
 import { DEFAULT_IDLE_TIMEOUT_SECONDS } from "./server.ts";
@@ -36,6 +37,8 @@ export interface PreviewServerOptions {
 	 * its own, so nothing here opts out (warren-a676).
 	 */
 	readonly idleTimeout?: number;
+	/** See `ServeOptions.trustForwardedProto` (`WARREN_TRUST_FORWARDED_PROTO`). */
+	readonly trustForwardedProto?: boolean;
 }
 
 /**
@@ -49,7 +52,10 @@ export function startPreviewServer(opts: PreviewServerOptions): ServeHandle {
 	const idleTimeout = opts.idleTimeout ?? DEFAULT_IDLE_TIMEOUT_SECONDS;
 	const logger = opts.logger;
 
-	const fetchHandler = async (request: Request): Promise<Response> => {
+	const trustForwardedProto = opts.trustForwardedProto ?? false;
+
+	const fetchHandler = async (incoming: Request): Promise<Response> => {
+		const request = trustForwardedProto ? applyForwardedProto(incoming) : incoming;
 		const requestId = extractOrGenerateRequestId(request);
 		const requestLogger = bindRequestIdLogger(logger, requestId);
 		const startedAt = performance.now();

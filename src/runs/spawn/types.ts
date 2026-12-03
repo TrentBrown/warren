@@ -6,7 +6,7 @@
  */
 
 import type { Repos } from "../../db/repos/index.ts";
-import type { CloneKind, RunMode, RunRow } from "../../db/schema.ts";
+import type { CloneKind, RunDeliveryMode, RunMode, RunRow } from "../../db/schema.ts";
 import type { SpawnFn as ProjectSpawnFn } from "../../projects/clone.ts";
 import type { ProjectsConfig } from "../../projects/config.ts";
 import type { refreshProject } from "../../projects/manage.ts";
@@ -205,6 +205,8 @@ export interface SpawnRunInput {
 	 * are byte-identical to the composed `${prefix}/${runId}` path.
 	 */
 	readonly existingBranch?: string;
+	/** Delivery mode (docs/design/governed-delivery.md); absent ⇒ `standard`. */
+	readonly deliveryMode?: RunDeliveryMode;
 	/** Override the project refresher; defaults to `refreshProject`. */
 	readonly refreshProjectFn?: typeof refreshProject;
 	/**

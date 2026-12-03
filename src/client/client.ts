@@ -5,6 +5,8 @@ import { WarrenClientError, WarrenUnreachableError } from "./errors.ts";
 import { errorFromResponse, readNdjsonStream } from "./ndjson.ts";
 import {
 	type AgentRow,
+	type AuthorizeDeliveryInput,
+	type AuthorizeDeliveryResponse,
 	type CancelPlanRunResponse,
 	type CancelRunInput,
 	type CancelRunResponse,
@@ -30,6 +32,7 @@ import {
 	type ProjectRow,
 	type RefreshProjectInput,
 	type RefreshProjectResponse,
+	type RevokeDeliveryAuthorizationResponse,
 	type RunEvent,
 	type RunRow,
 	type SpawnRunResponse,
@@ -141,12 +144,9 @@ export class WarrenClient {
 	}
 
 	/**
-	 * `GET /whoami` — the identity and capability set warren admitted this
-	 * client as (warren-e195). Useful before a mutation: a client whose
-	 * capabilities lack `dispatch` is reading a public instance and will be
-	 * refused with 403, so it can say so up front instead of on failure.
-	 * Unlike `probe`, this is a gated route — the default `WARREN_AUTH=token`
-	 * mode 401s a client configured without a token.
+	 * `GET /whoami` — the identity and capabilities warren admitted (warren-e195).
+	 * A client lacking `dispatch` reads a public instance and would get 403 on a
+	 * mutation. A gated route: `WARREN_AUTH=token` 401s a tokenless client.
 	 */
 	async whoami(signal?: AbortSignal): Promise<WhoamiResponse> {
 		return this.request<WhoamiResponse>("/whoami", { ...(signal ? { signal } : {}) });
@@ -243,6 +243,7 @@ export class WarrenClient {
 		if (input.rescueFromRunId !== undefined) body.rescueFromRunId = input.rescueFromRunId;
 		if (input.maxCostUsd !== undefined) body.maxCostUsd = input.maxCostUsd;
 		if (input.mulch !== undefined) body.mulch = input.mulch;
+		if (input.delivery !== undefined) body.delivery = input.delivery;
 		return this.createRun(body);
 	}
 
@@ -285,6 +286,29 @@ export class WarrenClient {
 	}
 
 	/**
+	 * `POST /runs/:id/delivery-authorization` — bind ONE exact commit to a
+	 * governed run's pinned branch while its agent is live (operator-only;
+	 * docs/design/governed-delivery.md). An identical repeat reads `replayed`.
+	 */
+	async authorizeDelivery(
+		runId: string,
+		input: AuthorizeDeliveryInput,
+	): Promise<AuthorizeDeliveryResponse> {
+		const path = `/runs/${encodeURIComponent(runId)}/delivery-authorization`;
+		return this.request<AuthorizeDeliveryResponse>(path, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(input),
+		});
+	}
+
+	/** `DELETE /runs/:id/delivery-authorization` — revoke it while the agent is live. */
+	async revokeDeliveryAuthorization(runId: string): Promise<RevokeDeliveryAuthorizationResponse> {
+		const path = `/runs/${encodeURIComponent(runId)}/delivery-authorization`;
+		return this.request<RevokeDeliveryAuthorizationResponse>(path, { method: "DELETE" });
+	}
+
+	/**
 	 * `GET /version` — the running warren build's semver. Auth-exempt, so it
 	 * doubles as a richer probe than `/healthz` when a client wants to know
 	 * what it is talking to (warren-968c).
@@ -298,12 +322,8 @@ export class WarrenClient {
 	}
 
 	/**
-	 * Poll `GET /runs/:id` until the run reaches a terminal state
-	 * (`succeeded` | `failed` | `cancelled`) or the timeout/abort fires.
-	 *
-	 * Polling — not SSE — is the right primitive for short-lived
-	 * external callers that just want a final state without holding
-	 * an open connection.
+	 * Poll `GET /runs/:id` until a terminal state or the timeout/abort fires —
+	 * the right primitive for short-lived callers that want only a final state.
 	 */
 	async waitForRun(runId: string, opts: WaitForRunOptions = {}): Promise<RunRow> {
 		return pollUntilTerminal({
@@ -317,20 +337,11 @@ export class WarrenClient {
 	}
 
 	/**
-	 * Async iterator over `GET /runs/:id/events` (NDJSON tail). One yield
-	 * per event row, parsed as {@link RunEvent}. The wire format is
-	 * NDJSON, not SSE — each line is a JSON envelope terminated by `\n`.
-	 *
-	 * - `follow: true` keeps the connection open so new events stream as
-	 *   the run progresses. Without it, the server closes once the
-	 *   current backlog is drained.
-	 * - `sinceSeq` replays only events with `sandboxEventSeq > sinceSeq`,
-	 *   matching the server's `?since=` semantics.
-	 * - `signal` aborts the underlying fetch so callers can tear the
-	 *   connection down on unmount / cancel.
-	 *
-	 * Malformed lines are dropped silently — the stream is best-effort by
-	 * design, mirroring the UI consumer in `src/ui/src/api/client.ts`.
+	 * Async iterator over `GET /runs/:id/events` (NDJSON, not SSE), one
+	 * {@link RunEvent} per row. `follow` keeps the connection open; `sinceSeq`
+	 * replays rows with `sandboxEventSeq > sinceSeq` (the server's `?since=`);
+	 * `signal` aborts the fetch. Malformed lines are dropped (best-effort,
+	 * mirroring the UI consumer in `src/ui/src/api/client.ts`).
 	 */
 	async *streamRunEvents(
 		runId: string,
@@ -362,11 +373,9 @@ export class WarrenClient {
 	/* --------------------------------------------------------------- */
 
 	/**
-	 * `POST /plan-runs` — dispatch a serial plan execution against a
-	 * seeds plan. Walks the plan's children one at a time, gating
-	 * each on the previous PR merging. Re-dispatching the same
-	 * `planId` after children land resumes from the next open child
-	 * (idempotent resume contract).
+	 * `POST /plan-runs` — walk a seeds plan's children one at a time, each gated
+	 * on the previous PR merging. Re-dispatching a `planId` resumes from the
+	 * next open child (idempotent resume contract).
 	 */
 	async createPlanRun(input: CreatePlanRunInput): Promise<CreatePlanRunResponse> {
 		assertValidMaxCostUsd(input.maxCostUsd);
@@ -378,10 +387,8 @@ export class WarrenClient {
 	}
 
 	/**
-	 * `GET /plan-runs/:id` — full plan-run status: row + children +
-	 * fanned-out child `RunRow[]` (excludes children whose `runId` is
-	 * still null) so callers can render a detail view in one
-	 * round-trip.
+	 * `GET /plan-runs/:id` — row + children + the started children's `RunRow[]`,
+	 * so callers render a detail view in one round-trip.
 	 */
 	async getPlanRun(planRunId: string): Promise<PlanRunDetailResponse> {
 		return this.request<PlanRunDetailResponse>(`/plan-runs/${encodeURIComponent(planRunId)}`);
@@ -412,19 +419,11 @@ export class WarrenClient {
 	}
 
 	/**
-	 * Async iterator over `GET /plan-runs/:id/events` (NDJSON tail). One
-	 * yield per child-run event row, parsed as {@link RunEvent}. Shares
-	 * the same wire shape and reader as {@link streamRunEvents}; each
-	 * envelope carries its originating `runId` discriminator.
-	 *
-	 * - `follow: true` keeps the connection open until the client
-	 *   disconnects or the plan-run reaches a terminal state; without it
-	 *   the server replays the current snapshot then closes.
-	 * - `signal` aborts the underlying fetch.
-	 *
-	 * There is **no `sinceSeq`** — the endpoint replays the full union
-	 * snapshot from the top on every (re)open. On reconnect, dedupe
-	 * client-side by `(runId, seq)` to drop events already seen.
+	 * Async iterator over `GET /plan-runs/:id/events`: the child runs' events,
+	 * same wire shape as {@link streamRunEvents}, each carrying its `runId`.
+	 * `follow` holds the connection until disconnect or a terminal plan-run;
+	 * `signal` aborts. There is **no `sinceSeq`**: every (re)open replays the
+	 * full snapshot, so dedupe client-side by `(runId, seq)` on reconnect.
 	 */
 	async *streamPlanRunEvents(
 		planRunId: string,

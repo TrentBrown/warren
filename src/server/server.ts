@@ -29,6 +29,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { isRunCallbackRoute } from "../runs/spawn/run-token.ts";
 import { NO_AUTH, policyAllows } from "./auth.ts";
 import { errorLogFields, forbidden, methodNotAllowed, notFound, renderError } from "./errors.ts";
+import { applyForwardedProto } from "./forwarded-proto.ts";
 import { buildApiRoutes, isApiPath, isAuthExempt } from "./handlers/index.ts";
 import { bindRequestIdLogger, extractOrGenerateRequestId, stampRequestId } from "./request-id.ts";
 import { jsonResponse, withSecurityHeaders } from "./response.ts";
@@ -85,7 +86,12 @@ export function startServer(deps: ServerDeps, opts: ServeOptions = {}): ServeHan
 	const previewProxy = opts.previewProxy;
 	const runActivityCheck = opts.runActivityCheck;
 
-	const fetchHandler = async (request: Request, self: ServeServer): Promise<Response> => {
+	const trustForwardedProto = opts.trustForwardedProto ?? false;
+
+	const fetchHandler = async (incoming: Request, self: ServeServer): Promise<Response> => {
+		// Scheme-only rewrite behind a TLS-terminating proxy; the socket peer
+		// (`requestIP`) still reads the original request below.
+		const request = trustForwardedProto ? applyForwardedProto(incoming) : incoming;
 		// X-Request-ID middleware (warren-30af / pl-7b06 step 19): mint or
 		// adopt a correlation id, thread it through the handler pipeline,
 		// and stamp it onto every outgoing response — regardless of which
@@ -98,7 +104,7 @@ export function startServer(deps: ServerDeps, opts: ServeOptions = {}): ServeHan
 		// Null on the unix transport, and only ever the proxy behind the
 		// canonical Caddy / Ingress deploy — `eventStreamClientKey` layers
 		// `X-Forwarded-For` on top of it.
-		const clientIp = self.requestIP(request)?.address;
+		const clientIp = self.requestIP(incoming)?.address;
 		const response = await handleRequest(
 			request,
 			routes,

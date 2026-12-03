@@ -90,6 +90,7 @@ export const DOCKER_PROVIDER_CAPABILITIES: RuntimeCapabilities = Object.freeze({
 	enforcedResourceLimits: true,
 	workspaceArchive: false,
 	workspaceGc: true,
+	governedDelivery: true, // host-side finalize: the LocalEngine governed push stage
 });
 
 /**

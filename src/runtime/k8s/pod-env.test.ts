@@ -297,3 +297,19 @@ describe("subscription token Secret (TrentBrown/warren#1)", () => {
 		expect((init?.env ?? []).some((e) => e.name === SUBSCRIPTION_TOKEN_ENV_KEY)).toBe(false);
 	});
 });
+
+describe("governed delivery mode reaches the pod (docs/design/governed-delivery.md)", () => {
+	const agentEnv = (spec: RunSpec) =>
+		Object.fromEntries(
+			(buildRunPod(spec, config).spec?.containers?.[0]?.env ?? []).map((e) => [e.name, e.value]),
+		);
+
+	test("a governed RunSpec env puts WARREN_DELIVERY_MODE on the agent container", () => {
+		const env = agentEnv(baseSpec({ env: { WARREN_DELIVERY_MODE: "governed" } }));
+		expect(env.WARREN_DELIVERY_MODE).toBe("governed");
+	});
+
+	test("a standard RunSpec carries no delivery mode", () => {
+		expect(agentEnv(baseSpec()).WARREN_DELIVERY_MODE).toBeUndefined();
+	});
+});

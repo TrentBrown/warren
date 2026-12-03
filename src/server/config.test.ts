@@ -22,6 +22,16 @@ describe("loadServerConfigFromEnv", () => {
 		expect(config.token).toBe("x");
 	});
 
+	test("WARREN_TRUST_FORWARDED_PROTO is off by default and opt-in", () => {
+		expect(loadServerConfigFromEnv({ env: { WARREN_API_TOKEN: "x" } }).trustForwardedProto).toBe(
+			false,
+		);
+		const on = loadServerConfigFromEnv({
+			env: { WARREN_API_TOKEN: "x", WARREN_TRUST_FORWARDED_PROTO: "1" },
+		});
+		expect(on.trustForwardedProto).toBe(true);
+	});
+
 	test("WARREN_BIND_SOCKET wins over host/port", () => {
 		const config = loadServerConfigFromEnv({
 			env: {

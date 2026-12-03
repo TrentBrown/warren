@@ -12,7 +12,6 @@ import {
 	startProxy,
 } from "../../sandbox/proxy-server.ts";
 import type { SandboxProfile, SpawnCommand, SpawnResult } from "../../sandbox/types.ts";
-import { forwardClaudeHostCredentials } from "../adapters/claude-credentials.ts";
 import { type AgentRuntimeAdapter, allAdapters } from "../adapters/index.ts";
 import type { AgentFrontmatter } from "../adapters/types.ts";
 import type { RunSpec } from "../contract.ts";
@@ -129,16 +128,14 @@ export async function prepareSpawn(
 	const pendingMessages = store.claimPending(record, deps.now);
 	const frontmatter = readSpecFrontmatter(spec.metadata);
 	if (runtime.prepareWorkspace !== undefined) {
+		// warren-c865: harness credentials + generated config land in the private
+		// HOME (`record.homePath`), never the workspace (the adapter owns the writes).
 		await runtime.prepareWorkspace({
 			runId: spec.runId,
 			workspacePath: record.workspacePath,
+			homePath: record.homePath,
 			frontmatter,
 		});
-	}
-	// warren-c865: with $HOME a real per-run directory, forward the host's
-	// claude OAuth blob into it so auth resolves via $HOME lookup.
-	if (spec.runtimeId === "claude-code") {
-		await forwardClaudeHostCredentials(record.homePath).catch(() => {});
 	}
 
 	const useStdinHold = typeof runtime.shouldCloseStdinOnEvent === "function";

@@ -45,6 +45,8 @@ export interface WorkspaceSalvageInput {
 	 * no credential for the URL.
 	 */
 	readonly gitCredential?: GitSpawnCredential;
+	/** `false` skips the rescue-ref push (governed delivery: bundle only). Default true. */
+	readonly rescuePush?: boolean;
 	readonly exec: ReapExec;
 	readonly fs: ReapFs;
 }
@@ -76,15 +78,19 @@ export async function salvageWorkspace(
 	let bundlePath: string | null = null;
 
 	const branch = rescueBranchFor(input.runId);
-	try {
-		await input.exec.run("git", ["push", "origin", `HEAD:refs/heads/${branch}`], {
-			cwd: input.workspacePath,
-			timeoutMs: 60_000,
-			env: gitCredentialGitEnv(input.gitCredential),
-		});
-		rescueRef = branch;
-	} catch (err) {
-		errors.push(`rescue push to ${branch} failed: ${errMessage(err)}`);
+	if (input.rescuePush === false) {
+		errors.push("rescue push skipped: governed delivery pushes only authorized commits");
+	} else {
+		try {
+			await input.exec.run("git", ["push", "origin", `HEAD:refs/heads/${branch}`], {
+				cwd: input.workspacePath,
+				timeoutMs: 60_000,
+				env: gitCredentialGitEnv(input.gitCredential),
+			});
+			rescueRef = branch;
+		} catch (err) {
+			errors.push(`rescue push to ${branch} failed: ${errMessage(err)}`);
+		}
 	}
 
 	if (rescueRef === null && input.salvageDir !== undefined) {

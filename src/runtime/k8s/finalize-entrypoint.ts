@@ -83,6 +83,8 @@ export interface FinalizeEntrypointEnv {
 	 * plane itself is unreachable in the `no_intent` window.
 	 */
 	gitToken: string | undefined;
+	/** `WARREN_DELIVERY_MODE=governed`: salvage is bundle-only, never a rescue-ref push. */
+	governed: boolean;
 	/** Poll interval for the intent fetch (ms). */
 	pollIntervalMs: number;
 	/**
@@ -159,6 +161,7 @@ export function parseFinalizeEntrypointEnv(env: FinalizeEnvSource): FinalizeEntr
 		baseBranch: env.WARREN_BASE_BRANCH?.trim() || undefined,
 		branch: env.WARREN_BRANCH?.trim() || undefined,
 		gitToken: env.WARREN_GIT_TOKEN?.trim() || env.GITHUB_TOKEN?.trim() || undefined,
+		governed: env.WARREN_DELIVERY_MODE?.trim() === "governed",
 		pollIntervalMs: intEnv(env, "WARREN_FINALIZE_POLL_INTERVAL_MS", 2_000, 1),
 		maxWaitMs: intEnv(env, "WARREN_FINALIZE_MAX_WAIT_MS", DEFAULT_FINALIZE_MAX_WAIT_MS, 1),
 		earlySalvageMs: intEnv(env, "WARREN_FINALIZE_EARLY_SALVAGE_MS", 300_000, 0),

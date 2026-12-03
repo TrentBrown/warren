@@ -47,6 +47,7 @@
 		"../core/wire-actor.ts",
 		"../core/wire-runtime.ts",
 		"../core/wire-tracker.ts",
+		"../core/wire-delivery.ts",
 		"../core/errors.ts",
 		"../client/ndjson.ts",
 		"../client/errors.ts"

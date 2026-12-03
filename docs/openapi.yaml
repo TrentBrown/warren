@@ -1004,6 +1004,51 @@ paths:
           required: true
           schema:
             type: string
+  /runs/{id}/delivery-authorization:
+    post:
+      operationId: authorizeDeliveryHandler
+      tags:
+        - runs
+      summary: POST /runs/:id/delivery-authorization
+      responses:
+        '200':
+          description: Successful response.
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      description: >-
+        Governed delivery (docs/design/governed-delivery.md): bind one exact commit to the run's
+        pinned branch while the agent is live. Run-scoped tokens never reach it.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+    delete:
+      operationId: revokeDeliveryHandler
+      tags:
+        - runs
+      summary: DELETE /runs/:id/delivery-authorization
+      responses:
+        '200':
+          description: Successful response.
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      description: Revoke the binding under the same liveness rules.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
   /runs/{id}/events:
     get:
       operationId: streamRunEventsHandler

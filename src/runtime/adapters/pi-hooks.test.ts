@@ -48,14 +48,26 @@ describe("piAdapter.prepareWorkspace", () => {
 	});
 
 	test("creates the .pi/sessions/ directory under the workspace", async () => {
-		await piAdapter.prepareWorkspace?.({ runId: "run_pi", workspacePath: dir });
+		await piAdapter.prepareWorkspace?.({
+			runId: "run_pi",
+			workspacePath: dir,
+			homePath: `${dir}-home`,
+		});
 		const fs = await import("node:fs");
 		expect(fs.statSync(join(dir, PI_SESSION_DIR)).isDirectory()).toBe(true);
 	});
 
 	test("is idempotent when the directory already exists", async () => {
-		await piAdapter.prepareWorkspace?.({ runId: "run_pi", workspacePath: dir });
-		await piAdapter.prepareWorkspace?.({ runId: "run_pi", workspacePath: dir });
+		await piAdapter.prepareWorkspace?.({
+			runId: "run_pi",
+			workspacePath: dir,
+			homePath: `${dir}-home`,
+		});
+		await piAdapter.prepareWorkspace?.({
+			runId: "run_pi",
+			workspacePath: dir,
+			homePath: `${dir}-home`,
+		});
 		expect(readdirSync(join(dir, PI_SESSION_DIR))).toEqual([]);
 	});
 });

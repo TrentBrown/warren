@@ -39,6 +39,9 @@ describe("run field classification (warren-946f)", () => {
 
 	test("the redacted set is exactly the fields pl-b82d named", () => {
 		expect([...REDACTED_RUN_FIELDS].sort()).toEqual([
+			// Governed delivery: operator intent + raw push stderr stay operator-only.
+			"deliveryAuthorization",
+			"deliveryResult",
 			"previewFailureMessage",
 			"renderedAgentJson",
 			// warren-cd3b: a host filesystem path is internal topology.
@@ -180,6 +183,26 @@ describe("GET /runs projections under WARREN_AUTH=public (warren-946f)", () => {
 		for (const dropped of REDACTED_RUN_FIELDS) {
 			expect(run).not.toHaveProperty(dropped);
 		}
+	});
+
+	test("governed delivery state is operator-only; the mode is public", async () => {
+		await repos.runs.setDeliveryResult(runId, {
+			outcome: "failed",
+			commit: "a".repeat(40),
+			branch: "warren/run_x",
+			tree: null,
+			headAtFinalize: null,
+			headMatchesCommit: false,
+			error: "remote: secret-ish push stderr",
+			at: "2026-07-01T00:05:00.000Z",
+		});
+		const anon = (await get(`/runs/${runId}`)).run as Record<string, unknown>;
+		expect(anon.deliveryMode).toBe("standard");
+		expect(anon).not.toHaveProperty("deliveryAuthorization");
+		expect(anon).not.toHaveProperty("deliveryResult");
+		expect(JSON.stringify(await get("/runs"))).not.toContain("secret-ish push stderr");
+		const operator = (await get(`/runs/${runId}`, TOKEN)).run as Record<string, unknown>;
+		expect(operator.deliveryResult).toMatchObject({ outcome: "failed" });
 	});
 
 	test("no redacted value survives anywhere in an anonymous body", async () => {

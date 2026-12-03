@@ -20,6 +20,8 @@
  *                            or the packaged src/ui/dist next to this module
  *                            in an npm install (warren-402e)
  *   WARREN_DISABLE_UI        1/true/yes/on (case-insensitive) to disable static UI serving entirely
+ *   WARREN_TRUST_FORWARDED_PROTO  1/true/yes/on to take each request's scheme from
+ *                            the proxy's X-Forwarded-Proto (TLS-terminating proxy only)
  *
  * `dbUrl` precedence (R-13 pl-f17e step 5, warren-e2ea): WARREN_DB_URL
  * wins; else WARREN_DB_PATH is synthesized into a sqlite:// URL; else
@@ -55,6 +57,8 @@ export interface ServerConfig {
 	readonly dbUrlConflict: string | null;
 	readonly dataDir: string;
 	readonly uiDistDir: string | null;
+	/** WARREN_TRUST_FORWARDED_PROTO: rewrite request schemes from X-Forwarded-Proto. */
+	readonly trustForwardedProto: boolean;
 }
 
 export type EnvLike = Readonly<Record<string, string | undefined>>;
@@ -76,7 +80,9 @@ export function loadServerConfigFromEnv(opts: LoadServerConfigOptions = {}): Ser
 	const { dbUrl, dbUrlConflict } = resolveDbUrl(env, dataDir);
 	const uiDistDir = resolveUiDistDir(env, opts.defaultUiDistDir);
 
-	return { transport, token, dbUrl, dbUrlConflict, dataDir, uiDistDir };
+	const trustForwardedProto = parseTrueEnv(env.WARREN_TRUST_FORWARDED_PROTO);
+
+	return { transport, token, dbUrl, dbUrlConflict, dataDir, uiDistDir, trustForwardedProto };
 }
 
 interface ResolvedDbUrl {

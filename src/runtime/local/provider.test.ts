@@ -18,6 +18,7 @@ describe("LocalProvider", () => {
 			enforcedResourceLimits: true,
 			workspaceArchive: true,
 			workspaceGc: true,
+			governedDelivery: true,
 		});
 	});
 

@@ -7,7 +7,7 @@ This page enumerates every HTTP route registered by warren's `Bun.serve` router.
 
 To refresh: `bun run gen:docs`. To check (CI mode): `bun run gen:docs:check`.
 
-Total routes: **55**.
+Total routes: **57**.
 
 ## /agents
 
@@ -138,6 +138,8 @@ Total routes: **55**.
 | `POST` | `/runs/:id/git-credential` | `postRunGitCredentialHandler` | warren-c9ac: the in-pod credential re-mint (forge-contract.md §4.1 window 3) — the pod requests a freshly-minted push credential over the same authenticated callback channel instead of trusting the mounted Secret. |
 | `POST` | `/runs/:id/steer` | `steerRunHandler` |  |
 | `POST` | `/runs/:id/cancel` | `cancelRunHandler` |  |
+| `POST` | `/runs/:id/delivery-authorization` | `authorizeDeliveryHandler` | Governed delivery (docs/design/governed-delivery.md): bind one exact commit to the run's pinned branch while the agent is live. Run-scoped tokens never reach it. |
+| `DELETE` | `/runs/:id/delivery-authorization` | `revokeDeliveryHandler` | Revoke the binding under the same liveness rules. |
 | `POST` | `/runs/:id/preview/login` | `previewLoginHandler` | warren-e1b0: POST, not GET — the bearer rides the `Authorization` header like every other /runs route instead of a `?token=` query string that would land in history / Referer / proxy logs. |
 | `POST` | `/runs/:id/preview/teardown` | `previewTeardownHandler` |  |
 

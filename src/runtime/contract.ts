@@ -14,6 +14,7 @@ import type {
 	RunState,
 } from "../core/wire.ts";
 import type { GitSpawnCredential } from "../workspace/git/credential-env.ts";
+import type { FinalizeDeliveryIntent, FinalizeDeliveryResult } from "./contract-delivery.ts";
 import type { ArtifactDelta } from "./finalize-deltas.ts";
 import type { FinalizeStage } from "./finalize-stages.ts";
 
@@ -222,6 +223,8 @@ export interface RuntimeCapabilities {
 	 * so the sweep stays dark instead of aiming a burrow destroy at a pod name.
 	 */
 	workspaceGc: boolean;
+	/** Exact-commit governed delivery in finalize; absent ⇒ unsupported (dispatch refuses). */
+	governedDelivery?: boolean;
 }
 
 export interface TeardownResult {
@@ -326,6 +329,8 @@ export interface FinalizeIntent {
 	 * `finalize`, never held on a config object). LocalProvider splices it into
 	 * the push's `GIT_CONFIG_*` env, K8s prefers it, undefined pushes anonymously. */
 	gitCredential?: GitSpawnCredential;
+	/** Governed delivery (./contract-delivery.ts): push exactly this commit, never HEAD. */
+	delivery?: FinalizeDeliveryIntent;
 }
 
 /**
@@ -369,23 +374,15 @@ export interface FinalizeResult {
 	 */
 	dirty: boolean;
 	/**
-	 * The workspace-relative paths of every uncommitted change at push time
-	 * (warren-89b0), populated ONLY when `dirty` is true (i.e. `pushed &&
-	 * commitsAhead === 0` over a dirty tree). The domain uses it to classify a
-	 * zero-commit dirty tree: a tree whose ONLY dirty paths are warren-managed
-	 * bookkeeping artifacts (`.mulch/`, `.seeds/`) is a deliberate no-op
-	 * (`succeeded`) rather than a dropped commit (`failed`). Optional/absent ⇒ the
-	 * domain falls back to the conservative dropped-commit posture.
+	 * Workspace-relative uncommitted paths at push time (warren-89b0), set ONLY when
+	 * `dirty`. Bookkeeping-only (`.mulch/`, `.seeds/`) ⇒ deliberate no-op, not a
+	 * dropped commit. Absent ⇒ the conservative dropped-commit posture.
 	 */
 	dirtyPaths?: readonly string[];
 	/**
-	 * The workspace `.seeds/plans.jsonl` body snapshotted just before the seeds
-	 * bookkeeping commit overwrote it with the clone-union (warren-1f56). This is
-	 * exactly what reap's `snapshotWorkspacePlans` reads off the live workspace to
-	 * feed auto-plan-run detection; the workspace is provider-owned and destroyed
-	 * by `terminate`, so finalize must capture it and hand it back. `null` when
-	 * the file was absent or unreadable. The domain parses plan ids from it (gated
-	 * on its own auto-dispatch frontmatter checks).
+	 * The workspace `.seeds/plans.jsonl` body snapshotted before the seeds
+	 * bookkeeping commit overwrote it (warren-1f56) — reap's auto-plan-run input,
+	 * captured here because `terminate` destroys the workspace. `null` when absent.
 	 */
 	workspacePlansBody: string | null;
 	/**
@@ -409,6 +406,8 @@ export interface FinalizeResult {
 	 * PR — that stays domain orchestration (§4); this only signals readiness.
 	 */
 	prBranch: string | null;
+	/** Governed delivery evidence; present iff the intent carried `delivery`. */
+	delivery?: FinalizeDeliveryResult;
 	/**
 	 * Per-stage outcome trail — a REFINEMENT over the design-doc shape (which
 	 * omitted it). Grounds in reap's best-effort `ReapStepError[]`: every
