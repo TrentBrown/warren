@@ -53,8 +53,8 @@ UpCloud API credential (`P5`), Tailscale OAuth client + ACL tag edits (`P7`),
   render-check script or command records the R2 assertions. **Advances:** R2.
 - **P3.** Images: install Docker Engine + buildx on upcloud-1, build the three
   images for `linux/amd64` at the branch SHA, inspect them for baked secrets,
-  push public to `ghcr.io/trentbrown/{warren,warren-agent,warren-workspace-init}`.
-  Supporting step.
+  push to `ghcr.io/trentbrown/{warren,warren-agent,warren-workspace-init}`
+  (private packages; spec C4), then delete them locally. Supporting step.
 - **P4.** Test repo: create private `TrentBrown/warren-uks-spike-test` with a
   README and a small source file plus `.warren/config.yaml`
   (`admission.maxConcurrentRuns: 3`, git identity, cheap resources for later
@@ -65,7 +65,9 @@ UpCloud API credential (`P5`), Tailscale OAuth client + ACL tag edits (`P7`),
   fetch kubeconfig and record its auth shape; record CNI, StorageClasses and
   node runtime; install the UpCloud cluster-autoscaler (`1:3`). Milestone
   comment. **Advances:** R5 (storage/CNI facts), R6.
-- **P6.** Deploy Warren: create namespaces' secrets imperatively, apply
+- **P6.** Deploy Warren: create a `ghcr-pull` docker-registry Secret in
+  `warren` and `warren-runs` and attach it to their default ServiceAccounts
+  (and the `warren` SA via the live overlay), create the other Secrets imperatively, apply
   `upcloud-live` (built on `upcloud`), confirm Postgres and Warren healthy,
   register the test repo as a project, run `warren doctor`. **Advances:** R3.
 - **P7.** Console: install the Tailscale operator with the Cilium
@@ -88,7 +90,8 @@ UpCloud API credential (`P5`), Tailscale OAuth client + ACL tag edits (`P7`),
   requests, pass 2 at 250m / 1 GiB requests with 4 CPU / 4 GiB limits, up to
   20 pods with a load profile based on the e2e run's observed usage; record
   pods/node, `kubectl top`, OOMKills, throttling (cgroup `cpu.stat`), and the
-  time back to 1 node. Milestone comment. **Advances:** R4.
+  time back to the cluster's floor (2 nodes on UKS). The pods carry the run-pod
+  labels and a non-root RuntimeDefault securityContext (`deploy/upcloud/density.sh`). Milestone comment. **Advances:** R4.
 - **P12.** gVisor timebox (~2h): privileged installer DaemonSet + `gvisor`
   RuntimeClass; if it works, one run with `resources.runtimeClass: gvisor` and
   `dmesg`/`uname` evidence; else record why and alternatives. **Advances:** R5.
@@ -97,6 +100,9 @@ UpCloud API credential (`P5`), Tailscale OAuth client + ACL tag edits (`P7`),
   remains; record billing-based spend; delete test repo (or ask Trent) and ask
   Trent to revoke the PATs and setup-token. Milestone comment. **Advances:** R6.
 - **P14.** Runbook + recommendation: UpCloud section in `docs/RUNBOOK-K8S.md`;
+  commit the autoscaler, placeholder and gVisor installer manifests under
+  `deploy/k8s/overlays/upcloud/addons/`; monthly cost estimates (capped UKS
+  at its floor, single VM, original scenarios as footnote);
   final issue #1 comment with the measurements table, isolation results,
   spend, teardown state, UKS vs single VM under the cap, console (a)/(b),
   subscription risk. **Advances:** R7.

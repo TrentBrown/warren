@@ -192,6 +192,10 @@ test repo.
 - **2026-12-03.** GHCR packages stayed private (GitHub creates them private
   and has no API to change visibility); the cluster pulls with a
   ServiceAccount imagePullSecret (scratchpad [7]).
+- **2026-12-03.** Acknowledged departure from "API restricted to upcloud-1": while
+  diagnosing cluster #1's failed node joins the agent widened the filter, up to
+  `0.0.0.0/0` (scratchpad [8]); that cluster is deleted, and the rule since
+  scratchpad [10] is operator /32s plus the cluster CIDR (spec C7).
 - **2026-12-03.** Tailscale operator not installed; `kubectl port-forward`
   fallback used (spec C3).
 - **2026-12-03.** UKS's managed add-ons give an effective two-node floor

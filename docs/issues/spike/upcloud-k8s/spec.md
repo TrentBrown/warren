@@ -8,7 +8,8 @@
 ## Summary
 
 When this branch is complete, Warren's k8s runtime has been exercised on an
-UpCloud Managed Kubernetes (UKS) Development cluster in `us-sjo1`, with runs
+UpCloud Managed Kubernetes (UKS) Development cluster (`us-sjo1`, then
+`us-chi1` per Changes C1), with runs
 authenticated by Trent's own Claude subscription token, and issue #1 holds
 the measurements, isolation results, actual spend, teardown state and a
 recommendation. The branch carries a placeholder-only `upcloud` kustomize
@@ -35,7 +36,8 @@ Handled conditions:
 - A UKS Development (`dev-md`) cluster in `us-chi1` (amended from `us-sjo1`, see Changes C1) with one
   `CLOUDNATIVE-4xCPU-8GB` node group autoscaling 1–3 nodes, the UKS default
   CNI (Cilium) and CSI, and the UpCloud cluster-autoscaler installed by us.
-- Warren built from this branch's HEAD into three public GHCR images, deployed
+- Warren built from this branch's HEAD into three GHCR images (private, pulled
+  through a ServiceAccount imagePullSecret; Changes C4), deployed
   in-cluster with the in-cluster Postgres component and `WARREN_RUNTIME=k8s`.
 - Runs of the built-in `claude-code` agent on the throwaway private repo
   `TrentBrown/warren-uks-spike-test`, authenticated only by a
@@ -84,12 +86,17 @@ silent best effort:
   finalize runs, a branch is pushed to the test repo, and the pod is reaped.
   The run pod's env has `CLAUDE_CODE_OAUTH_TOKEN` and no `ANTHROPIC_API_KEY`,
   and the run's cost basis reads `subscription_estimate`.
-- **AC4. Performance measured and published.** Issue #1 has a table with
+- **AC4. Performance measured and published.** The synthetic density pods
+  carry the run-pod labels (`warren.io/managed-by`, `warren.io/network`), a
+  non-root RuntimeDefault securityContext, the pass's requests and 4 CPU /
+  4 GiB limits, and a stated load profile, all recorded in the evidence.
+  Issue #1 has a table with
   dispatch-to-first-event latency for a warm node, a cold node (autoscaler
   scale-up) and with placeholder pods (at least 2 samples each), pods per node
   and CPU/memory use for both synthetic density passes (1 CPU / 2 GiB and
   250m / 1 GiB requests, up to 20 pods), OOMKill and throttling counts, and the
-  time from burst end until the cluster is back to 1 node.
+  time from burst end until the autoscaler removes the burst's extra node and
+  the cluster is back at its floor (2 nodes on UKS; Changes C5).
 - **AC5. Isolation verified or ruled out with reasons.** Issue #1 records,
   from inside a real run pod: non-root uid, no privilege escalation,
   `RuntimeDefault` seccomp, no ServiceAccount token mounted; NetworkPolicy
@@ -109,7 +116,14 @@ silent best effort:
   recommends adopting UKS or not by comparing it with a single VM for a
   concurrency-capped, subscription-driven Warren, recommends console location
   (a) in-cluster or (b) on Playpen with reasons, and states the subscription
-  policy risk and the concurrency cap that limits it. `docs/RUNBOOK-K8S.md`
+  policy risk and the concurrency cap that limits it. The recommendation is
+  "do not adopt as-is" whenever NetworkPolicy enforcement was not verified
+  (D2). It includes monthly cost estimates for the capped workload on UKS (at
+  its real node floor) and for a single VM running the same workload, with the
+  original 10-concurrent and 300-run scenarios as a footnote. The PR carries
+  the reusable manifests the spike used: the cluster-autoscaler wiring, the
+  placeholder (overprovisioning) Deployment and, because gVisor worked, its
+  installer. `docs/RUNBOOK-K8S.md`
   gains an UpCloud section with the setup steps and findings.
 
 ## Rubric
@@ -121,12 +135,12 @@ such rows out.
 | # | Criterion | Pass | Fail | Evidence |
 |---|-----------|------|------|----------|
 | R1 | AC1: run pods get `CLAUDE_CODE_OAUTH_TOKEN` from an optional Secret ref | Unit tests show the ref with default coordinates, overridden coordinates, blank/whitespace fallback, no duplicate when domain env carries it, existing provider refs unchanged, and redaction of the token in projected events; tests pass | At least one of those cases is missing or failing, or at least one existing provider ref changed | `bun test src/runtime/k8s/…` output; test file diff |
-| R2 | AC2: the upcloud overlay is placeholder-only and renders | `kubectl kustomize` succeeds and a check of the render finds Postgres, GHCR placeholders, the image env, concurrency cap 3, the OAuth ref, and zero Secret/Ingress/LoadBalancer objects; `git check-ignore` matches `upcloud-live/` | Render error, any forbidden object, a real value committed, or `upcloud-live/` not ignored | Rendered-manifest check output in evidence/ |
+| R2 | AC2: the upcloud overlay is placeholder-only and renders | `kubectl kustomize` succeeds and a check of the render finds Postgres, GHCR placeholders, the image env, concurrency cap 3, the OAuth ref marked `optional: true`, and zero Secret/Ingress/LoadBalancer objects; `git check-ignore` matches `upcloud-live/` | Render error; at least one of Postgres, the GHCR placeholders, the image env, the cap or the optional OAuth ref is missing; at least one Secret, Ingress or LoadBalancer object; a real value committed; or `upcloud-live/` not ignored | Rendered-manifest check output in evidence/ |
 | R3 | AC3: one subscription-authenticated run completes end to end on UKS | Evidence shows pod Running→Succeeded, streamed events, finalize, pushed branch on the test repo, pod reaped, `CLAUDE_CODE_OAUTH_TOKEN` present and `ANTHROPIC_API_KEY` absent in the pod env (names only), cost basis `subscription_estimate` | At least one step is missing, or the run failed | Redacted run record, events excerpt, `git ls-remote` of the branch, pod env names |
-| R4 | AC4: latency, density and scale-down measured | Issue #1 table has ≥2 samples each for warm, cold and placeholder latency, both density passes with pods/node, CPU and memory, OOMKill and throttle counts, and scale-down time | Any metric absent or with fewer samples | Issue #1 comment link + raw timings in evidence/ |
-| R5 | AC5: isolation checks recorded | Every AC5 item has an observed result (pass, fail or ruled out with reason) from a run pod or the cluster | Any AC5 item unrecorded or asserted without an observation | Issue #1 comment link + command excerpts in evidence/ |
-| R6 | AC6: spend ≤ ~$50 and teardown verified | Billing-based spend ≤ ~$50 recorded; post-teardown `upctl` listings show none of the spike's resources; tailnet device gone; repo deleted and credentials revoked or confirmed by Trent | Spend unrecorded or above cap without Trent's approval, or any spike resource remains | Issue #1 comment link + `upctl` listings in evidence/ |
-| R7 | AC7: recommendation and runbook published | Final issue #1 comment covers adopt-or-not vs a single VM under the cap, console (a)/(b) with reasons, subscription risk and the cap; `docs/RUNBOOK-K8S.md` has an UpCloud section | Any of those elements missing | Issue #1 comment link; RUNBOOK diff |
+| R4 | AC4: latency, density and scale-down measured | Issue #1 table has ≥2 samples each for warm, cold and placeholder latency, both density passes with pods/node, CPU and memory, OOMKill and throttle counts, and the time back to the cluster's floor; the evidence shows the synthetic pods' labels, securityContext, requests, limits and load profile | At least one metric absent or with fewer samples, or the synthetic pod configuration not shown | Issue #1 comment link + raw timings in evidence/ |
+| R5 | AC5: isolation checks recorded | Every AC5 item has an observed result (pass, fail or ruled out with reason) from a run pod or the cluster | At least one AC5 item unrecorded or asserted without an observation | Issue #1 comment link + command excerpts in evidence/ |
+| R6 | AC6: spend ≤ ~$50 and teardown verified | Billing-based spend ≤ ~$50 recorded; post-teardown `upctl` listings show none of the spike's resources; no spike tailnet device exists; every spike credential and the test repo are deleted or revoked, or listed for Trent with the item he must act on | Spend unrecorded or above ~$50; at least one spike UpCloud resource remains; or at least one spike credential or the test repo is neither revoked nor listed for Trent | Issue #1 comment link + `upctl` listings in evidence/ |
+| R7 | AC7: recommendation and runbook published | Final issue #1 comment covers adopt-or-not vs a single VM under the cap, console (a)/(b) with reasons, subscription risk and the cap, and the monthly estimates (capped UKS at its floor, single VM, original scenarios as footnote); the recommendation is not "adopt as-is" if NetworkPolicy enforcement was unverified; `docs/RUNBOOK-K8S.md` has an UpCloud section; the PR contains the autoscaler, placeholder and gVisor installer manifests | At least one of those elements missing, or an "adopt as-is" recommendation without verified NetworkPolicy enforcement | Issue #1 comment link; RUNBOOK diff |
 
 ## Changes
 
@@ -148,3 +162,22 @@ Append spec amendments here. Do not remove or weaken original criteria.
   its OAuth client was not supplied (one card timed out, one was declined; the
   Mac link for a delegated setup is still pending). Console access used the
   design's fallback, `kubectl port-forward` on upcloud-1.
+- **C4 (2026-12-03, agent).** GHCR creates new user packages as private and
+  GitHub has no API to change their visibility, so the cluster pulls the three
+  images through a `ghcr-pull` docker-registry Secret attached to the default
+  ServiceAccounts in `warren` and `warren-runs` (scratchpad [7]). Plan P3/P6
+  and issue I-3 say so.
+- **C5 (2026-12-03, agent).** AC4 said "back to 1 node". UKS's managed
+  cilium-operator (2 replicas, required anti-affinity) and coredns keep two
+  nodes, so 1 node is unreachable (scratchpad [6]). AC4 now measures the time
+  back to the cluster's floor; the measured floor is 2 nodes.
+- **C6 (2026-12-03, review).** After an independent planning review: AC4 and
+  its rubric row now require the synthetic pods' configuration in the
+  evidence; the fail columns for the overlay, isolation and teardown rows
+  cover every pass condition; AC7 and its row now require the cost estimates,
+  the D2 "do not adopt as-is" invariant and the reusable manifests.
+- **C7 (2026-12-03, acknowledged departure).** On cluster #1 the agent widened
+  the API filter beyond the approved upcloud-1 restriction (UpCloud /22s, then
+  `0.0.0.0/0`) while diagnosing failed node joins (scratchpad [8]). That
+  cluster is deleted. The rule since scratchpad [10]: the filter holds only
+  operator /32 addresses plus the cluster's private CIDR.

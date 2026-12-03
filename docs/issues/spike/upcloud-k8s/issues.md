@@ -34,19 +34,20 @@ render check.
 
 ## I-3 - Images and test repo
 
-- **Status:** in progress (test repo created; images were built, then deleted at Trent's request to free upcloud-1's disk. Rebuild only once the GHCR token is in hand, push immediately, then delete the local images and build cache)
+- **Status:** done
 - **Estimate:** 1.5h
 - **Plan steps:** P3, P4
 - **Rubric criteria:** none (supporting)
 - **Depends on:** I-1
 - **PR:** -
 
-Docker on upcloud-1, three public GHCR images at the branch SHA, private test
-repo with `.warren/config.yaml`.
+Docker on upcloud-1, three GHCR images at the branch SHA (private packages,
+pulled via a ServiceAccount imagePullSecret; spec C4), private test repo with
+`.warren/config.yaml`.
 
 ## I-4 - Cluster, deploy and console (billed)
 
-- **Status:** open
+- **Status:** done
 - **Estimate:** 3h
 - **Plan steps:** P5, P6, P7
 - **Rubric criteria:** R3, R5, R6
@@ -57,7 +58,7 @@ Network, `dev-md` cluster, autoscaler, Warren + Postgres, Tailscale operator.
 
 ## I-5 - End-to-end run and isolation
 
-- **Status:** open
+- **Status:** done
 - **Estimate:** 2h
 - **Plan steps:** P8, P9
 - **Rubric criteria:** R3, R5
@@ -66,7 +67,7 @@ Network, `dev-md` cluster, autoscaler, Warren + Postgres, Tailscale operator.
 
 ## I-6 - Latency, density and scale-down
 
-- **Status:** open
+- **Status:** done
 - **Estimate:** 3h
 - **Plan steps:** P10, P11
 - **Rubric criteria:** R4
@@ -75,7 +76,7 @@ Network, `dev-md` cluster, autoscaler, Warren + Postgres, Tailscale operator.
 
 ## I-7 - gVisor timebox
 
-- **Status:** open
+- **Status:** done
 - **Estimate:** 2h (timebox)
 - **Plan steps:** P12
 - **Rubric criteria:** R5
@@ -84,7 +85,7 @@ Network, `dev-md` cluster, autoscaler, Warren + Postgres, Tailscale operator.
 
 ## I-8 - Teardown, spend, runbook, recommendation and PR
 
-- **Status:** open
+- **Status:** done
 - **Estimate:** 2.5h
 - **Plan steps:** P13, P14, P15
 - **Rubric criteria:** R6, R7

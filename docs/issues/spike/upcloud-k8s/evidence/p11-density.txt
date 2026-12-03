@@ -1,5 +1,11 @@
 # P11 density — synthetic run-shaped pods (no model calls), cluster #3 us-chi1, 3x CLOUDNATIVE-4xCPU-8GB
-Load per pod (ASSUMED profile, not measured from a real run): 700 MiB resident, CPU busy 30% of each second; limits 4 CPU / 4 GiB; labels + securityContext of a run pod.
+Synthetic pod configuration (deploy/upcloud/density.sh, run with: <pass> 20 <cpu> <mem> 10 700 0.3):
+- namespace warren-runs; labels warren.io/managed-by=warren, warren.io/network=restricted, spike/synthetic=<pass>
+- pod securityContext runAsNonRoot, runAsUser/runAsGroup 1000, fsGroup 1000, seccompProfile RuntimeDefault;
+  container allowPrivilegeEscalation false, capabilities drop ALL; automountServiceAccountToken false
+- image ghcr.io/<owner>/warren-agent:<tag> (python3), restartPolicy Never, 10 minutes per pod
+- requests: pass 1 = 1 CPU / 2 GiB (Warren default); pass 2 = 250m / 1 GiB; limits 4 CPU / 4 GiB (Warren default)
+- load per pod (ASSUMED profile, not measured from a real run): 700 MiB resident, CPU busy 30% of each second
 
 ### Pass 1 — requests 1 CPU / 2 GiB (Warren default), 20 pods
 ## 2026-12-02T23:52:01Z pass p1
