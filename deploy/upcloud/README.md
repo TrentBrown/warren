@@ -11,7 +11,9 @@ The findings are in `docs/RUNBOOK-K8S.md`, section "UpCloud Managed Kubernetes (
 | `build-push.sh` | Builds the three warren images, scans each one for credential files, pushes it to GHCR, then deletes it locally and prunes the build cache. |
 | `deploy.sh` | Creates the Secrets and pull secret, then applies the gitignored `deploy/k8s/overlays/upcloud-live` overlay. |
 | `density.sh` | Starts synthetic pods that have the run-pod shape, for packing and autoscaler tests. These pods make no model calls. |
-| `inventory.sh` | Prints the UpCloud account resources that matter to the spike. It is read-only. |
+| `inventory.sh` | Prints the UpCloud resources that matter to the spike, in every zone. It is read-only, and it fails if a listing fails. |
+| `check-overlay-render.sh` | Renders the `upcloud` overlay with `kubectl kustomize` and checks the result. |
+| `print-evidence.sh` | Prints the committed spike evidence with git blob ids, for review receipts. |
 
 The cluster autoscaler manifest is `deploy/k8s/overlays/upcloud/addons/cluster-autoscaler.yaml`.
 
@@ -28,8 +30,9 @@ The cluster autoscaler manifest is `deploy/k8s/overlays/upcloud/addons/cluster-a
 ## Order
 
 1. Create the network and the cluster with `upctl`.
-   The runbook section has the commands.
+   Section 10.7 of the runbook has the commands.
 2. Run `build-push.sh`.
+   GitHub creates the packages as private, and `deploy.sh` creates the `ghcr-pull` pull secret.
 3. Install the autoscaler.
 4. Run `deploy.sh`.
 5. Register the project and run `warren doctor`.

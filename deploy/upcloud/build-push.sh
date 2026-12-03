@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build each warren image, scan it for credential files, push it to public GHCR,
+# Build each warren image, scan it for credential files, push it to GHCR (new
+# packages are private; deploy.sh creates the pull secret),
 # then delete it locally and prune the build cache before the next one
 # (keeps a small build host from filling its disk).
 # Log in first: docker login ghcr.io (a token with write:packages).

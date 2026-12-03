@@ -122,6 +122,16 @@ describe("upcloud overlay (TrentBrown/warren#1)", () => {
 		expect(byName("ANTHROPIC_API_KEY")?.$patch).toBe("delete");
 	});
 
+	test("attaches the GHCR pull secret to the control-plane ServiceAccount", () => {
+		const saPatch = (overlay.patches ?? [])
+			.map((p) => (p.target === undefined && p.patch !== undefined ? load(p.patch) : undefined))
+			.find((doc) => (doc as { kind?: string } | undefined)?.kind === "ServiceAccount") as
+			| { metadata?: { name?: string }; imagePullSecrets?: Array<{ name?: string }> }
+			| undefined;
+		expect(saPatch?.metadata?.name).toBe("warren");
+		expect(saPatch?.imagePullSecrets).toEqual([{ name: "ghcr-pull" }]);
+	});
+
 	test("keeps real deployment values out of the template", () => {
 		expect(byName("WARREN_GIT_AUTHOR_EMAIL")?.value).toStartWith("CHANGE_ME+");
 		const ignored = readFileSync(resolve(REPO_ROOT, ".gitignore"), "utf8");

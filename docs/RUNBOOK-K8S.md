@@ -1469,10 +1469,12 @@ kubectl -n warren rollout restart deploy/warren
 
 The TrentBrown/warren#1 spike ran warren's `k8s` runtime on UpCloud Managed Kubernetes (UKS) in December 2026.
 The run model was a Claude subscription token, not an API key.
+
 The scripts are in `deploy/upcloud/`.
 The overlay is `deploy/k8s/overlays/upcloud/`.
 The add-on manifests are in `deploy/k8s/overlays/upcloud/addons/`.
 The evidence is in `docs/issues/spike/upcloud-k8s/evidence/`.
+Section 10.7 has the setup commands.
 
 ### 10.1 Cluster facts
 
@@ -1547,3 +1549,42 @@ Set `resources.runtimeClass: gvisor` in the project's `.warren/config.yaml`.
 5. Delete the private network.
    UpCloud refuses this for about a minute after the cluster delete.
 6. Run `deploy/upcloud/inventory.sh` and confirm that no spike resource remains.
+
+### 10.7 Setup commands
+
+These are the commands the spike used, in order.
+Run them from the repository root on an operator host.
+Replace each value in angle brackets.
+
+```bash
+# 1. Private network and cluster. The API filter must include the network CIDR (10.2).
+export UPCLOUD_TOKEN=<api token>
+upctl network create --name warren-uks-net --zone us-chi1 \
+  --ip-network address=172.24.20.0/24,dhcp=true,dhcp-default-route=false
+upctl kubernetes create --name warren-uks --plan dev-md --version 1.36 --zone us-chi1 \
+  --network warren-uks-net \
+  --node-group count=1,name=workers,plan=CLOUDNATIVE-4xCPU-8GB,storage-size=50,storage-tier=standard,ssh-key=<public key file> \
+  --kubernetes-api-allow-ip <operator ip>/32 --kubernetes-api-allow-ip 172.24.20.0/24 --wait=all
+upctl kubernetes config warren-uks --output yaml --write ~/.kube/uks.yaml
+export KUBECONFIG=~/.kube/uks.yaml
+
+# 2. Cluster autoscaler (bounds the workers group to 1-3 nodes).
+kubectl -n kube-system create secret generic upcloud-autoscaler --from-literal=token="$UPCLOUD_TOKEN"
+kubectl apply -f https://raw.githubusercontent.com/UpCloudLtd/autoscaler/a108dd2e5a2bb3069e783a3f8d4630c193d389ae/cluster-autoscaler/cloudprovider/upcloud/examples/rbac.yaml
+CID=$(upctl kubernetes show warren-uks -o json | jq -r .uuid)
+sed "s/\${UPCLOUD_CLUSTER_ID}/$CID/" deploy/k8s/overlays/upcloud/addons/cluster-autoscaler.yaml | kubectl apply -f -
+
+# 3. Images (docker login ghcr.io first). New GHCR packages are private.
+GHCR_OWNER=<owner> deploy/upcloud/build-push.sh
+
+# 4. Warren. Write deploy/k8s/overlays/upcloud-live first (see the overlay header).
+GHCR_USER=<github login> deploy/upcloud/deploy.sh
+kubectl -n warren port-forward svc/warren 18080:8080
+
+# 5. Optional add-ons: placeholder pods and gVisor (10.4, 10.5).
+kubectl apply -f deploy/k8s/overlays/upcloud/addons/gvisor-installer.yaml
+```
+
+For the placeholder add-on, replace `OWNER` and `REPLACE_IMAGE_TAG` in `overprovisioning.yaml` before you apply it.
+`deploy.sh` creates the `ghcr-pull` pull secret in both namespaces.
+The overlay attaches that secret to the `warren` ServiceAccount.

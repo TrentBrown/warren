@@ -31,7 +31,12 @@
 # Then: kubectl apply -k deploy/k8s/overlays/upcloud-live
 #
 # Differences from base:
-#   - Images come from public GHCR packages, so no imagePullSecret is needed.
+#   - Images come from GHCR. GitHub creates new packages as private, so the
+#     control plane's `warren` ServiceAccount carries the `ghcr-pull`
+#     imagePullSecret (patch below). deploy/upcloud/deploy.sh creates that
+#     docker-registry Secret in `warren` and `warren-runs` and attaches it to
+#     each namespace's default ServiceAccount, which run pods use. If you make
+#     the packages public, the missing Secret only produces a kubelet warning.
 #   - The in-cluster Postgres component is included. Its GCS backup layer
 #     (CronJob, ConfigMap, Workload Identity ServiceAccount) is deleted
 #     because it is GKE-specific.
@@ -135,6 +140,15 @@ patches:
       metadata:
         name: postgres-backup
         namespace: warren
+  # Private GHCR pulls for the control plane (see the header).
+  - patch: |
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: warren
+        namespace: warren
+      imagePullSecrets:
+        - name: ghcr-pull
   # No public ingress on UKS.
   - target:
       kind: Ingress
