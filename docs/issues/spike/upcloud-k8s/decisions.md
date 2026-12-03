@@ -47,3 +47,10 @@ Trent supplied each credential through the secret card (the harness
 Scratchpad entries [1]–[10] stand as recorded there (agent decisions, each with
 alternatives and reversibility); [5] and [9] are human. None is superseded except
 [8], which [10] supersedes.
+
+### H5 — R3 amended to the observed lifecycle (2026-12-03)
+
+- **Question:** close the last blocker by amending R3's pass column, re-running
+  on a new billed cluster, or leaving the PR as a draft.
+- **Answer:** "Amend R3 (Recommended)", recorded as a human `amend` decision
+  (spec Changes C8) with implementation authority.
