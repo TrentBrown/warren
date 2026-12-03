@@ -1,6 +1,6 @@
-# Issue TrentBrown/warren#1 comments, captured 2026-12-03T00:52:00Z
+# Issue TrentBrown/warren#1 comments, captured 2026-12-03T01:06:31Z
 
-Verbatim bodies of every comment on issue #1 (milestones, final report, follow-ups) so the review can read them without GitHub access.
+Verbatim bodies of every comment on issue #1 (milestones, final report, follow-ups, measurement addendum) so the review can read them without GitHub access.
 
 
 <!-- comment https://github.com/TrentBrown/warren/issues/1#issuecomment-7355434218 by TrentBrown at 2026-12-02T18:58:32Z -->
@@ -269,3 +269,49 @@ Follow-ups from the final report are filed as issues:
 - #8: redact credentials when events are persisted, not only when they are shown
 - #9: a provider-neutral `warren doctor k8s` check
 - #10: an OpenTofu module for UKS (low priority)
+
+
+<!-- comment https://github.com/TrentBrown/warren/issues/1#issuecomment-7363954877 by TrentBrown at 2026-12-03T01:06:18Z -->
+
+## Addendum to the final report: full measurement tables
+
+The final report's measurement table summarized the density passes and showed only time to agent start. These are the complete figures. Raw evidence is in `docs/issues/spike/upcloud-k8s/evidence/` (p10, p11, p13) in PR #2.
+
+### Start latency
+
+The clock starts at `warren run` dispatch.
+- **First event** is the first run event of any kind. Warren streams Kubernetes scheduling warnings as run events, so on a cold node this arrives while the pod is still Pending.
+- **Agent start** is Claude Code's init event. The report's start numbers use this column.
+
+| Sample | Node state | First event | Agent start |
+|---|---|---|---|
+| warm, first image pull | existing node, images not cached | 54.2 s | 54.2 s |
+| warm 1 | images cached | 4.3 s | 4.3 s |
+| warm 2 | images cached | 5.4 s | 5.4 s |
+| cold 1 | new node from the autoscaler | 1.0 s (FailedScheduling) | 181.3 s |
+| cold 2 | new node from the autoscaler | 0.9 s (FailedScheduling) | 160.4 s |
+| placeholder 1 | preempted a placeholder pod | 3.9 s | 3.9 s |
+| placeholder 2 | preempted a placeholder pod | 3.0 s | 3.0 s |
+| gVisor | warm node, `runtimeClass: gvisor` | 4.4 s | 4.4 s |
+
+### Density passes
+
+Synthetic run-shaped pods, 20 per pass. Load per pod is an assumed 700 MiB plus 0.3 CPU, not a measured profile. There were 3 nodes of `CLOUDNATIVE-4xCPU-8GB`.
+
+| Pass | Running / Pending | Pods per node | Node CPU (top) | Node memory (top) | Pod CPU avg (min–max) | Pod memory avg | OOMKilled | CPU throttled periods |
+|---|---|---|---|---|---|---|---|---|
+| 1: requests 1 CPU / 2 GiB | 8 / 12 | 2, 3, 3 | 18%, 28%, 23% | 37%, 38%, 37% | 310m (300–323m) | 705 MiB | 0 | 0 of 1,345 |
+| 2: requests 250m / 1 GiB | 19 / 1 | 5, 7, 7 | 39%, 53%, 53% | 65%, 76%, 75% | 306m (259–340m) | 704 MiB | 0 | 0 of 3,980 |
+| 2, after a +1.5 GiB spike in 3 pods on one node | 18 running | 5, 6, 7 | 39%, 46%, 53% | 65%, 83%, 75% | 301m | 788 MiB | **2**, plus a node-level OOM that also killed cilium-operator and the konnectivity agent (both recovered) | 0 |
+
+### Scale-down
+
+| Event | Time |
+|---|---|
+| Last run ended → idle node deleted | 917 s: unneeded after 253 s, then the 10-minute default timer |
+| Density pods deleted → node removal started | about 628 s. The deletion time for this node wasn't captured |
+
+### Spend
+
+$0.57 posted so far. UpCloud bills per started hour and may still post some hours, so the upper bound is about $1.10. Details are in evidence/p13.
+

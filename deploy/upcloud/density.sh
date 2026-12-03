@@ -4,7 +4,9 @@
 # memory and burns CPU for BUSY of every second. It makes no model calls.
 # usage: density.sh <pass-label> <count> <cpu-request> <mem-request> [minutes] [rss-mib] [busy-fraction]
 set -euo pipefail
-export KUBECONFIG=~/.kube/uks-spike.yaml
+# Use the caller's KUBECONFIG; default to the path RUNBOOK-K8S §10.7 writes.
+export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/uks.yaml}"
+[ -r "$KUBECONFIG" ] || { echo "kubeconfig $KUBECONFIG not readable (set KUBECONFIG)" >&2; exit 2; }
 LABEL=$1 N=$2 CPU=$3 MEM=$4 MIN=${5:-12} RSS=${6:-700} BUSY=${7:-0.3}
 AGENT=ghcr.io/${GHCR_OWNER:?set GHCR_OWNER}/warren-agent:${IMAGE_TAG:?set IMAGE_TAG}
 for i in $(seq 1 "$N"); do cat <<YAML

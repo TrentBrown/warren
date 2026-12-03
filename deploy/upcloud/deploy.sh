@@ -12,7 +12,9 @@
 set -euo pipefail
 C=${WARREN_UKS_SECRETS:-~/.config/warren-uks-spike}; REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 : "${GHCR_USER:?set GHCR_USER to the GitHub login that owns the GHCR token}"
-export KUBECONFIG=~/.kube/uks-spike.yaml
+# Use the caller's KUBECONFIG; default to the path RUNBOOK-K8S §10.7 writes.
+export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/uks.yaml}"
+[ -r "$KUBECONFIG" ] || { echo "kubeconfig $KUBECONFIG not readable (set KUBECONFIG)" >&2; exit 2; }
 cd "$REPO"
 kubectl apply -f deploy/k8s/base/namespaces.yaml
 GHCR="$(tr -d '\n\r ' < $C/ghcr-pat)"; PAT="$(tr -d '\n\r ' < $C/repo-pat)"; PGPW="$(cat $C/postgres-password)"; API="$(cat $C/warren-api-token)"; OAT="$(tr -d '\n\r ' < $C/claude-oauth-token)"

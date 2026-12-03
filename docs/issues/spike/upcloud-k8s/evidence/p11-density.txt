@@ -66,6 +66,10 @@ workers-gk5ck-g8q7g   1855m   46%   6489Mi   83%
 workers-gk5ck-rzs6l   2144m   53%   5901Mi   75%   
 pod usage (min/avg/max):
   cpu_m avg=301 min=292 max=315  mem_mi avg=788 max=708  (n=18)
+  NOTE (added at review): this snapshot's mem_mi max is wrong. The sampler used during the spike
+  compared unit-stripped strings, so max is not the maximum (it must be at least the 788 average).
+  The average is right. deploy/upcloud/sample-density.sh is the corrected sampler. The other
+  snapshots' min/max values are consistent with their averages.
 OOMKilled/restarts:
 2
 cpu throttling (cpu.stat, running pods):
