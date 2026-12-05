@@ -38,6 +38,8 @@ export function instanceFactsHandler(
 			// Governed delivery (docs/design/governed-delivery.md): the boot-resolved
 			// provider's own capability, so the answer is what dispatch enforces.
 			governedDelivery: deps.runtimeProvider?.capabilities.governedDelivery === true,
+			// The questions inbox rides the boot-wired repos (docs/design/questions-inbox.md).
+			questions: deps.repos?.questions !== undefined,
 		});
 		// Body varies with Authorization; Vary keeps a shared cache from
 		// serving the operator body to an anonymous visitor.

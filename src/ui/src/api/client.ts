@@ -7,6 +7,12 @@ import { readNdjsonStream } from "../../../client/ndjson.ts";
 import type { InstanceFactsResponse } from "./instance-types.ts";
 import type { OpsOverviewResponse } from "./ops-types.ts";
 import type {
+	QuestionAnswerInput,
+	QuestionReply,
+	QuestionState,
+	QuestionView,
+} from "./question-types.ts";
+import type {
 	RunAnalyticsFilter,
 	RunAnalyticsResponse,
 	RunBehaviorResponse,
@@ -44,6 +50,7 @@ import type {
 	WhoamiResponse,
 } from "./types.ts";
 
+export { formatPreviewUrl } from "./preview-url.ts";
 export type {
 	DimensionTokenSeries,
 	RunAnalyticsTokensSection,
@@ -378,31 +385,35 @@ export const previewApi = {
 		request<PreviewConfigResponse>("/preview/config", { ...(signal ? { signal } : {}) }),
 };
 
-/**
- * Format the canonical preview URL for a run. Mirrors server-side
- * `formatPreviewUrl` (`src/preview/launch/index.ts`) so the displayed URL
- * matches where the login handshake actually redirects:
- *
- *   - path mode      → `<preview-origin>/p/<runId>/`: `config.host` (or the
- *                       current `window.location.origin`) with `config.port`
- *                       swapped in — the dedicated preview listener's own
- *                       origin (warren-3f8a).
- *   - subdomain mode → `https://run-<runId>.<host>/` (host always set in
- *                       this mode; boot rejects subdomain without host).
- */
-export function formatPreviewUrl(
-	runId: string,
-	config: PreviewConfigResponse,
-	origin: string,
-): string {
-	if (config.mode === "path") {
-		const base = new URL(config.host !== null ? `https://${config.host}` : origin);
-		if (config.port !== null) base.port = String(config.port);
-		return `${base.origin}/p/${encodeURIComponent(runId)}/`;
-	}
-	const host = config.host ?? "";
-	return `https://run-${encodeURIComponent(runId)}.${host}/`;
+/* ----------------------------------------------------------------------- */
+/* Questions inbox (docs/design/questions-inbox.md).                        */
+/* ----------------------------------------------------------------------- */
+
+function questionsQuery(state: QuestionState | "all"): string {
+	if (state === "all") return "";
+	return `?state=${state}`;
 }
+
+export const questionsApi = {
+	list: (state: QuestionState | "all", signal?: AbortSignal) =>
+		request<{ questions: QuestionView[] }>(`/questions${questionsQuery(state)}`, {
+			...(signal ? { signal } : {}),
+		}),
+	get: (id: string, signal?: AbortSignal) =>
+		request<QuestionReply>(`/questions/${encodeURIComponent(id)}`, {
+			...(signal ? { signal } : {}),
+		}),
+	answer: (id: string, input: QuestionAnswerInput) =>
+		request<QuestionReply>(`/questions/${encodeURIComponent(id)}/answer`, {
+			method: "POST",
+			body: input,
+		}),
+	withdraw: (id: string, note: string) =>
+		request<QuestionReply>(`/questions/${encodeURIComponent(id)}/withdraw`, {
+			method: "POST",
+			body: { by: "console", ...(note.trim() !== "" ? { note } : {}) },
+		}),
+};
 
 /* ----------------------------------------------------------------------- */
 /* Plan-runs (warren-f923 / warren-a87f, pl-a258).                          */

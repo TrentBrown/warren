@@ -372,6 +372,13 @@
 			"when": 1796235361867,
 			"tag": "0052_mute_hercules",
 			"breakpoints": true
+		},
+		{
+			"idx": 53,
+			"version": "7",
+			"when": 1796448216027,
+			"tag": "0053_colorful_skullbuster",
+			"breakpoints": true
 		}
 	]
 }

@@ -8,6 +8,7 @@
  * ```
  * prj_xxxxxxxxxxxx  project
  * run_xxxxxxxxxxxx  run
+ * qst_xxxxxxxxxxxx  question
  * ```
  *
  * Agents are keyed by their canopy prompt name, not a generated ID. The
@@ -26,6 +27,8 @@ const PREFIXES = {
 	/** One in-pod finalize attempt (pl-829f step 20 / warren-0d35). Correlates a
 	 * `K8sProvider.finalize` request with the in-pod harness's result POST. */
 	finalizeAttempt: "fin",
+	/** One questions-inbox question (docs/design/questions-inbox.md). */
+	question: "qst",
 } as const;
 
 export type IdKind = keyof typeof PREFIXES;

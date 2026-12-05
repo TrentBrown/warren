@@ -22,5 +22,5 @@ export interface InstanceFactsResponse {
 	uptimeSeconds?: number;
 	admission?: InstanceAdmissionFacts | null;
 	/** Operator-only. A missing field means unsupported (older builds). */
-	capabilities?: { governedDelivery: boolean };
+	capabilities?: { governedDelivery: boolean; questions?: boolean };
 }

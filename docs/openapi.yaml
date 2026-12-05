@@ -39,6 +39,8 @@ tags:
     description: '`/preview` routes.'
   - name: projects
     description: '`/projects` routes.'
+  - name: questions
+    description: '`/questions` routes.'
   - name: runs
     description: '`/runs` routes.'
   - name: setup
@@ -846,6 +848,122 @@ paths:
       tags:
         - projects
       summary: GET /projects/:id/warren-config
+      responses:
+        '200':
+          description: Successful response.
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+  /questions:
+    get:
+      operationId: questions
+      tags:
+        - questions
+      summary: GET /questions
+      responses:
+        '200':
+          description: Successful response.
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      description: >-
+        Questions inbox (docs/design/questions-inbox.md): operator reads, dispatch mutations, never
+        public.
+    post:
+      operationId: questions
+      tags:
+        - questions
+      summary: POST /questions
+      responses:
+        '200':
+          description: Successful response.
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /questions/{id}:
+    get:
+      operationId: questions
+      tags:
+        - questions
+      summary: GET /questions/:id
+      responses:
+        '200':
+          description: Successful response.
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+  /questions/{id}/answer:
+    post:
+      operationId: questions
+      tags:
+        - questions
+      summary: POST /questions/:id/answer
+      responses:
+        '200':
+          description: Successful response.
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+  /questions/{id}/outcome:
+    post:
+      operationId: questions
+      tags:
+        - questions
+      summary: POST /questions/:id/outcome
+      responses:
+        '200':
+          description: Successful response.
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+  /questions/{id}/withdraw:
+    post:
+      operationId: questions
+      tags:
+        - questions
+      summary: POST /questions/:id/withdraw
       responses:
         '200':
           description: Successful response.

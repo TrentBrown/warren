@@ -87,6 +87,12 @@ export const PAGES: readonly PageSpec[] = [
 	{ id: "telemetry-behavior", route: "/telemetry/behavior", path: at("/telemetry/behavior") },
 	{ id: "telemetry-judge", route: "/telemetry/judge", path: at("/telemetry/judge") },
 	{ id: "telemetry-economics", route: "/telemetry/economics", path: at("/telemetry/economics") },
+	{ id: "questions", route: "/questions", path: at("/questions") },
+	{
+		id: "question-detail",
+		route: "/questions/:id",
+		path: (ids) => `/questions/${ids.questions.open}`,
+	},
 	{ id: "events", route: "/events", path: at("/events") },
 	{ id: "instance", route: "/instance", path: at("/instance") },
 	{ id: "setup", route: "/setup", path: at("/setup") },

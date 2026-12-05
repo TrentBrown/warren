@@ -422,3 +422,4 @@ export type ToolCallRow = typeof toolCalls.$inferSelect;
 export type ToolCallInsert = typeof toolCalls.$inferInsert;
 export type DispatchContextRow = typeof dispatchContext.$inferSelect;
 export type DispatchContextInsert = typeof dispatchContext.$inferInsert;
+export * from "./questions-postgres.ts";
