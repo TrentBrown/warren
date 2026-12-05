@@ -43,8 +43,12 @@ import {
 	warrenCommitIdentityEnv,
 } from "../../bot-identity.ts";
 import { mintGitCredential } from "../../forge/credentials.ts";
+import { scrubSecretError } from "../../observability/event-scrub.ts";
 import type { FinalizeResult } from "../../runtime/contract.ts";
-import { gitCredentialGitEnv } from "../../workspace/git/credential-env.ts";
+import {
+	type GitSpawnCredential,
+	gitCredentialGitEnv,
+} from "../../workspace/git/credential-env.ts";
 import { isCommitSha } from "../base-commit.ts";
 import { hasAutoPlanRunFrontmatter } from "./auto-plan-run.ts";
 import type { ReapPipelineContext, ReapPipelineState } from "./pipeline.ts";
@@ -203,12 +207,13 @@ export async function pushCloneDeltasToOrigin(
 		});
 		return false;
 	}
+	let secret: GitSpawnCredential | undefined;
 	try {
 		// warren-4e1c: per-spawn minted credential (forge-contract.md §4 —
 		// minted HERE, immediately before the push spawn, never held). A mint
 		// failure throws inside this try and degrades to `clone_apply_push` +
 		// suppressed auto-dispatch, exactly like a rejected push.
-		const secret =
+		secret =
 			ctx.input.forge !== undefined
 				? await mintGitCredential(ctx.input.forge, ctx.project.gitUrl)
 				: undefined;
@@ -220,7 +225,8 @@ export async function pushCloneDeltasToOrigin(
 		await ctx.emit("reap.clone_deltas_pushed", { ref });
 		return true;
 	} catch (err) {
-		await ctx.fail("clone_apply_push", err);
+		// warren#6: git can echo the credential env's rewritten URL in stderr.
+		await ctx.fail("clone_apply_push", scrubSecretError(err, [secret?.secret]));
 		return false;
 	}
 }

@@ -10,7 +10,7 @@ import {
 	type FinalizeGitRunner,
 } from "./finalize-collect.ts";
 import { IN_POD_FINALIZE_WIRE_VERSION, type InPodFinalizeIntent } from "./finalize-wire.ts";
-import { pushRescueRef } from "./salvage.ts";
+import { collectSalvage, pushRescueRef } from "./salvage.ts";
 
 const TOKEN = "s3cretNoKnownShape42";
 const SHA = "1".repeat(40);
@@ -93,5 +93,32 @@ describe("in-pod push failure redaction (warren#6)", () => {
 		expect(ref).toBeNull();
 		expect(notes.some((n) => n.startsWith("rescue push to"))).toBe(true);
 		expectClean(notes);
+	});
+
+	/** A runner that rejects (spawn failure, timeout) with the credential in the message. */
+	const rejectingPush: FinalizeGitRunner = async (args, opts) => {
+		if (args[0] === "push") throw new Error(`spawn git failed: ${LEAK}`);
+		return leakyGit(args, opts);
+	};
+
+	test("a rejected push runner throws out of finalize with no token", async () => {
+		let message = "";
+		try {
+			await collectFinalizeResult(intent({}), "/ws", { fs: NO_FS, git: rejectingPush });
+		} catch (err) {
+			message = (err as Error).message;
+		}
+		expect(message).toContain("spawn git failed");
+		expect(message).not.toContain(TOKEN);
+		expect(message).not.toContain("x-access-token:");
+	});
+
+	test("a rejected rescue-push runner leaves salvage notes with no token", async () => {
+		const out = await collectSalvage(
+			{ runId: "run_1", workspacePath: "/ws", baseBranch: "main", gitToken: TOKEN },
+			{ git: rejectingPush, readFileBytes: async () => new Uint8Array(), rm: async () => {} },
+		);
+		expect(out.notes.some((n) => n.includes("spawn git failed"))).toBe(true);
+		expectClean(out.notes);
 	});
 });

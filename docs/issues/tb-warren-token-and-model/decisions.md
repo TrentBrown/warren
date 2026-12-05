@@ -64,3 +64,45 @@ Added scrubSecretError (a fresh Error from a scrubbed message, original dropped)
 Raise the size budget (ratchet only goes down); split finalize.ts
 
 **Promoted:** 2026-12-04.
+
+---
+
+## Scrubbing in-pod git runner, finalize-entrypoint print, clone-apply push
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible
+
+**Blast Radius:** src/runtime/k8s/scrubbing-git.ts, finalize-collect.ts, salvage.ts, finalize-entrypoint.ts, src/runs/reap/clone-apply.ts
+
+The in-pod finalize and salvage entry points now wrap the git runner once (scrubbingGit): every result's stdout/stderr is scrubbed and every rejection is rethrown scrubbed, with the intent's token held. This replaces the per-call scrub in the governed push adapter. finalize-entrypoint's top-level print scrubs with WARREN_GIT_TOKEN/GITHUB_TOKEN, like workspace-init. clone-apply's push failure is scrubbed with the minted secret. Each has a test. interview.md stays pinned; this widens coverage beyond the Q2 list without changing the spec.
+
+**Triggered by:** Boundary review round 1: codex REV-1 (a rejecting k8s git runner bypassed the scrub and reached finalize-entrypoint's console.error and the salvage notes); claude RV-2 (clone-apply's credentialed push was missing from the interview Q2 survey)
+
+**Alternatives considered:**
+Per-call try/catch at each k8s site; leave clone-apply to warren#8
+
+**Promoted:** 2026-12-04. PR: 12.
+
+---
+
+## CI plan and bound evidence for R8, R10, R11
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible
+
+**Blast Radius:** Verification configuration only
+
+Local Verification now adds bun run test:pg (the ci-postgres suite, which hosted CI runs in a separate workflow that a single ci Verification run cannot name) and three evidence checks: npm publish date of 2.1.329, the three issue comments carrying the PR URL and current head SHA, and gh pr view state. ciRequiredChecks becomes ci + docker-build. The evidence checks and test:pg are re-run in the final ci Verification.
+
+**Triggered by:** Boundary review round 1: both reviewers (CI plan omitted docker-build and the Postgres suite; R8/R10/R11 had no bound evidence)
+
+**Alternatives considered:**
+Claim them in prose; waive
+
+**Promoted:** 2026-12-04. PR: 12.

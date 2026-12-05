@@ -30,6 +30,7 @@ import { finalizeGoverned } from "../governed-finalize.ts";
 import { collectMulchUsageEvent } from "../mulch-usage.ts";
 import { PUSH_REJECTED_EVENT, parsePushRejection } from "../push-rejection.ts";
 import type { InPodFinalizeIntent } from "./finalize-wire.ts";
+import { scrubbingGit } from "./scrubbing-git.ts";
 
 /** Clone-relative (posix) tracker paths — the delta `path` fields (match `../local/finalize.ts`). */
 const MULCH_EXPERTISE_REL = ".mulch/expertise";
@@ -418,7 +419,9 @@ export async function collectFinalizeResult(
 	);
 	for (const key of commit) trail.skipped(finalizeCommitStage(key));
 
-	const { push, delivery } = await pushStage(intent, workspacePath, deps.git, trail, collector);
+	// warren#6: every push rides a token-bearing origin; the wrapper scrubs it all.
+	const git = scrubbingGit(deps.git, [intent.gitToken]);
+	const { push, delivery } = await pushStage(intent, workspacePath, git, trail, collector);
 	const prBranch =
 		push.pushed && push.commitsAhead !== null && push.commitsAhead > 0 ? intent.branch : null;
 
@@ -469,16 +472,7 @@ async function pushStage(
 			intent.delivery,
 			intent.branch,
 			countBase,
-			// warren#6: origin carries the token here, and the push output can echo it.
-			async (args) => {
-				const r = await git([...args], { cwd: workspacePath, timeoutMs: 60_000 });
-				const held = [intent.gitToken];
-				return {
-					...r,
-					stdout: scrubSecretText(r.stdout, held),
-					stderr: scrubSecretText(r.stderr, held),
-				};
-			},
+			(args) => git([...args], { cwd: workspacePath, timeoutMs: 60_000 }),
 			{
 				stageOk: (stage) => trail.ok(stage),
 				stageSkipped: (stage) => trail.skipped(stage),

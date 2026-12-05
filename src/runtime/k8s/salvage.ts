@@ -43,6 +43,7 @@ import {
 import { scrubSecretText } from "../../observability/event-scrub.ts";
 import { MAX_SALVAGE_BUNDLE_BYTES, rescueBranchFor } from "../salvage.ts";
 import { authenticateOrigin, type FinalizeGitRunner } from "./finalize-collect.ts";
+import { scrubbingGit } from "./scrubbing-git.ts";
 
 /** What the in-pod salvage attempt produced (maps onto the SalvageEnvelope). */
 export interface InPodSalvage {
@@ -227,6 +228,8 @@ export async function collectSalvage(
 	const notes: string[] = [];
 	let rescueRef: string | null = null;
 	let bundleBase64: string | null = null;
+	// warren#6: the rescue push rides a token-bearing origin; scrub every git result.
+	deps = { ...deps, git: scrubbingGit(deps.git, [input.gitToken]) };
 	// warren-6016: commit a dirty tree FIRST so both captures see the work.
 	try {
 		await commitUncommittedWork(input, deps.git, notes);

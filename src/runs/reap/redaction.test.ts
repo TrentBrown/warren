@@ -5,10 +5,12 @@
  * degraded-context event and the salvage notes must not carry it.
  */
 import { describe, expect, test } from "bun:test";
+import { pushCloneDeltasToOrigin } from "./clone-apply.ts";
+import type { ReapPipelineContext } from "./pipeline.ts";
 import { gatherPrContext } from "./pr-context.ts";
 import { salvageWorkspace } from "./salvage.ts";
-import { fakeExec, fakeFs } from "./test-helpers.ts";
-import type { ReapExec } from "./types.ts";
+import { fakeExec, fakeForge, fakeFs } from "./test-helpers.ts";
+import type { ReapExec, ReapStep } from "./types.ts";
 
 const SECRET = "s3cretNoKnownShape42";
 const CREDENTIAL = { username: "x-access-token", secret: SECRET, host: "github.com" };
@@ -63,5 +65,34 @@ describe("reap git failure redaction (warren#6)", () => {
 		expect(out.rescueRef).toBeNull();
 		expect(out.errors.some((e) => e.startsWith("rescue push to"))).toBe(true);
 		expectClean(out.errors);
+	});
+
+	test("a failed clone-delta push records clone_apply_push with no credential", async () => {
+		// FakeForge mints this secret; git echoes it as userinfo and bare.
+		const minted = "fake-credential";
+		const exec: ReapExec = {
+			run: async (_cmd, args) => {
+				if (args[0] === "push") {
+					throw new Error(
+						`fatal: unable to access 'https://fake:${minted}@github.com/x/y.git/': 403 (${minted})`,
+					);
+				}
+				return { stdout: "", stderr: "" };
+			},
+		};
+		const failed: { step: ReapStep; message: string }[] = [];
+		const ctx = {
+			input: { forge: fakeForge() },
+			project: { localPath: "/data/projects/x/y", gitUrl: "https://github.com/x/y.git" },
+			exec,
+			emit: async () => ({}) as never,
+			fail: async (step: ReapStep, err: unknown) => {
+				failed.push({ step, message: err instanceof Error ? err.message : String(err) });
+			},
+		} as unknown as ReapPipelineContext;
+		expect(await pushCloneDeltasToOrigin(ctx, "main")).toBe(false);
+		expect(failed.map((f) => f.step)).toEqual(["clone_apply_push"]);
+		expect(failed[0]?.message).toContain("unable to access");
+		expect(failed[0]?.message).not.toContain(minted);
 	});
 });
