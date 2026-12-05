@@ -25,12 +25,18 @@
 
 import { existsSync } from "node:fs";
 import type { GitSpawnCredential } from "../workspace/git/credential-env.ts";
-import { gitCredentialGitEnv } from "../workspace/git/credential-env.ts";
 import { detectProjectFeatures, type ProjectFeatureFlags } from "./capabilities.ts";
-import type { SpawnFn, SpawnOptions, SpawnResult } from "./clone.ts";
+import type { SpawnFn, SpawnResult } from "./clone.ts";
 import type { ProjectsConfig } from "./config.ts";
 import { ProjectUnavailableError } from "./errors.ts";
 import { type ArmGitHooksReadFileFn, tryArmGitHooks } from "./git-hooks.ts";
+import {
+	credentialNetEnv,
+	formatStderr,
+	type NetEnv,
+	type ScrubbedSpawnOptions,
+	trySpawn,
+} from "./net-spawn.ts";
 
 export { detectHooksPathFromPackageJson } from "./git-hooks.ts";
 
@@ -122,8 +128,7 @@ export async function refreshProjectClone(
 	}
 
 	// No token → no `env` key, plain inheritance (see CloneProjectInput.token).
-	const credEnv = gitCredentialGitEnv(input.gitCredential);
-	const netEnv: Pick<SpawnOptions, "env"> = Object.keys(credEnv).length > 0 ? { env: credEnv } : {};
+	const netEnv = credentialNetEnv(input.gitCredential);
 	// warren-232d: fetch-only mode for baseCommit dispatches. The shared host
 	// clone's HEAD is never moved — the workspace is cut at the pinned SHA
 	// directly (`git worktree add -b <runBranch> <ws> <sha>`), so concurrent
@@ -216,7 +221,7 @@ interface FetchCommitOnlyInput {
 	readonly sha: string;
 	readonly spawn: SpawnFn;
 	readonly timeoutMs: number;
-	readonly netEnv: Pick<SpawnOptions, "env">;
+	readonly netEnv: NetEnv;
 	readonly exists: (path: string) => boolean;
 }
 
@@ -273,7 +278,7 @@ async function readHead(
 async function runGit(
 	spawn: SpawnFn,
 	cmd: readonly string[],
-	opts: SpawnOptions & { timeoutMs: number },
+	opts: ScrubbedSpawnOptions & { timeoutMs: number },
 ): Promise<SpawnResult> {
 	const result = await trySpawn(spawn, cmd, opts);
 	if (result.exitCode !== 0) {
@@ -282,25 +287,4 @@ async function runGit(
 		);
 	}
 	return result;
-}
-
-async function trySpawn(
-	spawn: SpawnFn,
-	cmd: readonly string[],
-	opts: SpawnOptions,
-): Promise<SpawnResult> {
-	try {
-		return await spawn(cmd, opts);
-	} catch (err) {
-		throw new ProjectUnavailableError(
-			`failed to spawn ${cmd.join(" ")}: ${err instanceof Error ? err.message : String(err)}`,
-			{ cause: err },
-		);
-	}
-}
-
-function formatStderr(result: SpawnResult): string {
-	const trimmed = result.stderr.trim();
-	if (trimmed !== "") return trimmed.length <= 500 ? trimmed : `${trimmed.slice(0, 500)}…`;
-	return "<no stderr>";
 }

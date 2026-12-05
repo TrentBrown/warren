@@ -196,6 +196,53 @@ function scrubString(text: string, envPattern: RegExp | null): string {
 }
 
 /**
+ * Held literals shorter than this are left alone. A real git credential is
+ * far longer; a short value would mangle ordinary words in the message.
+ */
+const MIN_HELD_SECRET_LENGTH = 8;
+
+/**
+ * Scrub one free-text message (a failed git command's argv and stderr, a log
+ * line) before it is thrown, logged or recorded (warren#6). Applies the same
+ * {@link SECRET_PATTERN} as the event scrubber, so URL userinfo
+ * (`https://x-access-token:<token>@host`) and the known token shapes are
+ * redacted, plus each literal secret the caller holds. The literals catch a
+ * credential printed bare in a shape no pattern knows.
+ */
+export function scrubSecretText(
+	text: string,
+	literals: readonly (string | undefined)[] = [],
+): string {
+	const held = literals.filter(
+		(value): value is string => value !== undefined && value.length >= MIN_HELD_SECRET_LENGTH,
+	);
+	return scrubString(text, buildLiteralPattern(held));
+}
+
+/**
+ * {@link scrubSecretText} over a caught value: a fresh `Error` whose message
+ * is the scrubbed message (or `String(value)`). The original is dropped on
+ * purpose; keeping it as `cause` would carry the secret along.
+ */
+export function scrubSecretError(
+	value: unknown,
+	literals: readonly (string | undefined)[] = [],
+): Error {
+	return new Error(
+		scrubSecretText(value instanceof Error ? value.message : String(value), literals),
+	);
+}
+
+function buildLiteralPattern(values: readonly string[]): RegExp | null {
+	if (values.length === 0) return null;
+	// Longest first, as in buildEnvSecretPattern: a prefix must not win.
+	const alternatives = [...new Set(values)]
+		.sort((a, b) => b.length - a.length)
+		.map((v) => escapeRegExp(v));
+	return new RegExp(alternatives.join("|"), "g");
+}
+
+/**
  * Deep-scrub a JSON payload. Strings are pattern-matched; object values
  * under a secret-shaped key are censored on the key alone, so
  * `{ headers: { authorization: "<anything>" } }` is covered even when the

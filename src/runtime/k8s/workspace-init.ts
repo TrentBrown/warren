@@ -66,6 +66,7 @@ import {
 	writeFile as nodeWriteFile,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize } from "node:path";
+import { scrubSecretText } from "../../observability/event-scrub.ts";
 import { WorkspaceMaterializationError } from "../../workspace/errors.ts";
 import { authenticatedCloneUrl, bareTokenCredential } from "../../workspace/git/clone-url.ts";
 import { mergeExcludeBlock, workspaceCommitExcludes } from "../../workspace/git/exclude.ts";
@@ -158,19 +159,19 @@ const defaultFs: InitFs = {
 async function gitOrThrow(
 	git: InitGitRunner,
 	args: string[],
-	opts?: { cwd?: string },
+	opts?: { cwd?: string; secrets?: readonly (string | undefined)[] },
 ): Promise<void> {
-	const res = await git(args, opts);
+	const res = await git(args, opts?.cwd !== undefined ? { cwd: opts.cwd } : undefined);
 	if (res.exitCode !== 0) {
-		throw new WorkspaceMaterializationError(
-			`workspace-init: git ${args.join(" ")} failed (exit ${res.exitCode}): ${
-				res.stderr.trim() || res.stdout.trim()
-			}`,
-			{
-				recoveryHint:
-					"Check the init container logs; a clone failure marks the pod Init:Error before the agent starts.",
-			},
-		);
+		// warren#6: the argv carries the auth URL and git echoes it in stderr, so
+		// the message is scrubbed before it can reach the pod log.
+		const raw = `workspace-init: git ${args.join(" ")} failed (exit ${res.exitCode}): ${
+			res.stderr.trim() || res.stdout.trim()
+		}`;
+		throw new WorkspaceMaterializationError(scrubSecretText(raw, opts?.secrets ?? []), {
+			recoveryHint:
+				"Check the init container logs; a clone failure marks the pod Init:Error before the agent starts.",
+		});
 	}
 }
 
@@ -214,14 +215,14 @@ async function ensureMirror(
 		await gitOrThrow(
 			git,
 			["fetch", "--prune", authUrl, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
-			{ cwd: mirrorPath },
+			{ cwd: mirrorPath, secrets: [cfg.token] },
 		);
 		return;
 	}
 	log(`workspace-init: creating repo-cache mirror ${mirrorPath}`);
 	// `git clone` does not create missing parent dirs — ensure the cache root.
 	await fs.mkdir(dirname(mirrorPath), { recursive: true });
-	await gitOrThrow(git, ["clone", "--mirror", authUrl, mirrorPath]);
+	await gitOrThrow(git, ["clone", "--mirror", authUrl, mirrorPath], { secrets: [cfg.token] });
 	if (cfg.token !== undefined) {
 		// Strip the embedded token from the mirror's saved remote (shared PVC).
 		await gitOrThrow(git, ["remote", "set-url", "origin", cfg.repoUrl], { cwd: mirrorPath });
@@ -253,7 +254,9 @@ async function cloneBaseAndCarve(
 	]);
 	if (branched.exitCode !== 0) {
 		// SHA (or otherwise non-`--branch`-able) base ref: plain clone + checkout.
-		await gitOrThrow(git, ["clone", ...extraCloneArgs, url, cfg.workspacePath]);
+		await gitOrThrow(git, ["clone", ...extraCloneArgs, url, cfg.workspacePath], {
+			secrets: [cfg.token],
+		});
 		await gitOrThrow(git, ["checkout", cfg.baseBranch], { cwd: cfg.workspacePath });
 	}
 	if (cfg.branch !== cfg.baseBranch) {
@@ -287,7 +290,7 @@ async function materializeViaCache(
 		log(`workspace-init: materialized ${cfg.branch} from repo-cache mirror`);
 		return true;
 	} catch (err) {
-		const reason = err instanceof Error ? err.message : String(err);
+		const reason = scrubSecretText(err instanceof Error ? err.message : String(err), [cfg.token]);
 		log(
 			`workspace-init: WARN repo-cache path failed (${reason}); falling back to a direct network clone`,
 		);
@@ -412,9 +415,18 @@ export async function runWorkspaceInit(
 	return cfg;
 }
 
+/**
+ * The init container's last word on a failure, scrubbed of the git token it
+ * read from its own env (warren#6): every error path, not only `gitOrThrow`,
+ * ends up in the pod log through here.
+ */
+export function failureMessage(err: unknown, env: InitEnvSource): string {
+	return scrubSecretText(err instanceof Error ? err.message : String(err), [env.WARREN_GIT_TOKEN]);
+}
+
 if (import.meta.main) {
 	runWorkspaceInit(process.env).catch((err: unknown) => {
-		console.error(err instanceof Error ? err.message : String(err));
+		console.error(failureMessage(err, process.env));
 		process.exit(1);
 	});
 }

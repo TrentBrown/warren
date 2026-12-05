@@ -25,6 +25,7 @@
  */
 
 import type { RunRow } from "../../db/schema.ts";
+import { scrubSecretText } from "../../observability/event-scrub.ts";
 import { rescueBranchFor, salvageBundlePath } from "../../runtime/salvage.ts";
 import type { GitSpawnCredential } from "../../workspace/git/credential-env.ts";
 import { gitCredentialGitEnv } from "../../workspace/git/credential-env.ts";
@@ -89,7 +90,9 @@ export async function salvageWorkspace(
 			});
 			rescueRef = branch;
 		} catch (err) {
-			errors.push(`rescue push to ${branch} failed: ${errMessage(err)}`);
+			// warren#6: the push credential rides the env, and git can echo it.
+			const detail = scrubSecretText(errMessage(err), [input.gitCredential?.secret]);
+			errors.push(`rescue push to ${branch} failed: ${detail}`);
 		}
 	}
 

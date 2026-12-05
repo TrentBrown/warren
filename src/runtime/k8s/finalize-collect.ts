@@ -13,6 +13,7 @@
  */
 
 import { join } from "node:path";
+import { scrubSecretText } from "../../observability/event-scrub.ts";
 import { parseDirtyPaths, repairBaseTrackingRef } from "../../runs/reap/util.ts";
 import { authenticatedCloneUrl, bareTokenCredential } from "../../workspace/git/clone-url.ts";
 import type {
@@ -265,14 +266,21 @@ async function runPush(
 	try {
 		const push = await git(["push", "origin", refspec], { cwd: workspacePath, timeoutMs: 60_000 });
 		if (push.exitCode !== 0) {
-			const err = new Error(push.stderr.trim() || push.stdout.trim() || "git push failed");
+			// warren#6: origin carries the token for this push, and git echoes it.
+			const err = new Error(
+				scrubSecretText(push.stderr.trim() || push.stdout.trim() || "git push failed", [
+					intent.gitToken,
+				]),
+			);
 			trail.failed("branch_push", err);
 			collector.fail("branch_push", err, workspacePath);
 			trail.skipped("commits_ahead");
 			// warren-b68d: a policy refusal carries its own remediation onward.
 			// Both streams are read because git splits the remote's echo across
 			// them by version.
-			const rejection = parsePushRejection(`${push.stderr}\n${push.stdout}`);
+			const rejection = parsePushRejection(
+				scrubSecretText(`${push.stderr}\n${push.stdout}`, [intent.gitToken]),
+			);
 			if (rejection !== null) {
 				collector.events.push({ kind: PUSH_REJECTED_EVENT, payload: rejection });
 			}
@@ -461,7 +469,16 @@ async function pushStage(
 			intent.delivery,
 			intent.branch,
 			countBase,
-			(args) => git([...args], { cwd: workspacePath, timeoutMs: 60_000 }),
+			// warren#6: origin carries the token here, and the push output can echo it.
+			async (args) => {
+				const r = await git([...args], { cwd: workspacePath, timeoutMs: 60_000 });
+				const held = [intent.gitToken];
+				return {
+					...r,
+					stdout: scrubSecretText(r.stdout, held),
+					stderr: scrubSecretText(r.stderr, held),
+				};
+			},
 			{
 				stageOk: (stage) => trail.ok(stage),
 				stageSkipped: (stage) => trail.skipped(stage),

@@ -34,6 +34,7 @@ import {
 	warrenCommitIdentityArgs,
 	warrenCommitIdentityEnv,
 } from "../bot-identity.ts";
+import { scrubSecretText } from "../observability/event-scrub.ts";
 import type { SpawnFn } from "../projects/index.ts";
 import type { IssueTracker } from "../tracker/contract.ts";
 import type { GitSpawnCredential } from "../workspace/git/credential-env.ts";
@@ -79,9 +80,9 @@ async function runGit(
 	try {
 		return await input.spawn([input.gitBinary, ...args], { cwd, timeoutMs: 30_000, env });
 	} catch (err) {
-		throw new Error(
-			`failed to spawn git ${args.join(" ")}: ${err instanceof Error ? err.message : String(err)}`,
-		);
+		const detail = `failed to spawn git ${args.join(" ")}: ${err instanceof Error ? err.message : String(err)}`;
+		// warren#6: the spawn error can carry the credential env's rewritten URL.
+		throw new Error(scrubSecretText(detail, [input.gitCredential?.secret]));
 	}
 }
 
@@ -192,7 +193,8 @@ export async function closeMergedChildSeed(
 			{ ...scrub, ...cred },
 		);
 		if (push.exitCode !== 0) {
-			throw new Error(`git push failed (exit ${push.exitCode}): ${push.stderr}`);
+			const detail = `git push failed (exit ${push.exitCode}): ${push.stderr}`;
+			throw new Error(scrubSecretText(detail, [input.gitCredential?.secret]));
 		}
 
 		return { kind: "closed", branch: input.defaultBranch };

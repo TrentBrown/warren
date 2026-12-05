@@ -40,6 +40,7 @@ import {
 	warrenCommitIdentityArgs,
 	warrenCommitIdentityEnv,
 } from "../../bot-identity.ts";
+import { scrubSecretText } from "../../observability/event-scrub.ts";
 import { MAX_SALVAGE_BUNDLE_BYTES, rescueBranchFor } from "../salvage.ts";
 import { authenticateOrigin, type FinalizeGitRunner } from "./finalize-collect.ts";
 
@@ -159,9 +160,9 @@ export async function pushRescueRef(
 			timeoutMs: 60_000,
 		});
 		if (res.exitCode !== 0) {
-			notes.push(
-				`rescue push to ${branch} failed: ${res.stderr.trim() || res.stdout.trim() || "git push failed"}`,
-			);
+			const detail = res.stderr.trim() || res.stdout.trim() || "git push failed";
+			// warren#6: origin carries the token for this push, and git echoes it.
+			notes.push(`rescue push to ${branch} failed: ${scrubSecretText(detail, [input.gitToken])}`);
 			return null;
 		}
 		return branch;
