@@ -28,3 +28,4 @@
 Append pull-request review boundary entries here.
 
 - 2026-12-05: local `bun run test:pg` (postgres:16 in Docker, Bun 1.3.14) on code commit 3a3d7c97: 8433 pass, 0 fail, including `QuestionsRepo (postgres)`. `check:all` 12/12 passed in the pre-commit hook for the same commit.
+- 2026-12-05: on code commit c078542c: `check:all` 12/12 (pre-commit hook); `bun run check:ui-visual --build` 207 passed, 1 skipped (smoke + axe; goldens are CI-only); contract smoke ALL PASS and console run 27 PASS / 0 FAIL re-recorded on this commit. A first local ui-visual run caught an axe color-contrast failure on the light-theme state badge, fixed in c078542c.
