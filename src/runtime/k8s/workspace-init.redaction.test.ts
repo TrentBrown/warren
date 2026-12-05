@@ -129,6 +129,7 @@ describe("runWorkspaceInit redaction (warren#6)", () => {
 			return { exitCode: 0, stdout: "", stderr: "" };
 		};
 		const err = await captureFailure(runWorkspaceInit(e, { git, fs: noopFs, log: () => {} }));
+		expect(err).toBeInstanceOf(WorkspaceMaterializationError);
 		expect(err.message).toContain("spawn git failed");
 		expectClean(err.message, UNKNOWN);
 	});

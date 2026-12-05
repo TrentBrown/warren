@@ -177,6 +177,26 @@ async function gitOrThrow(
 }
 
 /**
+ * warren#6: a rejecting runner (a spawn failure) carries the auth URL too, so
+ * every result and rejection is scrubbed, not only `gitOrThrow`'s message. A
+ * rejection becomes the same typed `WorkspaceMaterializationError` a non-zero
+ * exit does.
+ */
+function initGit(runner: InitGitRunner, token: string | undefined): InitGitRunner {
+	const scrubbed = scrubbingGit(runner, [token]);
+	return async (args, opts) => {
+		try {
+			return await scrubbed(args, opts);
+		} catch (err) {
+			const raw = `workspace-init: git ${args.join(" ")} could not run: ${(err as Error).message}`;
+			throw new WorkspaceMaterializationError(scrubSecretText(raw, [token]), {
+				recoveryHint: "Check the init container logs and that git is installed in the image.",
+			});
+		}
+	};
+}
+
+/**
  * Probe whether `mirrorPath` is a usable bare git repo. Non-throwing: a missing
  * dir or corrupt/partial mirror returns `false` (git exits non-zero), so the
  * caller treats it as "absent" and re-clones rather than reusing a bad cache.
@@ -399,9 +419,7 @@ export async function runWorkspaceInit(
 	const fs = deps.fs ?? defaultFs;
 	const log = deps.log ?? ((m: string) => console.log(m));
 	const cfg = parseInitEnv(env);
-	// warren#6: a rejecting runner (spawn failure) carries the auth URL too, so
-	// every result and rejection is scrubbed, not only gitOrThrow's message.
-	const git: InitGitRunner = scrubbingGit(deps.git ?? defaultGit, [cfg.token]);
+	const git = initGit(deps.git ?? defaultGit, cfg.token);
 
 	// warren-cb93: the agent process runs as a DIFFERENT uid than the entrypoint
 	// (the entrypoint/agent uid split) and shares only the pod gid (fsGroup), so
