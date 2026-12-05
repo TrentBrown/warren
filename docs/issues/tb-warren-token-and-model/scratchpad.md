@@ -4,7 +4,7 @@
 
 ## [1] Shared net-spawn helper for project clone and refresh
 
-[ ] **Promote**
+[x] **Promote**
 
 **Answered by:** agent
 
@@ -23,7 +23,7 @@ Scrub at each call site in both files; keep two trySpawn copies
 
 ## [2] Scrub the k8s governed push runner output
 
-[ ] **Promote**
+[x] **Promote**
 
 **Answered by:** agent
 
@@ -42,7 +42,7 @@ Scrub inside src/runtime/governed-finalize.ts (shared core has no credential to 
 
 ## [3] scrubSecretError helper and runs.ts comment trims for the size cap
 
-[ ] **Promote**
+[x] **Promote**
 
 **Answered by:** agent
 
