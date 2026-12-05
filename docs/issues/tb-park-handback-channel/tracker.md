@@ -9,20 +9,22 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | Capability and create | NOT YET | - | P1-P4 / I-1, I-2 |
-| R2 | Reads | NOT YET | - | P4 / I-2 |
-| R3 | Answer rules | NOT YET | - | P3, P4 / I-2 |
-| R4 | Secret screen | NOT YET | - | P3 / I-2 |
-| R5 | Withdraw and outcome | NOT YET | - | P3, P4 / I-2 |
-| R6 | Authorization and console link | NOT YET | - | P4 / I-2 |
-| R7 | GateReeve client compatibility | NOT YET | - | P7 / I-4 |
-| R8 | Storage | NOT YET | - | P2 / I-1 |
-| R9 | Console list | NOT YET | - | P5 / I-3 |
-| R10 | Console question page | NOT YET | - | P5, P7 / I-3, I-4 |
-| R11 | Responsive and themed | NOT YET | - | P5, P7 / I-3, I-4 |
-| R12 | Docs | NOT YET | - | P4, P6 / I-2, I-4 |
-| R13 | Quality gate | NOT YET | - | P7 / I-4 |
+| R1 | Capability and create | PASS (local) | - | P1-P4 / I-1, I-2; handler tests `questions.create-read`, `questions.edges`, `instance.test` |
+| R2 | Reads | PASS (local) | - | P4 / I-2; `questions.create-read.test.ts` |
+| R3 | Answer rules | PASS (local) | - | P3, P4 / I-2; `questions.answer.test.ts`, `questions.edges.test.ts` |
+| R4 | Secret screen | PASS (local) | - | P3 / I-2; `secrets.test.ts` + route 422s; parity in `evidence/contract-smoke.txt` |
+| R5 | Withdraw and outcome | PASS (local) | - | P3, P4 / I-2; `questions.answer.test.ts`, `questions.outcome.test.ts`, `questions.edges.test.ts` |
+| R6 | Authorization and console link | PASS (local) | - | P4 / I-2; `questions.auth.test.ts` |
+| R7 | GateReeve client compatibility | PASS (local) | - | P7 / I-4; `evidence/contract-smoke.txt` (ALL PASS) |
+| R8 | Storage | PASS (local) | - | P2 / I-1; migrations 0058 / pg 0053, `check-rls`, `drift.test.ts`, `questions.test.ts` (repo) |
+| R9 | Console list | PASS (local) | - | P5 / I-3; `evidence/console-run.txt`, list/state/nav screenshots |
+| R10 | Console question page | PASS (local) | - | P5, P7 / I-3, I-4; `evidence/console-run.txt`, question-*.png |
+| R11 | Responsive and themed | PASS (local) | - | P5, P7 / I-3, I-4; `evidence/console-run.txt` scrollWidth lines, 390/1440 light/dark PNGs |
+| R12 | Docs | PASS (local) | - | P4, P6 / I-2, I-4; `check:all` (gen:docs, gen:openapi, design-docs, prose) |
+| R13 | Quality gate | PASS (local) | - | P7 / I-4; `check:all` 12/12 on commit hook; `test:pg` see Review Log |
 
 ## Review Log
 
 Append pull-request review boundary entries here.
+
+- 2026-12-05: local `bun run test:pg` (postgres:16 in Docker, Bun 1.3.14) on code commit 3a3d7c97: 8433 pass, 0 fail, including `QuestionsRepo (postgres)`. `check:all` 12/12 passed in the pre-commit hook for the same commit.

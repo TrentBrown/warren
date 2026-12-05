@@ -1,0 +1,18 @@
+R7 contract smoke: GateReeve warrenQuestionsClient + secretPatternClass (GateReeve commit 4e8e2e513984e2d4f897245cf06b67014c8e9c11)
+against a local Warren server from commit 3a3d7c97ba2558e42ade3ac32bdd1357347aeedb on :memory: SQLite (2026-12-05T05:53:34Z)
+
+PASS available() -> capabilities.questions === true
+PASS available() degrades to false on a refused call
+PASS create + idempotent repeat qst_3bve8h0nj04f
+PASS list (state, projectId)
+PASS get
+PASS answer 422 x4 leaves the question open with nothing stored
+PASS answer {"optionId":"direction","note":"Use the smaller fixture","labels":["false-block"],"revision":1,"answeredAt":"2026-12-05T05:53:34.946Z"}
+PASS answer 409 on a non-open question
+PASS withdraw 409 on a non-open question
+PASS outcome append / idempotent / 409 / 422
+PASS withdraw (422 secret, then 200)
+PASS pageUrl http://127.0.0.1:18080/questions/qst_3bve8h0nj04f -> 302 /#/questions/<id> -> SPA shell
+PASS secret-class parity on 19 samples (GateReeve secretPatternClass == Warren 422 class); benign notes pass both
+ALL PASS
+exit=0
