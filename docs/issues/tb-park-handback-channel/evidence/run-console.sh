@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # R9-R11 console run: boots a token-mode and a public-mode :memory: Warren
 # from this checkout, then drives the SPA with Playwright at 390 and 1440 px,
-# light and dark. Writes screenshots and console-run.txt to OUT (default: a
-# temp dir). Exits nonzero on any FAIL line. Needs a built src/ui/dist.
+# light and dark. Writes screenshots and console-run.txt to OUT (default:
+# scripts/ui-visual/out/console-run, git-ignored; the verification check binds
+# its hashes through `produces`). Exits nonzero on any FAIL line. Needs a built src/ui/dist.
 # Usage: run-console.sh [out-dir]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-out=${1:-$(mktemp -d)}
+out=${1:-scripts/ui-visual/out/console-run}
+mkdir -p "$out"
 work=$(mktemp -d)
 "$here/start-warren.sh" 18280 "$work/token" >"$work/token.log" 2>&1 &
 p1=$!

@@ -156,7 +156,7 @@ function parseOption(value: unknown, i: number): QuestionOption {
 		id: choiceId(obj.id, `options[${i}].id`),
 		label: text(obj.label, `options[${i}].label`, { min: 1, max: QUESTION_LIMITS.optionLabel }),
 		...(description !== null ? { description } : {}),
-		...(obj.noteRequired === true ? { noteRequired: true } : {}),
+		...(typeof obj.noteRequired === "boolean" ? { noteRequired: obj.noteRequired } : {}),
 	};
 }
 

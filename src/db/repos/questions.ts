@@ -13,8 +13,8 @@
  *     matches no row and the caller reports 409.
  */
 
-import { and, asc, count, eq, inArray, type SQL } from "drizzle-orm";
-import type { SqliteDrizzleDb } from "../client.ts";
+import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
+import type { PostgresDrizzleDb, SqliteDrizzleDb } from "../client.ts";
 import type {
 	QuestionAnswer,
 	QuestionInsert,
@@ -130,6 +130,15 @@ export class QuestionsRepo {
 		return this.adapter.runInTransaction(async (tx) => {
 			const db = tx.drizzle as SqliteDrizzleDb;
 			const outcomes = tx.schema.questionOutcomes;
+			// Postgres: lock the question row so concurrent appends to one
+			// question serialize, and the count below cannot go stale (READ
+			// COMMITTED would otherwise let two new keys both pass the cap).
+			// SQLite already serializes writers on its single connection.
+			if (tx.dialect === "postgres") {
+				await (tx.drizzle as PostgresDrizzleDb).execute(
+					sql`SELECT id FROM questions WHERE id = ${row.questionId} FOR UPDATE`,
+				);
+			}
 			const byKey = and(eq(outcomes.questionId, row.questionId), eq(outcomes.key, row.key));
 			const existing = await tx.pickOne<QuestionOutcomeRow>(
 				db.select().from(outcomes).where(byKey),

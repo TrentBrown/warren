@@ -91,6 +91,46 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			}
 		});
 
+		test("two new outcome keys racing at 99 outcomes leave exactly 100", async () => {
+			const { handle, deps } = await open();
+			try {
+				const { question } = await createQuestion(deps, BODY);
+				for (let i = 0; i < 99; i++) {
+					await deps.questions.insertOutcomeIfAbsent({
+						questionId: question.id,
+						key: `k${i}`,
+						body: "b",
+						links: [],
+						createdAt: "2026-12-04T10:00:00.000Z",
+					});
+				}
+				const results = await Promise.allSettled(
+					["x", "y", "z"].map((key) =>
+						appendQuestionOutcome(deps, question.id, { key, body: "b", links: [] }),
+					),
+				);
+				expect(results.filter((r) => r.status === "fulfilled").length).toBe(1);
+				expect((await getQuestion(deps, question.id)).outcomes.length).toBe(100);
+			} finally {
+				await handle.close();
+			}
+		});
+
+		test("keeps an explicit noteRequired: false", async () => {
+			const { handle, deps } = await open();
+			try {
+				const options = [
+					{ id: "a", label: "A", noteRequired: false },
+					{ id: "b", label: "B" },
+				];
+				const { question } = await createQuestion(deps, { ...BODY, externalKey: "nf", options });
+				expect(question.options).toEqual(options);
+				expect((await getQuestion(deps, question.id)).options).toEqual(options);
+			} finally {
+				await handle.close();
+			}
+		});
+
 		test("withdraw records the actor and blocks a later answer", async () => {
 			const { handle, deps } = await open();
 			try {

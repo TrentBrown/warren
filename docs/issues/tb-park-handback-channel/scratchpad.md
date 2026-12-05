@@ -346,3 +346,36 @@ GateReeve's own rubric rows by ID. They are now named in words.
   this PR is not merged by the agent. The PR body names it as an open human
   item.
 **Reversibility:** High.
+
+## W22 - Boundary review round 2 (feature-final) dispositions
+
+**Answered by:** agent
+**Context:** In round 2 of candidate `73ce0a5`, Codex returned FAIL with three
+blocking findings. Claude returned UNAVAILABLE: its only gap was that R13's
+ready PR is not shown, which happens only at publish. Claude's other four
+findings were low.
+**Decision:**
+- Codex F1 (high, fixed): an explicit `noteRequired: false` was dropped at
+  create. The parser now keeps any boolean value. A test covers it on both
+  dialects.
+- Codex F2 (fixed): the console run writes to the git-ignored
+  `scripts/ui-visual/out/console-run`. The verification check declares it as
+  `produces`, so the receipt binds the screenshot hashes. The same run's PNGs
+  and `console-run.txt` are also committed under `evidence/` for people to
+  inspect.
+- Codex F5 (fixed): the verification adds `check:design-docs` and `check:prose`
+  receipts. They also run inside `lint`, which is the first gate of `check:all`.
+- Codex F4 and Claude F1 (low, fixed): on Postgres, the outcome append locks
+  the question row (`SELECT … FOR UPDATE`) inside its transaction, so concurrent
+  new keys serialize against the cap. The race test runs on both dialects.
+- Claude F2 (low, fixed): after a 409, the console run checks the option and the
+  label as well as the note. The spectator check waits for the sidebar and fails
+  on a wrong landing.
+- Claude F3 (low, fixed): the contract smoke posts the benign phrases to Warren
+  too, and they must be accepted.
+- Claude F4 (low, fixed): `issues.md` shows each issue as done and in review on
+  PR #13.
+- Codex F3 and Claude-round-1 F3 (disputed, unchanged): the final `ci`
+  verification reruns the contract smoke and the console run as same-tree
+  receipts. `design-review` is a Checks-API gate that applies at merge time.
+**Reversibility:** High.

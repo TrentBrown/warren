@@ -1,15 +1,14 @@
-Console run against Warren commit c078542c12cc84640215f741add7c23b21f1b6fd (local :memory: servers, token mode :18080 and public mode :18090)
 PASS no horizontal overflow list phone light: scrollWidth=390 clientWidth=390
-PASS phone light: browser link /questions/<id> landed on #/questions/qst_t502269e7q0z
+PASS phone light: browser link /questions/<id> landed on #/questions/qst_0mp3prsmbmzj
 PASS no horizontal overflow question phone light: scrollWidth=390 clientWidth=390
 PASS no horizontal overflow list desktop light: scrollWidth=1440 clientWidth=1440
-PASS desktop light: browser link /questions/<id> landed on #/questions/qst_t502269e7q0z
+PASS desktop light: browser link /questions/<id> landed on #/questions/qst_0mp3prsmbmzj
 PASS no horizontal overflow question desktop light: scrollWidth=1440 clientWidth=1440
 PASS no horizontal overflow list phone dark: scrollWidth=390 clientWidth=390
-PASS phone dark: browser link /questions/<id> landed on #/questions/qst_t502269e7q0z
+PASS phone dark: browser link /questions/<id> landed on #/questions/qst_0mp3prsmbmzj
 PASS no horizontal overflow question phone dark: scrollWidth=390 clientWidth=390
 PASS no horizontal overflow list desktop dark: scrollWidth=1440 clientWidth=1440
-PASS desktop dark: browser link /questions/<id> landed on #/questions/qst_t502269e7q0z
+PASS desktop dark: browser link /questions/<id> landed on #/questions/qst_0mp3prsmbmzj
 PASS no horizontal overflow question desktop dark: scrollWidth=1440 clientWidth=1440
 PASS 422 secret note: message names slack-token, draft kept (option, note, label)
 PASS body renders <b>x</b> as literal text
@@ -19,7 +18,7 @@ PASS no horizontal overflow answered desktop light: scrollWidth=1440 clientWidth
 PASS no horizontal overflow answered phone dark: scrollWidth=390 clientWidth=390
 PASS no horizontal overflow answered desktop dark: scrollWidth=1440 clientWidth=1440
 PASS outcomes render after answering
-PASS 409 shows the server message and keeps the draft
+PASS 409 shows the server message and keeps the draft (option, note, label)
 PASS console withdraw stored via POST /withdraw with by: console
 PASS loading, empty, error, not-found and detail-error states render on phone and desktop
 PASS state filter shows answered, withdrawn and all questions

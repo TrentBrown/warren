@@ -62,8 +62,11 @@ for (const [name, sample] of Object.entries(samples)) {
   const res = await fetch(new URL(`/questions/${probe.id}/answer`, baseUrl), { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ optionId: 'stop', note: `note ${sample} end` }) });
   const text = await res.text(); assert.equal(res.status, 422); assert.ok(text.includes(`'${cls}'`), `Warren class for ${name}: ${text}`); assert.ok(!text.includes(sample));
 }
+let n = 0;
 for (const benign of ['Retry with the bigger runner, the token budget was fine.', 'The bearer of this note approves.', 'sk-abc']) {
-  assert.equal(secretPatternClass(benign), null);
+  assert.equal(secretPatternClass(benign), null, `GateReeve flags benign: ${benign}`);
+  const res = await fetch(new URL(`/questions/${probe.id}/outcome`, baseUrl), { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ key: `benign-${n++}`, body: benign, links: [] }) });
+  assert.equal(res.status, 201, `Warren flags benign: ${benign}`);
 }
 assert.equal((await client.get(probe.id)).state, 'open');
 log(`PASS secret-class parity on ${Object.keys(samples).length} samples (GateReeve secretPatternClass == Warren 422 class); benign notes pass both`);

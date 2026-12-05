@@ -72,10 +72,13 @@ for (const theme of ['light', 'dark']) for (const size of ['phone', 'desktop']) 
 {
   const p = await page('dark', 'phone'); await p.goto(`${BASE}/#/questions/${q3.id}`);
   await p.getByRole('radio', { name: /Extend by 2/ }).click(); await p.getByLabel(/Note/).fill('keep me');
+  await p.getByLabel('This park was a false block').check();
   await api(`/questions/${q3.id}/answer`, { optionId: 'stop' });
   await p.getByRole('button', { name: 'Answer', exact: true }).click(); await p.getByText(/only an open question changes/).waitFor();
   const kept = await p.getByLabel(/Note/).inputValue();
-  note(`${kept === 'keep me' ? 'PASS' : 'FAIL'} 409 shows the server message and keeps the draft`);
+  const option409 = await p.getByRole('radio', { name: /Extend by 2/ }).getAttribute('aria-checked');
+  const label409 = await p.getByLabel('This park was a false block').isChecked();
+  note(`${kept === 'keep me' && option409 === 'true' && label409 ? 'PASS' : 'FAIL'} 409 shows the server message and keeps the draft (option, note, label)`);
   await p.screenshot({ path: `${OUT}/question-409.phone.dark.png`, fullPage: true }); await p.context().close();
 }
 // 4. Withdraw through the console.
@@ -118,10 +121,14 @@ note('PASS loading, empty, error, not-found and detail-error states render on ph
   const op = await page('light', 'desktop'); await op.goto(`${BASE}/#/operations`); await op.getByRole('link', { name: /Needs input/ }).first().waitFor();
   note('PASS operator sidebar shows "Needs input"'); await op.screenshot({ path: `${OUT}/nav-operator.desktop.light.png` }); await op.context().close();
   if (PUBLIC) {
-    const sp = await page('light', 'desktop', null, PUBLIC); await sp.goto(`${PUBLIC}/#/runs`); await sp.waitForTimeout(2500);
+    const sp = await page('light', 'desktop', null, PUBLIC); await sp.goto(`${PUBLIC}/#/runs`);
+    // Wait until the sidebar has rendered its public entries before counting.
+    await sp.getByRole('link', { name: /Plan runs/ }).first().waitFor();
     const n = await sp.getByRole('link', { name: /Needs input/ }).count();
     note(`${n === 0 ? 'PASS' : 'FAIL'} public spectator sidebar hides "Needs input" (count=${n})`);
-    await sp.goto(`${PUBLIC}/#/questions`); await sp.waitForTimeout(1500); note(`PASS spectator at /questions is sent to ${new URL(sp.url()).hash}`);
+    await sp.goto(`${PUBLIC}/#/questions`); await sp.waitForURL(/#\/runs/);
+    const landed = new URL(sp.url()).hash;
+    note(`${landed.startsWith('#/runs') ? 'PASS' : 'FAIL'} spectator at /questions is sent to ${landed}`);
     await sp.screenshot({ path: `${OUT}/nav-spectator.desktop.light.png` }); await sp.context().close();
   }
 }

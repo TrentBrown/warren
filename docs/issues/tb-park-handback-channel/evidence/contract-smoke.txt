@@ -1,19 +1,16 @@
-R7 contract smoke: GateReeve warrenQuestionsClient + secretPatternClass (GateReeve commit 4e8e2e513984e2d4f897245cf06b67014c8e9c11)
-against a local Warren server from commit c078542c12cc84640215f741add7c23b21f1b6fd on :memory: SQLite (2026-12-05T06:01:06Z)
-server: docs/issues/tb-park-handback-channel/evidence/start-warren.sh 18080 <data-dir>
-
+GateReeve client: 4e8e2e513984e2d4f897245cf06b67014c8e9c11:plugin-src/shared/resources/protocol/current/warren-questions.js
+Warren: 73ce0a55794d69a8a2ca835101d28105399891e8
 PASS available() -> capabilities.questions === true
 PASS available() degrades to false on a refused call
-PASS create + idempotent repeat qst_80mv26j5smey
+PASS create + idempotent repeat qst_8rec7qckbcnz
 PASS list (state, projectId)
 PASS get
 PASS answer 422 x4 leaves the question open with nothing stored
-PASS answer {"optionId":"direction","note":"Use the smaller fixture","labels":["false-block"],"revision":1,"answeredAt":"2026-12-05T06:01:06.155Z"}
+PASS answer {"optionId":"direction","note":"Use the smaller fixture","labels":["false-block"],"revision":1,"answeredAt":"2026-12-05T06:54:12.934Z"}
 PASS answer 409 on a non-open question
 PASS withdraw 409 on a non-open question
 PASS outcome append / idempotent / 409 / 422
 PASS withdraw (422 secret, then 200)
-PASS pageUrl http://127.0.0.1:18080/questions/qst_80mv26j5smey -> 302 /#/questions/<id> -> SPA shell
+PASS pageUrl http://127.0.0.1:18180/questions/qst_8rec7qckbcnz -> 302 /#/questions/<id> -> SPA shell
 PASS secret-class parity on 19 samples (GateReeve secretPatternClass == Warren 422 class); benign notes pass both
 ALL PASS
-exit=0
