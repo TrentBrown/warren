@@ -33,6 +33,7 @@ export const API_PREFIXES: readonly string[] = [
 	"/events",
 	"/extensions", // warren-1b40: the judge export proxy surface.
 	"/forge", // warren-2601: installation repo listing for the Add Project picker.
+	"/questions", // the questions inbox (docs/design/questions-inbox.md).
 ];
 
 /**

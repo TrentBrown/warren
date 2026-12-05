@@ -12,6 +12,10 @@ import type { CapabilityName } from "@/api/types.ts";
  * Addendum (warren-1c7b): the Event explorer page (warren-24b9) shipped
  * orphaned, so Events was appended to INFRASTRUCTURE as 07 and the footer
  * Instance index moved to 08. A canvas update should ratify this ordering.
+ *
+ * Addendum (questions inbox, docs/design/questions-inbox.md): "Needs input"
+ * joins WORKLOADS with the next free index, 09, without renumbering the
+ * canvas indices. It is readOperator-only. A canvas update should ratify it.
  */
 
 export interface ConsoleNavItem {
@@ -30,6 +34,7 @@ export const WORKLOADS_NAV: readonly ConsoleNavItem[] = [
 	{ index: "01", label: "Operations", to: "/operations" },
 	{ index: "02", label: "Runs", to: "/runs" },
 	{ index: "03", label: "Plan runs", to: "/plan-runs" },
+	{ index: "09", label: "Needs input", to: "/questions", capability: "readOperator" },
 ];
 
 export const INFRASTRUCTURE_NAV: readonly ConsoleNavItem[] = [

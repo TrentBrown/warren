@@ -21,6 +21,8 @@ import {
 	planRunChildren as pgPlanRunChildren,
 	planRuns as pgPlanRuns,
 	projects as pgProjects,
+	questionOutcomes as pgQuestionOutcomes,
+	questions as pgQuestions,
 	runInbox as pgRunInbox,
 	runs as pgRuns,
 	toolCalls as pgToolCalls,
@@ -33,6 +35,8 @@ import {
 	planRunChildren as sqlitePlanRunChildren,
 	planRuns as sqlitePlanRuns,
 	projects as sqliteProjects,
+	questionOutcomes as sqliteQuestionOutcomes,
+	questions as sqliteQuestions,
 	runInbox as sqliteRunInbox,
 	runs as sqliteRuns,
 	toolCalls as sqliteToolCalls,
@@ -52,6 +56,8 @@ const SQLITE_TABLES: Record<string, SQLiteTable> = {
 	// alongside the new dispatch_context table so both stay locked.
 	toolCalls: sqliteToolCalls,
 	dispatchContext: sqliteDispatchContext,
+	questions: sqliteQuestions,
+	questionOutcomes: sqliteQuestionOutcomes,
 };
 
 const PG_TABLES: Record<string, PgTable> = {
@@ -65,6 +71,8 @@ const PG_TABLES: Record<string, PgTable> = {
 	runInbox: pgRunInbox,
 	toolCalls: pgToolCalls,
 	dispatchContext: pgDispatchContext,
+	questions: pgQuestions,
+	questionOutcomes: pgQuestionOutcomes,
 };
 
 type AnyTable = keyof typeof SQLITE_TABLES;
@@ -206,6 +214,8 @@ const TABLE_KEYS: AnyTable[] = [
 	"runInbox",
 	"toolCalls",
 	"dispatchContext",
+	"questions",
+	"questionOutcomes",
 ];
 
 describe("schema dialect parity (sqlite ↔ postgres)", () => {

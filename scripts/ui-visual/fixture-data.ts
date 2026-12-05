@@ -19,6 +19,7 @@ import { openDatabase } from "../../src/db/client.ts";
 import { createRepos, type Repos } from "../../src/db/repos/index.ts";
 import { BUILTIN_AGENTS, stampAgentSource } from "../../src/registry/builtins/index.ts";
 import { appendWithToolCalls, historyRunEvents, runningRunEvents } from "./fixture-events.ts";
+import { type FixtureQuestionIds, seedQuestions } from "./fixture-questions.ts";
 import {
 	AGENT_JSON,
 	DAY_MS,
@@ -66,6 +67,8 @@ export interface FixtureIds {
 	readonly events: { readonly runId: string; readonly count: number };
 	/** Terminal runs spread over the last 14 days that feed every Telemetry tab. */
 	readonly telemetry: { readonly historyRunIds: readonly string[]; readonly judgeRows: number };
+	/** Questions inbox: one open question and one answered question with an outcome. */
+	readonly questions: FixtureQuestionIds;
 }
 
 /** Everything the boot needs back from the seeder. */
@@ -399,6 +402,7 @@ export async function seedFixtureDb(input: SeedFixtureInput): Promise<SeedResult
 		);
 		const planRun = await seedPlanRun(repos, seedsProject.id);
 		const history = await seedHistory(repos, [seedsProject.id, plainProject.id]);
+		const questions = await seedQuestions(repos, seedsProject.id);
 
 		const ids: FixtureIds = {
 			projects: {
@@ -412,6 +416,7 @@ export async function seedFixtureDb(input: SeedFixtureInput): Promise<SeedResult
 			agents: { builtin: BUILTIN_AGENTS.map((a) => a.name), legacyLibrary: LEGACY_AGENT },
 			events: { runId: RUN_IDS.running, count: eventCount },
 			telemetry: { historyRunIds: history.ids, judgeRows: history.judgeRuns.length },
+			questions,
 		};
 		return { ids, judgeRuns: history.judgeRuns };
 	} finally {

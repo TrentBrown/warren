@@ -8,9 +8,8 @@
  * (R-06 scheduler bookkeeping), planRuns + planRunChildren, and
  * runInbox. The plots projection table was dropped in warren-0b13 (0031)
  * as part of the plot deletion pass (pl-3a79). The conversations + messages
- * tables were dropped in
- * warren-d93e (0030) as part of the conversations deletion pass
- * (pl-3a79). The workers + burrows multi-worker placement
+ * tables were dropped in warren-d93e (0030) as part of the conversations
+ * deletion pass (pl-3a79). The workers + burrows multi-worker placement
  * tables were dropped in warren-3743 (0028) once LocalProvider absorbed the
  * single-burrow runtime; `runs.worker_id` is retained (nullable, unwritten)
  * for historical rows only.
@@ -562,3 +561,4 @@ export type ToolCallRow = typeof toolCalls.$inferSelect;
 export type ToolCallInsert = typeof toolCalls.$inferInsert;
 export type DispatchContextRow = typeof dispatchContext.$inferSelect;
 export type DispatchContextInsert = typeof dispatchContext.$inferInsert;
+export * from "./questions-sqlite.ts";

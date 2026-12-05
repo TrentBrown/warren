@@ -42,6 +42,10 @@ export const TABLE_NAMES = {
 	// warren-36e7 / pl-a37b Track A: one insert-only fact row per dispatched
 	// run. PK is run_id; cascade on runs delete matches tool_calls.
 	dispatchContext: "dispatch_context",
+	// The questions inbox (docs/design/questions-inbox.md). Outcomes are
+	// append-only and cascade with their question.
+	questions: "questions",
+	questionOutcomes: "question_outcomes",
 } as const;
 
 /**
@@ -98,6 +102,13 @@ export const INDEX_NAMES = {
 	// warren-36e7. GET /analytics/dispatch (warren-5423) windows on
 	// created_at, not started_at, so never-started dispatches stay visible.
 	dispatchContextCreatedAt: "dispatch_context_created_at_idx",
+	// Questions inbox: the unique external key is the create idempotency
+	// guard; (state, created_at) serves the oldest-first open list; the
+	// unique (question_id, key) is the outcome idempotency guard.
+	questionsExternalKey: "questions_external_key_idx",
+	questionsStateCreated: "questions_state_created_idx",
+	questionsProject: "questions_project_idx",
+	questionOutcomesQuestionKey: "question_outcomes_question_key_idx",
 } as const;
 
 /**

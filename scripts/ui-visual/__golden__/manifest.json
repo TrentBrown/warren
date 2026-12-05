@@ -4,21 +4,21 @@
 	"playwright": "1.64.0",
 	"image": "mcr.microsoft.com/playwright:v1.64.0-noble",
 	"digest": "sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f",
-	"sha": "5f19967018dc2795dbf4e74c182e263a26924efc",
+	"sha": "58989e3d5632843496160b2d41a3cd242eca2567",
 	"run": {
-		"id": "43858959975",
-		"url": "https://github.com/luantaraschi/warren/actions/runs/43858959975"
+		"id": "47489531016",
+		"url": "https://github.com/TrentBrown/warren/actions/runs/47489531016"
 	},
 	"files": {
 		"agents-desktop-dark.png": {
-			"sha256": "70a7d4b7c73e663bfab23081cb15027e0489c74cda8a1c86d319e7de972afaf8",
-			"bytes": 73375,
+			"sha256": "6aa34c045b2ab80a3eb70f9ed91a18d17cfc4a14064f73b1ead8b8cfe7abe3fd",
+			"bytes": 74889,
 			"width": 1440,
 			"height": 900
 		},
 		"agents-desktop-light.png": {
-			"sha256": "888414c9ce4def389dbca52f7e4ccda45061a523fa873572514f2e17de220c36",
-			"bytes": 73066,
+			"sha256": "c2bc4681c418620f54e2a8b2b5121dd3f70a86feb4ed653cead8f43abbee9974",
+			"bytes": 74549,
 			"width": 1440,
 			"height": 900
 		},
@@ -29,14 +29,14 @@
 			"height": 852
 		},
 		"dispatch-desktop-dark.png": {
-			"sha256": "e6041a74b178014d43560488c7f16b26e042cc5833ff82ec9aadc7192142a687",
-			"bytes": 87830,
+			"sha256": "d44177c98d1a2b3deed4e44fe8ea125936d5844ebe6d46b369d5c78b2f0ac780",
+			"bytes": 89249,
 			"width": 1440,
 			"height": 990
 		},
 		"dispatch-desktop-light.png": {
-			"sha256": "88e2ef46d4b3fcd5b74097ae63301e548810127a0b7a8521560c6f2439f7ccf3",
-			"bytes": 88236,
+			"sha256": "00dc5b4cd9faeaf267a80558cd27b8c769d8b7d33dacc443a18009ab2c8403b1",
+			"bytes": 89649,
 			"width": 1440,
 			"height": 990
 		},
@@ -47,14 +47,14 @@
 			"height": 1528
 		},
 		"dispatch-plan-desktop-dark.png": {
-			"sha256": "6cd1adf37afbc6bc1f1773f72f0b823cf2a0d6fc1151affe3aea65893f2e4ea9",
-			"bytes": 107202,
+			"sha256": "89d23fc770d79ec9b1a627563ae74355fb32160ed567365496ba526c805179b2",
+			"bytes": 108725,
 			"width": 1440,
 			"height": 1115
 		},
 		"dispatch-plan-desktop-light.png": {
-			"sha256": "5ea1a8521d10b52715398c49bb353ae39fe97a28c981097d39d2448cfa169309",
-			"bytes": 107785,
+			"sha256": "ef682bc6435afeb5d49fc48afd8cb1ed817d63e76fe44fc71d31b0d50dd4eeb2",
+			"bytes": 109192,
 			"width": 1440,
 			"height": 1115
 		},
@@ -65,14 +65,14 @@
 			"height": 1696
 		},
 		"events-desktop-dark.png": {
-			"sha256": "7b405ec8f9c3052da698df6609e58f6fe68eab8abd17ea6dd73b85ac968e4c1d",
-			"bytes": 338023,
+			"sha256": "b0aea373c661e616d43afebaa02cde3c5bb6432511293dfb2da4dd0d01e93a31",
+			"bytes": 339496,
 			"width": 1440,
 			"height": 2186
 		},
 		"events-desktop-light.png": {
-			"sha256": "efaaba066fda717309b4ad8ed74d8f15d00869cd2bed56525bc6e9741c0b575a",
-			"bytes": 336569,
+			"sha256": "f352d5a823047d7f162a942d9907eafae12aae7a7747dcf7d2e299f5f2c2681d",
+			"bytes": 337926,
 			"width": 1440,
 			"height": 2186
 		},
@@ -83,14 +83,14 @@
 			"height": 3234
 		},
 		"instance-desktop-dark.png": {
-			"sha256": "1c4b7dfe58070f27d2b1bde336af948760be4085fadb8d4db0c7f6a414a8fc19",
-			"bytes": 76479,
+			"sha256": "c3ea6553a3af044664868dd176b09acb18f6de2264e7150f15d87451a0c49851",
+			"bytes": 77834,
 			"width": 1440,
 			"height": 900
 		},
 		"instance-desktop-light.png": {
-			"sha256": "a7f1beac7fde3a0716d1f8484d5377e35913ab78cf22a7a7323beb521ba4e1e0",
-			"bytes": 76111,
+			"sha256": "5ab8d292dc39857d7dc2b4643fe97f76fd86e4a677ddd3ac6c03260d5154b743",
+			"bytes": 77530,
 			"width": 1440,
 			"height": 900
 		},
@@ -119,32 +119,32 @@
 			"height": 852
 		},
 		"operations-desktop-dark.png": {
-			"sha256": "cfafb449573b28f3b2603089e393a79030daf48c2151ee69d37c977fb16e57bf",
-			"bytes": 123999,
+			"sha256": "e420cb77638aa43973520d324aeb02748ea4672748fef2a0a66316e0a5e787d3",
+			"bytes": 125459,
 			"width": 1440,
 			"height": 922
 		},
 		"operations-desktop-light.png": {
-			"sha256": "22a0803a4fba0fae325423ae923f2895fe4bc986303595777f1578f2e8c8703c",
-			"bytes": 123745,
+			"sha256": "a9747f67ac8ff07aabc53067d96f3c5fda3d260bb2b6eb9fdfcb2bf6d8618c98",
+			"bytes": 125163,
 			"width": 1440,
 			"height": 922
 		},
 		"operations-phone-light.png": {
-			"sha256": "df2770f941db5690ea0cdbd09843932b046f896bef002fd7264cd3cd9ca2200a",
-			"bytes": 66156,
+			"sha256": "e7da514c5c1a1b30bcdaef5e953a62fc9411e5e78457957adf5bab935e31eed6",
+			"bytes": 66167,
 			"width": 393,
 			"height": 1089
 		},
 		"plan-run-detail-desktop-dark.png": {
-			"sha256": "837d1eb918f763157eef9a2e291612a78ee71b9b294e5c2abfc1a515b734780d",
-			"bytes": 96046,
+			"sha256": "dfc9c204933bf523589eb1fbdb5ced1fdda1110051cb2c3968a62b5f7805ee8e",
+			"bytes": 97479,
 			"width": 1440,
 			"height": 900
 		},
 		"plan-run-detail-desktop-light.png": {
-			"sha256": "5e87fba0e004188905a788ce5d6a72461db71c895cff643449f97dadebac8e73",
-			"bytes": 96176,
+			"sha256": "c47b1b5cf0a5f877731577ba248f7ef7cd0cf8066abd63e9334cdca3e524a99e",
+			"bytes": 97558,
 			"width": 1440,
 			"height": 900
 		},
@@ -155,14 +155,14 @@
 			"height": 1408
 		},
 		"plan-runs-desktop-dark.png": {
-			"sha256": "0c6789b276fd641ca283e284e40fc373a84aaa081aa1f2ffcbf97c2b00bcc98f",
-			"bytes": 49835,
+			"sha256": "c96bda0e68f7bbc84f3de2235d987c1ca2a542d5ac52021a31d7c3651c0035a1",
+			"bytes": 51318,
 			"width": 1440,
 			"height": 900
 		},
 		"plan-runs-desktop-light.png": {
-			"sha256": "4d77a40020c7388943d374bec25b34e5000dc12fbcd828a7f1b066d2ec70c332",
-			"bytes": 49764,
+			"sha256": "0a99016a50955b566513bff67f5a38f9c9975369ba5e81cab3ef75b7414502f1",
+			"bytes": 51208,
 			"width": 1440,
 			"height": 900
 		},
@@ -173,14 +173,14 @@
 			"height": 852
 		},
 		"project-detail-desktop-dark.png": {
-			"sha256": "ea393c1717693164072dd34637e877a7285bd32a0d48b6b600f3c0461f77aa2f",
-			"bytes": 84173,
+			"sha256": "9093ac71eb9d192a4aac696397ac893bdd2bed4eaa5719ef0baa3bb168fa71a7",
+			"bytes": 85798,
 			"width": 1440,
 			"height": 900
 		},
 		"project-detail-desktop-light.png": {
-			"sha256": "539a459af3f2ceb011a949d9f9bdff20cd9028172f818c9ed56e2d4299808f7b",
-			"bytes": 84266,
+			"sha256": "b15a7a6b8aec3453e8956780cf0105603922050396434997228beb074b0552f6",
+			"bytes": 85646,
 			"width": 1440,
 			"height": 900
 		},
@@ -191,14 +191,14 @@
 			"height": 1230
 		},
 		"projects-desktop-dark.png": {
-			"sha256": "7405c85aaadf98fa54cc7f65e021694fc019f8701ab245c95a12928d310fff16",
-			"bytes": 55042,
+			"sha256": "41bae59c645fba2f7152229728ded104c717859bf6c22831ba192d5db982567a",
+			"bytes": 56551,
 			"width": 1440,
 			"height": 900
 		},
 		"projects-desktop-light.png": {
-			"sha256": "2ad8543a7f6df2a43b1c39b8ff610d9c48090f721fbb6aa117720120da4d64e9",
-			"bytes": 54896,
+			"sha256": "06f6cc0b6c479d78db37935293736ef3333a7b5db6967d087ec55165e93898f9",
+			"bytes": 56413,
 			"width": 1440,
 			"height": 900
 		},
@@ -208,15 +208,51 @@
 			"width": 393,
 			"height": 852
 		},
+		"question-detail-desktop-dark.png": {
+			"sha256": "d3a969630da98a80193b7d3e05108099d6597887d1ebdefb1760a3d1f13bcb9e",
+			"bytes": 80321,
+			"width": 1440,
+			"height": 900
+		},
+		"question-detail-desktop-light.png": {
+			"sha256": "4532f5d428719fd78727e66aae08a544bef1b9e022553ee249b43eae54f387e7",
+			"bytes": 80259,
+			"width": 1440,
+			"height": 900
+		},
+		"question-detail-phone-light.png": {
+			"sha256": "c8c64c1bd47d4cc808625091a9b14156e5baa85c9da7c0e6409a2f3a4d895933",
+			"bytes": 57633,
+			"width": 393,
+			"height": 1040
+		},
+		"questions-desktop-dark.png": {
+			"sha256": "434e4ccae0ec20bb6eb95ec0956a466605c1b60dfa61828c47dfb0667d30b754",
+			"bytes": 48230,
+			"width": 1440,
+			"height": 900
+		},
+		"questions-desktop-light.png": {
+			"sha256": "907953a448b6c19382edd376f4e8b3c11e2d8b49e5dadaefe6093cfbd20f3eb3",
+			"bytes": 47962,
+			"width": 1440,
+			"height": 900
+		},
+		"questions-phone-light.png": {
+			"sha256": "c4181a38dc8dc226e6ff6899ef18b67f15c738e7fd93d71676f1e1ae1ec48cab",
+			"bytes": 26006,
+			"width": 393,
+			"height": 852
+		},
 		"run-detail-desktop-dark.png": {
-			"sha256": "c10bdafd0464c05e0f13c6697f675ac4c78b31946a166a58fd310adc7f9cfc9f",
-			"bytes": 151371,
+			"sha256": "80f604507da1038aaab137cdb3b1bc97a305fc9127087bde2895cec3657d58a8",
+			"bytes": 152633,
 			"width": 1440,
 			"height": 900
 		},
 		"run-detail-desktop-light.png": {
-			"sha256": "f1eed3a62525a5bcc6197b4dc7f47bb386469e67d9101b142039e72c71d3fae0",
-			"bytes": 150986,
+			"sha256": "1564952dccff17aee5029b45eda684edcbeb3d54c4a78c33f77282edd47c956b",
+			"bytes": 152653,
 			"width": 1440,
 			"height": 900
 		},
@@ -227,14 +263,14 @@
 			"height": 2708
 		},
 		"runs-desktop-dark.png": {
-			"sha256": "db35f8b908ce1f05636f1b4716bdfda0631948735e44c2e02a953a9c6ace1077",
-			"bytes": 281485,
+			"sha256": "ef3f31003eb4fa982c02ec17c25d6bf589a378edc4d275cd277c3dade343cb93",
+			"bytes": 282796,
 			"width": 1440,
 			"height": 1489
 		},
 		"runs-desktop-light.png": {
-			"sha256": "f4f2bcdb6d3110423cc0282f4d9960e796731ebc0f1e2f918ed4434f9056914e",
-			"bytes": 282629,
+			"sha256": "4324c7f45ea576f3aa3cf2e407efa1e7ad23ded337253dc746336c1c2e9b386b",
+			"bytes": 284022,
 			"width": 1440,
 			"height": 1489
 		},
@@ -245,14 +281,14 @@
 			"height": 852
 		},
 		"setup-desktop-dark.png": {
-			"sha256": "229574e98ecaf4302031712ac0463ac1a12ac032fec9b880f7270ac51811ce70",
-			"bytes": 66664,
+			"sha256": "27324acee1dd2f26957f82fbe7a1cc3036719ddc3503e28370db4aee9786d47e",
+			"bytes": 68049,
 			"width": 1440,
 			"height": 900
 		},
 		"setup-desktop-light.png": {
-			"sha256": "ec0e5b0c6ed8d201578a5b39ca25bb1273b59fa62a6c2480c30d8f069549e5b4",
-			"bytes": 66135,
+			"sha256": "69431d89ffcb567ed1bda36def370dde8689c2f2c4401b0e0bd56ba28be726cc",
+			"bytes": 67684,
 			"width": 1440,
 			"height": 900
 		},
@@ -263,32 +299,32 @@
 			"height": 852
 		},
 		"telemetry-behavior-desktop-dark.png": {
-			"sha256": "a1f2a98c5e3752026688fdb7a5ccd4ffa79d3bb2c19b039e017c84b8ef6198c2",
-			"bytes": 74499,
+			"sha256": "5b2c5934dc629ebe25edb736cd42273cac7e547a80c71d68dc268dd2f623d2ce",
+			"bytes": 76020,
 			"width": 1440,
 			"height": 900
 		},
 		"telemetry-behavior-desktop-light.png": {
-			"sha256": "5a8e377fef0a4da09f441a55ad8adffefb792b6b444a890c9d805f63f3eb3e01",
-			"bytes": 74353,
+			"sha256": "3544710961fdc926f01b7a0f5cbf983adffbe906c4431de9e3d5f6e6828596ba",
+			"bytes": 75773,
 			"width": 1440,
 			"height": 900
 		},
 		"telemetry-behavior-phone-light.png": {
-			"sha256": "b5295cebfdd154352ac41cebee6867385165de0225df741251632f5833b3bae7",
-			"bytes": 35914,
+			"sha256": "e93a80f0b4a7951898bf59a14b353e396fc8e9e3cd81201b73d615f07ec4f77d",
+			"bytes": 35909,
 			"width": 393,
 			"height": 852
 		},
 		"telemetry-economics-desktop-dark.png": {
-			"sha256": "bb96a8bdd79350c698f5c2cbcdc9106366625ac18a8bccc7e0af3a239019f2b2",
-			"bytes": 193372,
+			"sha256": "c97a4a410f5074390907929f004b7f28b122407d0ed0ca264964fc8611b1bfc4",
+			"bytes": 194919,
 			"width": 1440,
 			"height": 2758
 		},
 		"telemetry-economics-desktop-light.png": {
-			"sha256": "6671a0a618f89addb5579f555eaad94984e48e5f35531424a7946fff39c81faf",
-			"bytes": 193689,
+			"sha256": "45b2438ccc806256e12af767237e007ee716eabd1a5c3ec311e42171bd8f6200",
+			"bytes": 195168,
 			"width": 1440,
 			"height": 2758
 		},
@@ -299,32 +335,32 @@
 			"height": 2505
 		},
 		"telemetry-judge-desktop-dark.png": {
-			"sha256": "29a6d58f87b6dae44f14c05acc3455d91b8ff1c49b112f3b753fa5e6aae4b408",
-			"bytes": 103433,
+			"sha256": "ce6fc1bea8eacf2507b65dcea29a17ea1cfa2e5994ac9dfc9d8e8e9c7495069e",
+			"bytes": 104855,
 			"width": 1440,
 			"height": 1042
 		},
 		"telemetry-judge-desktop-light.png": {
-			"sha256": "c462dcebb12037b2483b55957b13d5aad206ff411019e8ed6bb8fa89081a30e6",
-			"bytes": 102914,
+			"sha256": "0563ef854dce63c82ce7fb04f53a6b15ee42b4b4151692986dd1e2a7e99d03fd",
+			"bytes": 104351,
 			"width": 1440,
 			"height": 1042
 		},
 		"telemetry-judge-phone-light.png": {
-			"sha256": "fa710a729e47ffdde8027e3f35aa59fc103b945d590fe1aefb6610bb1120d0f6",
-			"bytes": 60129,
+			"sha256": "aacfcaf14d92a105ed9cf5fc8482f613fcc297233bc666167d95c7fc50aa8188",
+			"bytes": 60128,
 			"width": 393,
 			"height": 1113
 		},
 		"telemetry-loop-desktop-dark.png": {
-			"sha256": "80434f2b9cbe84cc756191664ee193d54feccc2c49ca600456f8a1df77133c0b",
-			"bytes": 69603,
+			"sha256": "4cb4e2fedb5ae9706abef0b7b5ac1547edac21324ceb0ef6813bdba62861a61b",
+			"bytes": 71093,
 			"width": 1440,
 			"height": 900
 		},
 		"telemetry-loop-desktop-light.png": {
-			"sha256": "c686bfd71fd3f8712fb4e6671c9997b9bba66b9ced0cf057aad35a9a1e0fe7e2",
-			"bytes": 69377,
+			"sha256": "b389ed83ceedb848c7653dafc8d43529e1e443f9b23a88b3330586ad81ada11b",
+			"bytes": 70907,
 			"width": 1440,
 			"height": 900
 		},
