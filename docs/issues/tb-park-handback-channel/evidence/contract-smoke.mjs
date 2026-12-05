@@ -1,7 +1,9 @@
 // R7 contract smoke: GateReeve's own Warren questions client (pinned commit)
 // against a local Warren server built from the sibling branch head.
 import assert from 'node:assert/strict';
-const G = '/Users/trent.brown/.t3/worktrees/gatereeve/tb-park-handback-channe-4c37ee632a2b0eb6/plugin-src/shared/resources/protocol/current/warren-questions.js';
+// GATEREEVE_PROTOCOL_DIR is the pinned GateReeve protocol tree, extracted with
+// `git archive <commit> plugin-src/shared/resources` (see run-contract-smoke.sh).
+const G = `${process.env.GATEREEVE_PROTOCOL_DIR}/warren-questions.js`;
 const { warrenQuestionsClient, secretPatternClass } = await import(G);
 const baseUrl = process.env.WARREN_URL, token = process.env.WARREN_TOKEN;
 const client = warrenQuestionsClient({ baseUrl, token });

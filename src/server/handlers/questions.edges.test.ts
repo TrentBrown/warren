@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { QuestionView } from "../../core/wire.ts";
 import {
+	AC8_FIELDS,
 	call,
 	createBody,
 	type QuestionsServer,
@@ -121,6 +122,76 @@ describe("questions edge cases", () => {
 			expect((await call(server.base, `/questions/${q.id}/outcome`, { body })).status).toBe(400);
 		}
 		expect((await read(q.id)).outcomes).toEqual([]);
+	});
+
+	test("KiB limits count UTF-8 bytes, and NUL is refused", async () => {
+		const q = await seedQuestion(server.base);
+		// 3,000 euro signs: 3,000 characters but 9,000 UTF-8 bytes (> 8 KiB).
+		const wide = "\u20ac".repeat(3000);
+		const note = await call(server.base, `/questions/${q.id}/answer`, {
+			body: { optionId: "direction", note: wide },
+		});
+		expect(note.status).toBe(400);
+		const body = await call(server.base, `/questions/${q.id}/outcome`, {
+			body: { key: "answer", body: "\u20ac".repeat(22_000), links: [] },
+		});
+		expect(body.status).toBe(400);
+		const nul = await call(server.base, "/questions", {
+			body: createBody({ externalKey: "nul", body: "a\u0000b" }),
+		});
+		expect(nul.status).toBe(400);
+		expect((await read(q.id)).state).toBe("open");
+	});
+
+	test("two new outcome keys racing at 99 outcomes leave exactly 100", async () => {
+		const q = await seedQuestion(server.base);
+		for (let i = 0; i < 99; i++) {
+			await server.repos.questions.insertOutcomeIfAbsent({
+				questionId: q.id,
+				key: `k${i}`,
+				body: "b",
+				links: [],
+				createdAt: "2026-12-04T10:00:00.000Z",
+			});
+		}
+		const replies = await Promise.all(
+			["x", "y"].map((key) =>
+				call(server.base, `/questions/${q.id}/outcome`, { body: { key, body: "b", links: [] } }),
+			),
+		);
+		expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
+		expect((await read(q.id)).outcomes.length).toBe(100);
+	});
+
+	test("a withdraw secret 422 names the class and never echoes the value", async () => {
+		const q = await seedQuestion(server.base);
+		const sample = ["xo", "xp-", "1234567890-abc"].join("");
+		const reply = await call<{ error: { message: string } }>(
+			server.base,
+			`/questions/${q.id}/withdraw`,
+			{ body: { by: "console", note: `see ${sample}` } },
+		);
+		expect(reply.status).toBe(422);
+		expect(reply.body.error.message).toContain("slack-token");
+		expect(JSON.stringify(reply.body)).not.toContain(sample);
+	});
+
+	test("list filters answered and withdrawn; get carries every AC8 field in each state", async () => {
+		const open = await seedQuestion(server.base, { externalKey: "s-open" });
+		const answered = await seedQuestion(server.base, { externalKey: "s-answered" });
+		const withdrawn = await seedQuestion(server.base, { externalKey: "s-withdrawn" });
+		await call(server.base, `/questions/${answered.id}/answer`, { body: { optionId: "stop" } });
+		await call(server.base, `/questions/${withdrawn.id}/withdraw`, { body: { by: "console" } });
+		const ids = async (state: string) =>
+			(
+				await call<{ questions: QuestionView[] }>(server.base, `/questions?state=${state}`)
+			).body.questions.map((x) => x.id);
+		expect(await ids("answered")).toEqual([answered.id]);
+		expect(await ids("withdrawn")).toEqual([withdrawn.id]);
+		expect(await ids("open")).toEqual([open.id]);
+		for (const id of [open.id, answered.id, withdrawn.id]) {
+			expect(Object.keys(await read(id)).sort()).toEqual(AC8_FIELDS);
+		}
 	});
 
 	test("RUN_STATES has no paused value", async () => {

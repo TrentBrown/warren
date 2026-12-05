@@ -13,7 +13,7 @@
  *     matches no row and the caller reports 409.
  */
 
-import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, type SQL } from "drizzle-orm";
 import type { SqliteDrizzleDb } from "../client.ts";
 import type {
 	QuestionAnswer,
@@ -36,6 +36,12 @@ export interface ListQuestionsFilter {
 export type QuestionTransition =
 	| { readonly state: "answered"; readonly answer: QuestionAnswer; readonly at: string }
 	| { readonly state: "withdrawn"; readonly withdrawal: QuestionWithdrawal; readonly at: string };
+
+/** What {@link QuestionsRepo.appendOutcome} did. */
+export type OutcomeAppend =
+	| { readonly kind: "inserted"; readonly row: QuestionOutcomeRow }
+	| { readonly kind: "exists"; readonly row: QuestionOutcomeRow }
+	| { readonly kind: "cap" };
 
 export class QuestionsRepo {
 	constructor(private readonly adapter: DrizzleAdapter) {}
@@ -112,6 +118,34 @@ export class QuestionsRepo {
 			this.db.insert(this.outcomes).values(row).onConflictDoNothing().returning(),
 		);
 		return inserted[0] ?? null;
+	}
+
+	/**
+	 * Append an outcome under a per-question cap, in one transaction: the
+	 * stored row for an existing key (`exists`), a refusal past the cap
+	 * (`cap`), or the inserted row. A concurrent insert of the same key that
+	 * wins the unique index is reported as `exists` with the winner's row.
+	 */
+	async appendOutcome(row: QuestionOutcomeInsert, cap: number): Promise<OutcomeAppend> {
+		return this.adapter.runInTransaction(async (tx) => {
+			const db = tx.drizzle as SqliteDrizzleDb;
+			const outcomes = tx.schema.questionOutcomes;
+			const byKey = and(eq(outcomes.questionId, row.questionId), eq(outcomes.key, row.key));
+			const existing = await tx.pickOne<QuestionOutcomeRow>(
+				db.select().from(outcomes).where(byKey),
+			);
+			if (existing !== undefined) return { kind: "exists", row: existing };
+			const counted = await tx.pickAll(
+				db.select({ n: count() }).from(outcomes).where(eq(outcomes.questionId, row.questionId)),
+			);
+			if (Number(counted[0]?.n ?? 0) >= cap) return { kind: "cap" };
+			const inserted = await tx.runReturningAll<QuestionOutcomeRow>(
+				db.insert(outcomes).values(row).onConflictDoNothing().returning(),
+			);
+			if (inserted[0] !== undefined) return { kind: "inserted", row: inserted[0] };
+			const winner = await tx.pickOne<QuestionOutcomeRow>(db.select().from(outcomes).where(byKey));
+			return winner === undefined ? { kind: "cap" } : { kind: "exists", row: winner };
+		});
 	}
 
 	/** Outcomes for the given questions, in append order. */

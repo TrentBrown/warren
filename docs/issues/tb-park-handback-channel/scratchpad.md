@@ -47,8 +47,10 @@ with `302 Location: /#/questions/<id>` only when the request has no
 `Authorization` header and is a browser navigation (`Sec-Fetch-Mode: navigate`,
 or `Accept` names `text/html`). The response carries no data. Any request with a
 bearer, which includes every API client, reaches the `readOperator` JSON route.
-The path must match exactly one ID segment, and the ID must match the question
-ID pattern.
+The path must match exactly one ID segment, and the segment must match
+GateReeve's question-ID pattern (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`), not only
+Warren's `qst_` shape. A well-formed ID that does not exist still gets the
+data-free redirect, and the SPA then shows "Question not found".
 **Alternatives:** (a) Report a contract defect and ask GateReeve to link
 `/#/questions/<id>`. Rejected: the brief fixes the link shape, and the redirect
 meets it without a contract change. (b) BrowserRouter for the SPA. Rejected: it
@@ -299,4 +301,48 @@ one line each (`build: questions.answer`). The generated `docs/http-api.md`
 handler column then shows `questions` for these rows.
 **Alternatives:** Raise the budget. Rejected: new budgets are refused, and the
 ratchet only goes down.
+**Reversibility:** High.
+
+## W21 - Boundary review round 1 (feature-final) dispositions
+
+**Answered by:** agent
+**Context:** The paired Codex and Claude boundary review of candidate `58989e3`
+failed. A first attempt was refused before review because this scratchpad named
+GateReeve's own rubric rows by ID. They are now named in words.
+**Decision:**
+- Claude F1 (high, fixed): outcome replay compared `JSON.stringify` of stored
+  links, and Postgres `jsonb` reorders keys, so an identical replay returned 409
+  on Postgres. Links now compare field by field. `src/questions/service.test.ts`
+  runs the replay on both dialects (it passes under `test:pg`).
+- Codex F1 (medium, fixed): the KiB limits counted UTF-16 code units. Notes and
+  bodies are now limited in UTF-8 bytes.
+- Claude F6 (low, fixed): a NUL character is refused with 400 in every text field.
+  Postgres cannot store it, so it used to fail as a 500.
+- Claude F7 (low, fixed): the 100-outcome cap is checked and enforced in one
+  transaction (`QuestionsRepo.appendOutcome`).
+- Claude F2 and Codex F2 (fixed): the console run is now a reproducible script,
+  `evidence/run-console.sh`, and a runner check in the verification. Its results
+  are therefore bound receipts, not only committed files.
+- Codex F4 (fixed): the contract smoke takes GateReeve's client from
+  `git archive <pinned commit>` (`evidence/run-contract-smoke.sh`), never from a
+  moving worktree.
+- Codex F3 (fixed): the contract smoke and the console run are not hosted jobs,
+  so the final `ci` verification reruns them as same-tree receipts.
+- Codex F5 (fixed): the material decisions are triaged into `decisions.md`.
+- Claude F4 (fixed): tests now cover the withdraw 422 message, the answered and
+  withdrawn list filters, and every AC8 field on get in each state.
+- Claude F5 (clarified): W3 now states the GateReeve ID pattern that the redirect
+  uses.
+- Codex F6 (fixed): the `update_goldens` workflow (run 47489531016) rendered the
+  baselines in the pinned CI container. Its artifact
+  `ui-goldens-58989e3d…` is committed as-is: 6 new question PNGs, and 38
+  existing desktop and phone PNGs that change because the sidebar and drawer
+  gain the "Needs input" entry. A human `ui-baseline-approved` label is still
+  needed before auto-merge, under the repository's rule.
+- Claude F3, in part (disputed): `design-review` is not added to the hosted CI
+  plan. It is a check run that `scripts/design-review/` posts through the Checks
+  API, not a job of a workflow run, so GateReeve's CI qualification cannot
+  observe it. It stays the repository's merge-time gate in `auto-merge.yml`, and
+  this PR is not merged by the agent. The PR body names it as an open human
+  item.
 **Reversibility:** High.

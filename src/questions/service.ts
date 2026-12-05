@@ -14,7 +14,7 @@
 
 import { NotFoundError, StateTransitionError } from "../core/errors.ts";
 import { generateId } from "../core/ids.ts";
-import type { QuestionOutcome, QuestionView } from "../core/wire.ts";
+import type { QuestionLink, QuestionOutcome, QuestionView } from "../core/wire.ts";
 import type { QuestionsRepo } from "../db/repos/questions.ts";
 import type { QuestionOutcomeRow, QuestionRow } from "../db/schema.ts";
 import { QuestionInputRejectedError, QuestionOutcomeConflictError } from "./errors.ts";
@@ -203,8 +203,21 @@ export async function withdrawQuestion(
 	return updated === null ? await lostRace(deps, id) : await view(deps, updated);
 }
 
-function sameOutcome(row: QuestionOutcomeRow, body: string, links: unknown): boolean {
-	return row.body === body && JSON.stringify(row.links) === JSON.stringify(links);
+/**
+ * Whether a stored outcome equals a request. Links compare field by field:
+ * Postgres `jsonb` does not keep object key order, so a serialized
+ * comparison would call an identical replay a conflict.
+ */
+function sameOutcome(
+	row: QuestionOutcomeRow,
+	body: string,
+	links: readonly QuestionLink[],
+): boolean {
+	return (
+		row.body === body &&
+		row.links.length === links.length &&
+		row.links.every((l, i) => l.label === links[i]?.label && l.url === links[i]?.url)
+	);
 }
 
 /** `POST /questions/:id/outcome`. Append-only, idempotent on (question, key). */
@@ -225,25 +238,17 @@ export async function appendQuestionOutcome(
 			]),
 		),
 	});
-	const existing = await deps.questions.listOutcomes([id]);
-	const prior = existing.find((o) => o.key === input.key);
-	if (prior === undefined && existing.length >= QUESTION_LIMITS.outcomesPerQuestion) {
+	const result = await deps.questions.appendOutcome(
+		{ questionId: id, ...input, createdAt: nowIso(deps) },
+		QUESTION_LIMITS.outcomesPerQuestion,
+	);
+	if (result.kind === "cap") {
 		throw new QuestionOutcomeConflictError(
 			`question ${id} already has ${QUESTION_LIMITS.outcomesPerQuestion} outcomes`,
 		);
 	}
-	const inserted =
-		prior === undefined
-			? await deps.questions.insertOutcomeIfAbsent({
-					questionId: id,
-					...input,
-					createdAt: nowIso(deps),
-				})
-			: null;
-	if (inserted !== null) return { question: await getQuestion(deps, id), created: true };
-	const stored =
-		prior ?? (await deps.questions.listOutcomes([id])).find((o) => o.key === input.key);
-	if (stored === undefined || !sameOutcome(stored, input.body, input.links)) {
+	if (result.kind === "inserted") return { question: await getQuestion(deps, id), created: true };
+	if (!sameOutcome(result.row, input.body, input.links)) {
 		throw new QuestionOutcomeConflictError(
 			`outcome '${input.key}' already exists with a different body or links`,
 		);

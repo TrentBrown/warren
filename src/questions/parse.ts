@@ -95,16 +95,26 @@ function onlyKeys(obj: Obj, allowed: readonly string[], label: string): void {
 
 interface TextRule {
 	readonly min?: number;
-	readonly max: number;
+	/** Character limit (UTF-16 code units). */
+	readonly max?: number;
+	/** Byte limit on the UTF-8 encoding, for the KiB-sized fields (W10). */
+	readonly maxBytes?: number;
 	readonly singleLine?: boolean;
 }
+
+const UTF8 = new TextEncoder();
 
 function text(value: unknown, label: string, rule: TextRule): string {
 	if (typeof value !== "string") throw new ValidationError(`${label} must be a string`);
 	if (value.length < (rule.min ?? 0)) throw new ValidationError(`${label} must not be empty`);
-	if (value.length > rule.max) {
+	if (rule.max !== undefined && value.length > rule.max) {
 		throw new ValidationError(`${label} must be at most ${rule.max} characters`);
 	}
+	if (rule.maxBytes !== undefined && UTF8.encode(value).byteLength > rule.maxBytes) {
+		throw new ValidationError(`${label} must be at most ${rule.maxBytes} bytes of UTF-8`);
+	}
+	// Postgres text cannot hold U+0000, so no field may carry it (both dialects agree).
+	if (value.includes("\u0000")) throw new ValidationError(`${label} must not contain NUL`);
 	if (rule.singleLine === true && CONTROL.test(value)) {
 		throw new ValidationError(`${label} must not contain control characters`);
 	}
@@ -237,7 +247,7 @@ export function parseCreateQuestion(body: unknown): CreateQuestionInput {
 			singleLine: true,
 		}),
 		title: text(obj.title, "title", { min: 1, max: QUESTION_LIMITS.title, singleLine: true }),
-		body: text(obj.body, "body", { max: QUESTION_LIMITS.body }),
+		body: text(obj.body, "body", { maxBytes: QUESTION_LIMITS.body }),
 		options,
 		recommendedOptionId: recommended,
 		labels: parsedLabels,
@@ -258,7 +268,7 @@ export function parseAnswer(body: unknown): AnswerInput {
 	assertUnique(labels, "labels");
 	return {
 		optionId: text(obj.optionId, "optionId", { min: 1, max: 64, singleLine: true }),
-		note: optionalText(obj.note, "note", { max: QUESTION_LIMITS.note }),
+		note: optionalText(obj.note, "note", { maxBytes: QUESTION_LIMITS.note }),
 		labels,
 	};
 }
@@ -270,7 +280,7 @@ export function parseWithdraw(body: unknown): WithdrawInput {
 	if (!isQuestionWithdrawnBy(obj.by)) {
 		throw new ValidationError("by must be 'console' or 'controller'");
 	}
-	return { by: obj.by, note: optionalText(obj.note, "note", { max: QUESTION_LIMITS.note }) };
+	return { by: obj.by, note: optionalText(obj.note, "note", { maxBytes: QUESTION_LIMITS.note }) };
 }
 
 /** `POST /questions/:id/outcome`. */
@@ -279,7 +289,7 @@ export function parseOutcome(body: unknown): OutcomeInput {
 	onlyKeys(obj, ["key", "body", "links"], "outcome");
 	return {
 		key: text(obj.key, "key", { min: 1, max: QUESTION_LIMITS.outcomeKey, singleLine: true }),
-		body: text(obj.body, "body", { max: QUESTION_LIMITS.outcomeBody }),
+		body: text(obj.body, "body", { maxBytes: QUESTION_LIMITS.outcomeBody }),
 		links: parseLinks(obj.links, "links"),
 	};
 }
