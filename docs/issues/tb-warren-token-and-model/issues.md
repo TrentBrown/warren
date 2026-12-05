@@ -9,7 +9,7 @@ Operational task breakdown derived from the plan.
 
 ## I-1 - Redact git credentials from failure text (warren#6)
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** 3h
 - **Plan steps:** P1, P2, P3, P4
 - **Rubric criteria:** R1, R2, R3, R4
@@ -23,7 +23,7 @@ unknown-shape literal, plus a `ghs_` token case.
 
 ## I-2 - Pass and record the claude-code model; bump the CLI pin (warren#7)
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** 2h
 - **Plan steps:** P5, P6, P7, P8, P9, P10
 - **Rubric criteria:** R5, R6, R7, R8, R9, R10, R11

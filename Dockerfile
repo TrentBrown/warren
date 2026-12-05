@@ -87,6 +87,12 @@ RUN apt-get update \
 # each tool's current release; bumping them is a deliberate image-rebuild
 # decision.
 #
+# @anthropic-ai/claude-code (warren#7): bump this pin and the one in
+# deploy/docker/Dockerfile.agent together, to a release published at least two weeks
+# earlier (`npm view @anthropic-ai/claude-code time`). Confirm the tarball still
+# ships install.cjs (`npm pack @anthropic-ai/claude-code@<v> --dry-run`), since
+# the RUN below executes it. Name the version and its publish date in the PR.
+#
 # pnpm is baked in so per-run preview sidecars (R-19 / docs/design/preview-environments.md) can
 # boot the common JS dev-server commands (`pnpm dev`) in projects that
 # don't use bun. npm ships with the NodeSource `nodejs` package above,
@@ -104,7 +110,7 @@ ENV BUN_INSTALL=/usr/local
 RUN bun install -g \
     @os-eco/seeds-cli@0.5.13 \
     @os-eco/mulch-cli@0.10.7 \
-    @anthropic-ai/claude-code@2.1.150 \
+    @anthropic-ai/claude-code@2.1.329 \
     @earendil-works/pi-coding-agent@0.84.2 \
     pnpm@11.1.2
 

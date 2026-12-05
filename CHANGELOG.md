@@ -36,6 +36,18 @@ Releases **0.9.10 and earlier** live in
   HOME, and `.claude/.credentials.json` is excluded from run commits by its
   exact name.
 
+- **Git credentials stay out of failure text (warren#6).** A failed
+  credentialed clone, fetch, push or `ls-remote` used to copy git's argv and
+  stderr, including `https://x-access-token:<token>@…`, into error messages,
+  the K8s `workspace-init` pod log and run events. Every such path now scrubs
+  the text with the event scrubber's patterns plus the credential it holds.
+
+- **claude-code runs use and record the requested model (warren#7).** The
+  adapter now passes the resolved model to `claude --model`, and the run's
+  `model` column is updated to the model the CLI reports in its `init`
+  envelope. Cost was already the CLI's own figure. The images now pin
+  `@anthropic-ai/claude-code@2.1.329`.
+
 ## [0.19.3] — 2026-10-07
 
 The hardening patch. Local runs get a narrowed git-metadata sandbox, the
