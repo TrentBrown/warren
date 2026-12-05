@@ -1,6 +1,7 @@
 // R9-R11 console evidence: drive the Warren SPA against a local server.
 import { createRequire } from 'node:module';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 const require = createRequire(`${process.cwd()}/package.json`);
 const { chromium } = require('playwright');
 const BASE = process.env.WARREN_URL, TOKEN = process.env.WARREN_TOKEN, PUBLIC = process.env.WARREN_PUBLIC_URL;
@@ -133,5 +134,13 @@ note('PASS loading, empty, error, not-found and detail-error states render on ph
   }
 }
 await browser.close();
+// Capture manifest: every screenshot's name, pixel size and SHA-256, so the
+// receipt's stdout binds exactly which captures this run produced.
+note('Captures (name, width x height, sha256):');
+for (const name of readdirSync(OUT).filter((f) => f.endsWith('.png')).sort()) {
+  const bytes = readFileSync(`${OUT}/${name}`);
+  const w = bytes.readUInt32BE(16), h = bytes.readUInt32BE(20);
+  note(`  ${name} ${w}x${h} ${createHash('sha256').update(bytes).digest('hex')}`);
+}
 writeFileSync(`${OUT}/console-run.txt`, log.join('\n') + '\n');
 if (log.some((l) => l.startsWith('FAIL'))) process.exit(1);

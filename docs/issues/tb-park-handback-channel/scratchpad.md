@@ -379,3 +379,29 @@ findings were low.
   verification reruns the contract smoke and the console run as same-tree
   receipts. `design-review` is a Checks-API gate that applies at merge time.
 **Reversibility:** High.
+
+## W23 - Boundary review round 3 (feature-final) dispositions
+
+**Answered by:** agent
+**Context:** In round 3 of candidate `a43f9c9`, Codex returned FAIL. Claude
+returned UNAVAILABLE, with one low finding and the PR-state item that only
+publishing can satisfy.
+**Decision:**
+- Codex F1 and F2 (high, fixed): an explicit `null` on an optional field
+  (`runId`, `recommendedOptionId`, `labels`, an option `description`, the answer
+  `labels` and `note`, the withdraw `note`) was read as absent. It is now a wrong
+  type (400) that stores nothing. GateReeve's client never sends `null`; it
+  omits the field.
+- Codex F3 (fixed in part): GateReeve's review packet does not carry the PNG and
+  `.txt` evidence files, although git tracks them at the candidate head. The
+  console run now prints a capture manifest (name, pixel size, SHA-256 of each
+  screenshot) to its receipt's stdout. The receipt therefore names exactly which
+  captures the run produced. The PNGs themselves are on the PR branch.
+- Codex F4 (disputed, unchanged; adjudicated if it persists): the hosted CI plan
+  is the repository's own job set. The contract smoke and the console run
+  depend on a second repository and a local browser. The final `ci` verification
+  reruns them as same-tree receipts, which the protocol counts as coverage.
+  `design-review` is a merge-time Checks-API gate.
+- Claude F1 (low, explained): the same packet limit applies. The tracker's
+  evidence paths are git-tracked on the PR branch.
+**Reversibility:** High.

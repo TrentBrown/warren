@@ -194,6 +194,40 @@ describe("questions edge cases", () => {
 		}
 	});
 
+	test("an explicit null on an optional field is a wrong type (400) and stores nothing", async () => {
+		const creates = [
+			{ runId: null },
+			{ recommendedOptionId: null },
+			{ labels: null },
+			{ options: [{ id: "a", label: "A", description: null }] },
+		];
+		for (const overrides of creates) {
+			const reply = await call(server.base, "/questions", {
+				body: createBody({ externalKey: `null-${JSON.stringify(overrides)}`, ...overrides }),
+			});
+			expect(`${JSON.stringify(overrides)} ${reply.status}`).toBe(
+				`${JSON.stringify(overrides)} 400`,
+			);
+		}
+		const q = await seedQuestion(server.base);
+		for (const body of [
+			{ optionId: "stop", labels: null },
+			{ optionId: "stop", note: null },
+		]) {
+			expect((await call(server.base, `/questions/${q.id}/answer`, { body })).status).toBe(400);
+		}
+		expect(
+			(
+				await call(server.base, `/questions/${q.id}/withdraw`, {
+					body: { by: "console", note: null },
+				})
+			).status,
+		).toBe(400);
+		const after = await read(q.id);
+		expect(after.state).toBe("open");
+		expect(after.answer).toBeNull();
+	});
+
 	test("RUN_STATES has no paused value", async () => {
 		const { RUN_STATES } = await import("../../core/wire.ts");
 		expect(RUN_STATES as readonly string[]).not.toContain("paused");

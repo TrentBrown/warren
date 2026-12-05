@@ -122,7 +122,8 @@ function text(value: unknown, label: string, rule: TextRule): string {
 }
 
 function optionalText(value: unknown, label: string, rule: TextRule): string | null {
-	return value === undefined || value === null ? null : text(value, label, rule);
+	// An absent optional field is `undefined`; an explicit `null` is a wrong type (400).
+	return value === undefined ? null : text(value, label, rule);
 }
 
 function choiceId(value: unknown, label: string): string {
@@ -232,7 +233,7 @@ export function parseCreateQuestion(body: unknown): CreateQuestionInput {
 		"labels",
 	);
 	const recommended =
-		obj.recommendedOptionId === undefined || obj.recommendedOptionId === null
+		obj.recommendedOptionId === undefined
 			? null
 			: choiceId(obj.recommendedOptionId, "recommendedOptionId");
 	if (recommended !== null && !options.some((o) => o.id === recommended)) {
@@ -240,7 +241,7 @@ export function parseCreateQuestion(body: unknown): CreateQuestionInput {
 	}
 	return {
 		projectId: reference(obj.projectId, "projectId"),
-		runId: obj.runId === undefined || obj.runId === null ? null : reference(obj.runId, "runId"),
+		runId: obj.runId === undefined ? null : reference(obj.runId, "runId"),
 		externalKey: text(obj.externalKey, "externalKey", {
 			min: 1,
 			max: QUESTION_LIMITS.externalKey,
@@ -260,7 +261,7 @@ export function parseAnswer(body: unknown): AnswerInput {
 	const obj = asObject(body, "answer");
 	onlyKeys(obj, ["optionId", "note", "labels"], "answer");
 	const labels =
-		obj.labels === undefined || obj.labels === null
+		obj.labels === undefined
 			? []
 			: list(obj.labels, "labels", QUESTION_LIMITS.labels).map((l, i) =>
 					text(l, `labels[${i}]`, { min: 1, max: 64, singleLine: true }),
