@@ -76,6 +76,13 @@ RUN git config --system --add safe.directory '*'
 
 # Baked coding-agent runtimes + os-eco data-plane CLIs. Versions track the
 # control-plane Dockerfile's pins; bump both together on a toolchain refresh.
+#
+# @anthropic-ai/claude-code (warren#7): bump this pin and the one in
+# the root Dockerfile together, to a release published at least two weeks
+# earlier (`npm view @anthropic-ai/claude-code time`). Confirm the tarball still
+# ships install.cjs (`npm pack @anthropic-ai/claude-code@<v> --dry-run`), since
+# the RUN below executes it. Name the version and its publish date in the PR.
+#
 # BUN_INSTALL=/usr/local relocates the global store so the uid-1000 agent finds
 # the wired /usr/local/bin/{claude,sapling,pi,sd,ml,cn,plot} symlinks.
 ENV BUN_INSTALL=/usr/local
@@ -85,7 +92,7 @@ RUN bun install -g \
     @os-eco/mulch-cli@0.10.7 \
     @os-eco/sapling-cli@0.3.2 \
     @os-eco/plot-cli@0.4.0 \
-    @anthropic-ai/claude-code@2.1.150 \
+    @anthropic-ai/claude-code@2.1.329 \
     @earendil-works/pi-coding-agent@0.84.2
 
 # claude-code's postinstall (download the platform-native `claude` binary) is

@@ -11,6 +11,7 @@
  * than failing the PR open.
  */
 
+import { scrubSecretText } from "../../observability/event-scrub.ts";
 import type { IssueTracker, TrackerContext } from "../../tracker/contract.ts";
 import { authenticatedCloneUrl } from "../../workspace/git/clone-url.ts";
 import type { GitSpawnCredential } from "../../workspace/git/credential-env.ts";
@@ -176,7 +177,10 @@ async function collectFromClone(
 			runId: cfg.runId,
 			branch: cfg.runBranch,
 			reason: "clone_fetch_failed",
-			error: err instanceof Error ? err.message : String(err),
+			// warren#6: the fetch URL carries the credential, and git echoes it.
+			error: scrubSecretText(err instanceof Error ? err.message : String(err), [
+				cfg.gitCredential.secret,
+			]),
 		});
 		return EMPTY_STATS;
 	}

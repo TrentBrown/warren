@@ -25,10 +25,10 @@ import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { formatError } from "../core/errors.ts";
 import type { GitSpawnCredential } from "../workspace/git/credential-env.ts";
-import { gitCredentialGitEnv } from "../workspace/git/credential-env.ts";
 import { hardenHostGit, isGitCommand } from "../workspace/git/host-git.ts";
 import type { ProjectsConfig } from "./config.ts";
 import { ProjectUnavailableError } from "./errors.ts";
+import { credentialNetEnv, formatStderr, type NetEnv, trySpawn } from "./net-spawn.ts";
 
 export const DEFAULT_GIT_TIMEOUT_MS = 120_000;
 
@@ -170,8 +170,7 @@ export async function cloneProjectRepo(input: CloneProjectInput): Promise<CloneP
 
 	// No token → no `env` key at all, so anonymous public-repo clones spawn
 	// exactly as before (plain inheritance, nothing for tests to see).
-	const credEnv = gitCredentialGitEnv(input.gitCredential);
-	const netEnv = Object.keys(credEnv).length > 0 ? { env: credEnv } : {};
+	const netEnv = credentialNetEnv(input.gitCredential);
 
 	const cloneCmd = [config.gitBinary, "clone", gitUrl, localPath];
 	const cloneResult = await trySpawn(spawn, cloneCmd, { cwd: config.root, timeoutMs, ...netEnv });
@@ -213,7 +212,7 @@ async function detectDefaultBranch(
 	gitBinary: string,
 	cwd: string,
 	timeoutMs: number,
-	netEnv: { readonly env?: Record<string, string> } = {},
+	netEnv: NetEnv = {},
 ): Promise<string> {
 	const result = await trySpawn(spawn, [gitBinary, "symbolic-ref", "refs/remotes/origin/HEAD"], {
 		cwd,
@@ -268,26 +267,6 @@ async function ensureParentDir(
 			{ cause: err },
 		);
 	}
-}
-
-async function trySpawn(
-	spawn: SpawnFn,
-	cmd: readonly string[],
-	opts: SpawnOptions,
-): Promise<SpawnResult> {
-	try {
-		return await spawn(cmd, opts);
-	} catch (err) {
-		throw new ProjectUnavailableError(`failed to spawn ${cmd.join(" ")}: ${formatError(err)}`, {
-			cause: err,
-		});
-	}
-}
-
-function formatStderr(result: SpawnResult): string {
-	const trimmed = result.stderr.trim();
-	if (trimmed !== "") return trimmed.length <= 500 ? trimmed : `${trimmed.slice(0, 500)}…`;
-	return "<no stderr>";
 }
 
 const defaultMkdirp = async (path: string): Promise<void> => {

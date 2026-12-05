@@ -136,6 +136,7 @@ const claudeCodeAdapterBase: AgentRuntimeAdapter = {
 				// The sandbox is the enforcement boundary; an in-app prompt would
 				// deadlock a non-interactive spawn.
 				"--dangerously-skip-permissions",
+				...claudeModelArgs(ctx),
 			],
 			env: { TMPDIR: claudeCodeBurrowTmpdir(ctx.workspacePath) },
 			stdin: encodeClaudeStdin(ctx.prompt, ctx.pendingMessages),
@@ -154,6 +155,17 @@ const claudeCodeAdapterBase: AgentRuntimeAdapter = {
 export const claudeCodeAdapter: AgentRuntimeAdapter = createClaudeCodeAdapter((home) =>
 	forwardClaudeHostCredentials(home),
 );
+
+/**
+ * `--model <m>` for the resolved per-run model (override > project default >
+ * agent frontmatter, folded at dispatch), or nothing so the CLI keeps its own
+ * default (warren#7). Before this the adapter never passed a model, so every
+ * run used the CLI default whatever the run record said.
+ */
+export function claudeModelArgs(ctx: Pick<AdapterSpawnContext, "frontmatter">): string[] {
+	const model = ctx.frontmatter?.model?.trim();
+	return model !== undefined && model !== "" ? ["--model", model] : [];
+}
 
 /**
  * Refuse a HOME that is, or sits inside, the workspace: harness credentials
