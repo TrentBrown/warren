@@ -71,6 +71,7 @@ import { WorkspaceMaterializationError } from "../../workspace/errors.ts";
 import { authenticatedCloneUrl, bareTokenCredential } from "../../workspace/git/clone-url.ts";
 import { mergeExcludeBlock, workspaceCommitExcludes } from "../../workspace/git/exclude.ts";
 import { runGit } from "../../workspace/git/exec.ts";
+import { scrubbingGit } from "./scrubbing-git.ts";
 import { parseSeedManifest } from "./seed-configmap.ts";
 
 /** Parsed, validated view of the init container's env. */
@@ -395,10 +396,12 @@ export async function runWorkspaceInit(
 	env: InitEnvSource,
 	deps: WorkspaceInitDeps = {},
 ): Promise<InitEnv> {
-	const git = deps.git ?? defaultGit;
 	const fs = deps.fs ?? defaultFs;
 	const log = deps.log ?? ((m: string) => console.log(m));
 	const cfg = parseInitEnv(env);
+	// warren#6: a rejecting runner (spawn failure) carries the auth URL too, so
+	// every result and rejection is scrubbed, not only gitOrThrow's message.
+	const git: InitGitRunner = scrubbingGit(deps.git ?? defaultGit, [cfg.token]);
 
 	// warren-cb93: the agent process runs as a DIFFERENT uid than the entrypoint
 	// (the entrypoint/agent uid split) and shares only the pod gid (fsGroup), so

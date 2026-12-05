@@ -4,20 +4,26 @@
  * The finalize and salvage pushes run over an origin temporarily rewritten to
  * carry the token. Git echoes that URL in its output, and a runner that
  * rejects (a spawn failure, a timeout) carries it in the error message. Both
- * reach the finalize result, the salvage notes or the pod log. Wrapping the
+ * reach the finalize result, the salvage notes or the pod log. The
+ * workspace-init clone has the same exposure. Wrapping the
  * runner once at each entry point scrubs every result and every rejection,
  * so no call site can forget.
  */
 
 import { scrubSecretError, scrubSecretText } from "../../observability/event-scrub.ts";
-import type { FinalizeGitRunner } from "./finalize-collect.ts";
 
-export function scrubbingGit(
-	git: FinalizeGitRunner,
+type GitResult = { exitCode: number; stdout: string; stderr: string };
+
+/**
+ * Wrap any in-pod git runner (finalize, salvage, workspace-init). Generic over
+ * the runner's options so each caller keeps its own runner type.
+ */
+export function scrubbingGit<O>(
+	git: (args: string[], opts?: O) => Promise<GitResult>,
 	secrets: readonly (string | undefined)[],
-): FinalizeGitRunner {
+): (args: string[], opts?: O) => Promise<GitResult> {
 	return async (args, opts) => {
-		let res: Awaited<ReturnType<FinalizeGitRunner>>;
+		let res: GitResult;
 		try {
 			res = await git(args, opts);
 		} catch (err) {

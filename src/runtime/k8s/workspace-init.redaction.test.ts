@@ -117,4 +117,32 @@ describe("runWorkspaceInit redaction (warren#6)", () => {
 		const msg = failureMessage(new Error(`unexpected: ${UNKNOWN}`), e);
 		expect(msg).not.toContain(UNKNOWN);
 	});
+
+	test("a rejected direct-clone runner throws with no token", async () => {
+		const e = env(UNKNOWN);
+		const git: InitGitRunner = async (args) => {
+			if (args[0] === "clone") {
+				throw new Error(
+					`spawn git failed for https://x-access-token:${UNKNOWN}@github.com/o/r.git`,
+				);
+			}
+			return { exitCode: 0, stdout: "", stderr: "" };
+		};
+		const err = await captureFailure(runWorkspaceInit(e, { git, fs: noopFs, log: () => {} }));
+		expect(err.message).toContain("spawn git failed");
+		expectClean(err.message, UNKNOWN);
+	});
+
+	test("a rejected mirror-clone runner logs a fallback warning with no token", async () => {
+		const logs: string[] = [];
+		const git: InitGitRunner = async (args) => {
+			if (args[0] === "clone" && args[1] === "--mirror")
+				throw new Error(`spawn failed (${UNKNOWN})`);
+			if (args.includes("--is-bare-repository")) return { exitCode: 128, stdout: "", stderr: "" };
+			return { exitCode: 0, stdout: "", stderr: "" };
+		};
+		await runWorkspaceInit(env(UNKNOWN, true), { git, fs: noopFs, log: (m) => logs.push(m) });
+		expect(logs.some((m) => m.includes("repo-cache path failed"))).toBe(true);
+		for (const line of logs) expectClean(line, UNKNOWN);
+	});
 });
