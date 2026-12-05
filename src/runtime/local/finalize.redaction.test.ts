@@ -62,11 +62,27 @@ describe("local push failure redaction (warren#6)", () => {
 	});
 
 	test("a failed governed push through finalizeGovernedLocal records no credential", async () => {
-		// Every git call fails echoing the credential, so whichever step the
-		// governed core reaches first surfaces it unless the wiring scrubs it.
+		// The workspace answers like a real repo, so the governed core reaches
+		// its credentialed push; only the push fails, echoing the credential.
+		const commit = "1".repeat(40);
+		const answers: Record<string, string> = {
+			HEAD: "2".repeat(40),
+			[`${commit}^{commit}`]: commit,
+			[`${commit}^{tree}`]: "3".repeat(40),
+		};
+		const pushes: string[][] = [];
 		const exec: ReapExec = {
-			run: async () => {
-				throw new Error(LEAK);
+			run: async (_cmd, args) => {
+				if (args[0] === "push") {
+					pushes.push([...args]);
+					throw new Error(LEAK);
+				}
+				if (args[0] === "rev-parse") {
+					const sha = answers[args[args.length - 1] ?? ""];
+					if (sha === undefined) throw new Error("unknown revision");
+					return { stdout: `${sha}\n`, stderr: "" };
+				}
+				return { stdout: "", stderr: "" };
 			},
 		};
 		const stages: unknown[] = [];
@@ -79,7 +95,7 @@ describe("local push failure redaction (warren#6)", () => {
 				artifacts: [],
 				baseBranch: "main",
 				gitCredential: CREDENTIAL,
-				delivery: { mode: "governed", commit: "1".repeat(40) },
+				delivery: { mode: "governed", commit },
 			},
 			null,
 			WS,
@@ -98,8 +114,9 @@ describe("local push failure redaction (warren#6)", () => {
 				},
 			},
 		);
+		expect(pushes).toHaveLength(1);
 		expect(outcome.pushed).toBe(false);
-		expect(failures.length).toBeGreaterThan(0);
+		expect(failures.some((f) => f.includes("unable to access"))).toBe(true);
 		expectClean({ outcome, stages, events, failures });
 	});
 });

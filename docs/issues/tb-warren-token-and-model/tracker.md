@@ -46,3 +46,4 @@ on the change in production.
 
 - 2026-12-04: PR #12 opened at `31f7d6a5`; local Verification PASS; dependency-scan PASS; paired boundary review round 1 started.
 - 2026-12-04: Round 1 FAIL (codex REV-1..3, claude RV-1..4). Fixed: scrubbing in-pod git runner, finalize-entrypoint print, clone-apply push, governed-local test; CI plan adds docker-build and test:pg; evidence checks for R8/R10/R11; pending manual verification above.
+- 2026-12-04: Round 2: claude-code PASS; codex FAIL on REV-3 (hosted ci-postgres outside the single-run CI qualification). Added an R9 evidence check that every hosted check on the PR head completed successfully (all workflows, ci-postgres included), re-run in the final Verification. Governed-local test now reaches the credentialed push (REV-4, low).
