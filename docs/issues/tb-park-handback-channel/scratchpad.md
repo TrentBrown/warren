@@ -430,3 +430,16 @@ files under a feature home's `evidence/` area by design (`evidence.js`
   empty note. Recorded as accepted residual risk.
 - The hosted-CI-plan finding (now non-blocking) is unchanged, as W23 explains.
 **Reversibility:** High.
+
+## W25 - Round 6: readable danger Alert on the questions pages
+
+**Answered by:** human (round-6 continue), with the agent choosing how to fix it
+**Context:** Claude kept the shared danger `Alert` contrast finding at medium.
+Its solid-fill ink on a 10% tint makes refusal messages nearly invisible in the
+light theme. Trent, 2026-12-05: "I approve, and you may merge all PRs." The
+coordinator treats this as the round-6 `review-rounds` continue.
+**Decision:** The three danger `Alert` uses on the questions pages take
+`READABLE_DANGER` (`text-(--color-text)`). The shared primitive is unchanged,
+so no other page's golden moves. The fixture shows no error alert, so no golden
+changes. The captures and the smoke log in `screenshots/` are re-recorded.
+**Reversibility:** High.

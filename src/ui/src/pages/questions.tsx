@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner.tsx";
 import { useNow } from "@/hooks/use-now.ts";
 import { formatError } from "@/lib/format-error.ts";
 import { QuestionStateLabel } from "./question-detail/question-record.tsx";
-import { formatAge, projectLabelFor } from "./questions/question-format.ts";
+import { formatAge, projectLabelFor, READABLE_DANGER } from "./questions/question-format.ts";
 
 /**
  * Needs input — the questions inbox list (docs/design/questions-inbox.md §4).
@@ -110,7 +110,7 @@ function QuestionList({
 	}
 	if (state.isError) {
 		return (
-			<Alert variant="danger" title="Could not load questions">
+			<Alert variant="danger" className={READABLE_DANGER} title="Could not load questions">
 				{formatError(state.error)}
 			</Alert>
 		);

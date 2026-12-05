@@ -16,7 +16,7 @@ import {
 	PlainText,
 	QuestionStateLabel,
 } from "./question-detail/question-record.tsx";
-import { formatAge, projectLabelFor } from "./questions/question-format.ts";
+import { formatAge, projectLabelFor, READABLE_DANGER } from "./questions/question-format.ts";
 
 /**
  * One question (docs/design/questions-inbox.md §4): the poster's body and
@@ -104,7 +104,7 @@ function DetailError({ error }: { error: unknown }) {
 	}
 	return (
 		<div className="px-3.5 pt-6 md:px-6">
-			<Alert variant="danger" title="Could not load this question">
+			<Alert variant="danger" className={READABLE_DANGER} title="Could not load this question">
 				{formatError(error)}
 			</Alert>
 		</div>

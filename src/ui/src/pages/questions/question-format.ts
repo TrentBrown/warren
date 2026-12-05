@@ -77,3 +77,11 @@ export function answerBody(draft: AnswerDraft): {
 		labels: [...draft.labels],
 	};
 }
+
+/**
+ * Text color for a danger `Alert` on the questions pages. The shared variant
+ * pairs its solid-fill ink with a 10% tint, which is nearly invisible in the
+ * light theme. The body text token keeps refusal messages readable in both
+ * themes. The fix is scoped here so no other page's baseline moves.
+ */
+export const READABLE_DANGER = "text-(--color-text)";

@@ -1,14 +1,14 @@
 PASS no horizontal overflow list phone light: scrollWidth=390 clientWidth=390
-PASS phone light: browser link /questions/<id> landed on #/questions/qst_8kxgepygqj3m
+PASS phone light: browser link /questions/<id> landed on #/questions/qst_43hvszzmsyjm
 PASS no horizontal overflow question phone light: scrollWidth=390 clientWidth=390
 PASS no horizontal overflow list desktop light: scrollWidth=1440 clientWidth=1440
-PASS desktop light: browser link /questions/<id> landed on #/questions/qst_8kxgepygqj3m
+PASS desktop light: browser link /questions/<id> landed on #/questions/qst_43hvszzmsyjm
 PASS no horizontal overflow question desktop light: scrollWidth=1440 clientWidth=1440
 PASS no horizontal overflow list phone dark: scrollWidth=390 clientWidth=390
-PASS phone dark: browser link /questions/<id> landed on #/questions/qst_8kxgepygqj3m
+PASS phone dark: browser link /questions/<id> landed on #/questions/qst_43hvszzmsyjm
 PASS no horizontal overflow question phone dark: scrollWidth=390 clientWidth=390
 PASS no horizontal overflow list desktop dark: scrollWidth=1440 clientWidth=1440
-PASS desktop dark: browser link /questions/<id> landed on #/questions/qst_8kxgepygqj3m
+PASS desktop dark: browser link /questions/<id> landed on #/questions/qst_43hvszzmsyjm
 PASS no horizontal overflow question desktop dark: scrollWidth=1440 clientWidth=1440
 PASS 422 secret note: message names slack-token, draft kept (option, note, label)
 PASS body renders <b>x</b> as literal text
@@ -28,29 +28,29 @@ PASS spectator at /questions is sent to #/runs
 Captures (name, width x height, sha256):
   nav-operator.desktop.light.png 1440x900 ba8d4b778653c632a806514dd32565b1d6b12b24dc65e8d3278aad3793e77ed5
   nav-spectator.desktop.light.png 1440x900 116cc7fc1988af0e6fc6e648d316a2029e760765b633bcbe870d958b278e9862
-  question-409.phone.dark.png 390x844 eb712204c39eb5c9fe0c354d2b761992eb3985f00422c2c95e9cc5b250d29291
-  question-422.desktop.light.png 1440x900 830f139ddf7c4d9eff4b8e1b008ba42787f9ff4833d32ddd71255cb14660a4dc
-  question-answered.desktop.dark.png 1440x900 a2306bff3b917d632be792456289211acb78d296a3e225e02443032d36ba644e
-  question-answered.desktop.light.png 1440x900 78d54f596970f5901a9e287fa844fdacd075e112754eb746e190d4327b494e82
-  question-answered.phone.dark.png 390x844 20f4373afd3c0322d150e7f62093dfec236619a509283911cf7564d2c6870dfc
-  question-answered.phone.light.png 390x844 1c9ad4a40be63c619bbc8aad0fa69aea397270b82c183449ed28b54d7c1950c8
+  question-409.phone.dark.png 390x844 0f689644471bcb55ae7c05eef8dc4a8fece4de792331f114a92991054c54cc85
+  question-422.desktop.light.png 1440x900 b79899b7337e5de03dee1a22594bac272fd2959b3809835e6ee62f7c356792a7
+  question-answered.desktop.dark.png 1440x900 e56c5634e31b4a005039c6114a3b6eab99515162e0d47360bc825c68282bb299
+  question-answered.desktop.light.png 1440x900 c7d1cdff8462bfb68a552744a1aa740872da25e1f1eba8e2b617bb26cbbeedff
+  question-answered.phone.dark.png 390x844 65e09d24beb7d63f8421d85d4f8932aae0b00d009c95df73f8425b9744588d5c
+  question-answered.phone.light.png 390x844 959149e1e5dc9b14486d2abebef9a9b993477db2ad1fa3b824d4ead519c8de27
   question-open.desktop.dark.png 1440x900 ef16238adb781febd711963bc9b8f092145a6f290ba6c571b1440b1133279e58
   question-open.desktop.light.png 1440x900 bafde4c10c2cdb260a1a8a275f1f4ed0075c9e5c593331909391e604566034bf
   question-open.phone.dark.png 390x844 5abb5e8bf2e4e25aa90832dffc757564c30f2fa5f79e12956910b73d112004e5
   question-open.phone.light.png 390x844 26e0f2890ddc60e597c18b9a97b95d773a31e3b7cf5cf00fe10078847e269aa7
-  question-withdrawn.phone.light.png 390x844 57cabf6cb6efca31b1f852f83bea4d9e06026ca0f2fa285b67055216d89905ad
-  questions-list-all.desktop.light.png 1440x900 b48bd228e0f73d8d949a50c01d52f94132d51beb6915e6a74c4722b88f1812a5
+  question-withdrawn.phone.light.png 390x844 ed913b3433d880b45bf2042a48798b7754992111de43ca4e2041466021af664f
+  questions-list-all.desktop.light.png 1440x900 031392f324b9e87fc4b31557749127ea3ad91d1554bb341e7cd653bea98821d8
   questions-list.desktop.dark.png 1440x900 4f797d1c54526b456a4d1ce6cafe5a945c85bf2d101ff286afa68e19f675273b
   questions-list.desktop.light.png 1440x900 c1b6401e843a8f97cfb4967adbec7450ba6563f75f4142e8fc6daa35aa633aab
   questions-list.phone.dark.png 390x844 b94981b0dd575b1f168464c1d5e36de65bd7118789d2a3b55f1ba97eda8294d0
   questions-list.phone.light.png 390x844 6bd88b358fedf6b68334094ef017ce077a976b4db20262e9104ec771bde6b60b
-  state-detail-error.desktop.dark.png 1440x900 dd9ecf5a30a4070d0a6f4cfc6ccfcccef49c53ca5483f27b48f50024193cbbd7
-  state-detail-error.phone.dark.png 390x844 ce085624c471e51f84f4935a417f3fcfd0c97a527bc8f9b4b3ba53d95ef5101f
+  state-detail-error.desktop.dark.png 1440x900 378da854902fcf892ecf03304894bf0fde9b81e38b8cc44c59504a9e59ae784b
+  state-detail-error.phone.dark.png 390x844 8fc1fd1da821410364c82152c578ae8be6f0810532ae9f9d94373e77f70b5e26
   state-empty.desktop.dark.png 1440x900 df216c05cc7adff4ea26bff65c43de785cff2d766a9e52a2a38e1f23a5aeafb1
   state-empty.phone.dark.png 390x844 ed99b59b058b49cb39e66876fabb9bd41ada24deed2ac49298d34719bd905f91
-  state-error.desktop.dark.png 1440x900 56ab08b363fa30db717e665c2ef8f10bef6a163921eb8f02de87ae73c8387b9d
-  state-error.phone.dark.png 390x844 badd1a3e3a619512e387237736918bb8947ed3e5491ad62cb588a1ef2de1e97e
-  state-loading.desktop.dark.png 1440x900 6aac1c3457de1c5f122d361ec61cf53844a9156ae2c1d532e150f555947cc600
-  state-loading.phone.dark.png 390x844 c056c3e1dca61124c1d28cb7caa0b1ec57d4702a5af37b9c08f84db0ddfa24b0
+  state-error.desktop.dark.png 1440x900 434e28cff95d993962a880d045aecab090ebe042663ee874e17c53349e240152
+  state-error.phone.dark.png 390x844 7546aa6cb84d9840a3e0811e3d1465f822aeb67155bfd84c9ffb3b294060cda2
+  state-loading.desktop.dark.png 1440x900 c8c4c0263275fcb6a12366ff8447c9f0fd4f9dec344a6310014665a8b65007ae
+  state-loading.phone.dark.png 390x844 8bc79b7f311148a1cb9055df16bbdc4b5f8e0bf2b11eb8af4f17203ce5d12946
   state-not-found.desktop.dark.png 1440x900 b3728ef251daf58a27ab9bf6e6fb52ee64f16e88deefd6ef8a59e7cccbf5fe3c
   state-not-found.phone.dark.png 390x844 05346b6a29249b5042afa616ab574760c6e354636ead0ac8035378d09a7d5579

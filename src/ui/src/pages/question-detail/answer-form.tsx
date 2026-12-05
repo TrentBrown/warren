@@ -16,6 +16,7 @@ import {
 	answerBody,
 	answerDraftProblem,
 	chosenOption,
+	READABLE_DANGER,
 } from "../questions/question-format.ts";
 
 /**
@@ -105,7 +106,7 @@ function AnswerFormBody({
 				</fieldset>
 			) : null}
 			{failure ? (
-				<Alert variant="danger" title="The server refused this">
+				<Alert variant="danger" className={READABLE_DANGER} title="The server refused this">
 					{formatError(failure)}
 				</Alert>
 			) : null}

@@ -6,6 +6,7 @@ import {
 	formatAge,
 	isSafeHref,
 	projectLabelFor,
+	READABLE_DANGER,
 	stateTextClass,
 } from "./question-format.ts";
 
@@ -88,5 +89,11 @@ describe("answerBody", () => {
 			note: " keep ",
 			labels: [],
 		});
+	});
+});
+
+describe("READABLE_DANGER", () => {
+	test("uses the body text token, not the solid-fill danger ink", () => {
+		expect(READABLE_DANGER).toBe("text-(--color-text)");
 	});
 });
