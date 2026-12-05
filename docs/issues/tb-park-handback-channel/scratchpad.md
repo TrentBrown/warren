@@ -405,3 +405,28 @@ publishing can satisfy.
 - Claude F1 (low, explained): the same packet limit applies. The tracker's
   evidence paths are git-tracked on the PR branch.
 **Reversibility:** High.
+
+## W24 - Boundary review round 4 dispositions; captures move to `screenshots/`
+
+**Answered by:** agent
+**Context:** In round 4 of candidate `8a92ce7`, Claude found no blocking
+findings. It returned UNAVAILABLE only because no bound record showed the PR as
+ready and unmerged. Codex kept one blocking finding: the screenshots were not
+inspectable in the review packet. GateReeve's packet excludes `.png` and `.txt`
+files under a feature home's `evidence/` area by design (`evidence.js`
+`excluded()`).
+**Decision:**
+- The committed captures and the two run logs move to
+  `docs/issues/tb-park-handback-channel/screenshots/`, outside the excluded
+  artifact area, so reviewers can open them. The run scripts stay in
+  `evidence/`. This departs from the brief's "save the screenshots under
+  `evidence/`", for this reason only.
+- A new runner check, `evidence/check-pr-state.sh`, binds the PR state to each
+  candidate. It checks that the PR is open, ready for review, unmerged,
+  targets `main`, and has the candidate as its head. The PR is marked ready for
+  review first, as the brief's endpoint requires. It is still not merged.
+- Claude low F1 (blank optional note stored as null): kept as designed. A blank
+  note carries no content. The console never sends one, and GateReeve omits an
+  empty note. Recorded as accepted residual risk.
+- The hosted-CI-plan finding (now non-blocking) is unchanged, as W23 explains.
+**Reversibility:** High.
