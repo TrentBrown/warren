@@ -8,6 +8,10 @@
 
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { USAGE_ENVELOPE_TYPES } from "../../core/usage-shape.ts";
+import {
+	instanceEnvSecretPattern,
+	scrubPersistedPayload,
+} from "../../observability/event-scrub.ts";
 import type { SqliteDrizzleDb } from "../client.ts";
 import type { EventRow, EventStream } from "../schema.ts";
 import type { DrizzleAdapter } from "./drizzle-adapter.ts";
@@ -46,8 +50,25 @@ function sanitizeNulBytes(value: unknown): unknown {
 	return value;
 }
 
+export interface EventsRepoOptions {
+	/**
+	 * The env-value matcher for {@link scrubPersistedPayload}. Absent means
+	 * this instance's env ({@link instanceEnvSecretPattern}); `null` means
+	 * shape and key redaction only, so tests need not touch `process.env`.
+	 */
+	readonly envSecretPattern?: RegExp | null;
+}
+
 export class EventsRepo {
-	constructor(private readonly adapter: DrizzleAdapter) {}
+	constructor(
+		private readonly adapter: DrizzleAdapter,
+		private readonly options: EventsRepoOptions = {},
+	) {}
+
+	private envSecretPattern(): RegExp | null {
+		const { envSecretPattern } = this.options;
+		return envSecretPattern === undefined ? instanceEnvSecretPattern() : envSecretPattern;
+	}
 
 	private get db(): SqliteDrizzleDb {
 		return this.adapter.drizzle as SqliteDrizzleDb;
@@ -57,7 +78,15 @@ export class EventsRepo {
 		return this.adapter.schema.events;
 	}
 
+	/**
+	 * Insert one event row. The payload is credential-scrubbed here, once,
+	 * before it reaches the database (warren#8): every caller, current and
+	 * future, stores the scrubbed payload, and the returned row (which callers
+	 * publish to the live broker) carries it too. See
+	 * {@link scrubPersistedPayload} for what is and is not redacted.
+	 */
 	async append(input: AppendEventInput): Promise<EventRow> {
+		const payload = scrubPersistedPayload(sanitizeNulBytes(input.payload), this.envSecretPattern());
 		return this.adapter.runReturningOne<EventRow>(
 			this.db
 				.insert(this.events)
@@ -68,7 +97,7 @@ export class EventsRepo {
 					kind: input.kind,
 					stream: input.stream ?? null,
 					origin: input.origin ?? null,
-					payloadJson: sanitizeNulBytes(input.payload),
+					payloadJson: payload,
 				})
 				.returning(),
 		);

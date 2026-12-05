@@ -330,10 +330,12 @@ describe("GET /events", () => {
 				payload: { api_key: "sk-ant-supersecretvalue123456", output: "done" },
 			},
 		]);
+		// warren#8: storage scrubs credentials, so the operator row has none either.
 		const operator = await call("");
 		const opPayload = (operator.body.events as Array<{ payload: Record<string, unknown> }>)[0]
 			?.payload;
-		expect(opPayload?.api_key).toBe("sk-ant-supersecretvalue123456");
+		expect(opPayload?.api_key).toBe("[redacted]");
+		expect(opPayload?.output).toBe("done");
 		const { body } = await call("", ANONYMOUS_ACTOR);
 		const pubPayload = (body.events as Array<{ payload: Record<string, unknown> }>)[0]?.payload;
 		expect(pubPayload?.api_key).toBe("[redacted]");

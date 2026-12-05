@@ -25,6 +25,7 @@
  * safe to expose.
  */
 
+import type { RunDeliveryAuthorization } from "../core/wire-delivery.ts";
 import { SECRET_FIELDS } from "./log-redact.ts";
 
 /**
@@ -38,7 +39,17 @@ export const REDACTED_MARKER = "[redacted]";
  * Field names whose value is censored on sight, reusing the central pino
  * policy. `x-api-key` rides along here rather than in SECRET_FIELDS because
  * pino redact paths can't express the dash — the event scrubber matches on
- * the lowercased key alone, so it can (warren-9bbc).
+ * the lowercased key alone, so it can (warren-9bbc). Stored event rows are
+ * censored on these keys too ({@link scrubPersistedPayload}, warren#8).
+ */
+const CREDENTIAL_FIELD_SET = new Set<string>([
+	...SECRET_FIELDS.map((f) => f.toLowerCase()),
+	"x-api-key",
+]);
+
+/**
+ * The public projection's censored keys: {@link CREDENTIAL_FIELD_SET} plus
+ * runtime handles. Stored rows keep the handles.
  *
  * `sandboxId` rides along for a different reason: it is not a credential,
  * it is an internal runtime handle the run projection already withholds
@@ -64,8 +75,7 @@ export const REDACTED_MARKER = "[redacted]";
  * `PUBLIC_RUN_FIELDS` admits it as `salvageRef` for exactly that reason.
  */
 const SECRET_FIELD_SET = new Set<string>([
-	...SECRET_FIELDS.map((f) => f.toLowerCase()),
-	"x-api-key",
+	...CREDENTIAL_FIELD_SET,
 	"sandboxid",
 	"sandboxrunid",
 	"bundlepath",
@@ -252,16 +262,107 @@ function buildLiteralPattern(values: readonly string[]): RegExp | null {
  * stays pure and the corpus test can pin instance-secret behavior.
  */
 export function scrubSecrets(value: unknown, envPattern: RegExp | null): unknown {
-	if (typeof value === "string") return scrubString(value, envPattern);
-	if (Array.isArray(value)) return value.map((item) => scrubSecrets(item, envPattern));
-	if (typeof value === "object" && value !== null) {
-		const out: Record<string, unknown> = {};
-		for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-			out[key] = SECRET_FIELD_SET.has(key.toLowerCase())
-				? REDACTED_MARKER
-				: scrubSecrets(item, envPattern);
-		}
-		return out;
+	return scrubWalk(value, envPattern, SECRET_FIELD_SET, NOTHING_KEPT);
+}
+
+/**
+ * Scrub an event payload before it is stored (warren#8). `EventsRepo.append`
+ * calls it on every row, so no call site can store a credential raw.
+ *
+ * Credential-only: the same {@link SECRET_PATTERN} shapes and env values as
+ * {@link scrubSecrets}, and values under credential-named keys. It differs
+ * from the public projection in two ways, both so the stored row stays the
+ * operator's full record:
+ *
+ * - The runtime handles (`sandboxId`, `sandboxRunId`, `bundlePath`,
+ *   `salvagePath`) stay. They are not credentials, and the projection still
+ *   hides them from spectators.
+ * - One audit record survives a credential-named key.
+ *   `delivery.authorized` stores `{ authorization: { commit, branch, … } }`
+ *   (docs/design/governed-delivery.md). Under `authorization`, a plain
+ *   object keeps exactly the {@link RunDeliveryAuthorization} fields when
+ *   they hold scalars ({@link KEPT_UNDER_CREDENTIAL_KEY}); every other field
+ *   and any other value there is censored, so the exception fails safe.
+ *
+ * Pass {@link instanceEnvSecretPattern} as `envPattern` in production:
+ * stored rows get the same env-value rule as the projection.
+ *
+ * Idempotent: {@link REDACTED_MARKER} matches no shape, so a reader that
+ * scrubs a stored payload again (the projection, the provider-error
+ * classifier) gets the same text back.
+ */
+export function scrubPersistedPayload(value: unknown, envPattern: RegExp | null): unknown {
+	return scrubWalk(value, envPattern, CREDENTIAL_FIELD_SET, KEPT_UNDER_CREDENTIAL_KEY);
+}
+
+/**
+ * The non-secret fields of a governed-delivery authorization. `satisfies`
+ * makes a field added to or removed from {@link RunDeliveryAuthorization} a
+ * compile error here, so this list cannot drift from the record it keeps.
+ */
+const DELIVERY_AUTHORIZATION_FIELDS = {
+	commit: true,
+	branch: true,
+	openPr: true,
+	expectedRemoteSha: true,
+	authorizedAt: true,
+} satisfies Record<keyof RunDeliveryAuthorization, true>;
+
+/**
+ * Stored rows only: under these credential-named keys, a plain object keeps
+ * the named fields (scalars, strings still pattern-scrubbed) and censors the
+ * rest. Every other credential-named value is censored whole.
+ */
+const KEPT_UNDER_CREDENTIAL_KEY: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	["authorization", new Set(Object.keys(DELIVERY_AUTHORIZATION_FIELDS))],
+]);
+
+const NOTHING_KEPT: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isScalar(value: unknown): boolean {
+	return value === null || (typeof value !== "object" && typeof value !== "function");
+}
+
+/** A credential-named value: censored, except the fields {@link KEPT_UNDER_CREDENTIAL_KEY} keeps. */
+function censorCredentialValue(
+	value: unknown,
+	envPattern: RegExp | null,
+	kept: ReadonlySet<string> | undefined,
+): unknown {
+	if (kept === undefined || !isPlainObject(value)) return REDACTED_MARKER;
+	const out: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		const keep = kept.has(key) && isScalar(item);
+		out[key] = !keep
+			? REDACTED_MARKER
+			: typeof item === "string"
+				? scrubString(item, envPattern)
+				: item;
 	}
-	return value;
+	return out;
+}
+
+function scrubWalk(
+	value: unknown,
+	envPattern: RegExp | null,
+	censoredKeys: ReadonlySet<string>,
+	keptUnderCredentialKey: ReadonlyMap<string, ReadonlySet<string>>,
+): unknown {
+	if (typeof value === "string") return scrubString(value, envPattern);
+	if (Array.isArray(value)) {
+		return value.map((item) => scrubWalk(item, envPattern, censoredKeys, keptUnderCredentialKey));
+	}
+	if (!isPlainObject(value)) return value;
+	const out: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		const lower = key.toLowerCase();
+		out[key] = censoredKeys.has(lower)
+			? censorCredentialValue(item, envPattern, keptUnderCredentialKey.get(lower))
+			: scrubWalk(item, envPattern, censoredKeys, keptUnderCredentialKey);
+	}
+	return out;
 }

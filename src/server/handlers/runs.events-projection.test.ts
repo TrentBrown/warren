@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { openDatabase, type WarrenDb } from "../../db/client.ts";
+import { openDatabase, type SqliteDrizzleDb, type WarrenDb } from "../../db/client.ts";
+import { DrizzleAdapter } from "../../db/repos/drizzle-adapter.ts";
 import { createRepos, type Repos } from "../../db/repos/index.ts";
 import { FakeProvider } from "../../runtime/fake/fake-provider.ts";
 import { ANONYMOUS_ACTOR, bearerAuth, OPERATOR_ACTOR, publicReadAuth } from "../auth.ts";
@@ -22,8 +23,9 @@ import { depsFor, silentLogger, tcpUrl } from "./runs.test-helpers.ts";
  * Asserted twice over, like the run-row projection (warren-946f): as a
  * fixture corpus of real-shaped agent payloads through the pure scrubber,
  * and over the wire against a real server under `WARREN_AUTH=public` —
- * anonymously and with the operator token, so "the operator stream is
- * unchanged" is proved rather than assumed.
+ * anonymously and with the operator token, so "the operator stream keeps
+ * everything but credentials" is proved rather than assumed (warren#8 moved
+ * credential redaction into storage).
  */
 
 const TOKEN = "s3cret";
@@ -438,14 +440,34 @@ describe("GET /runs/:id/events under WARREN_AUTH=public (warren-1cb7)", () => {
 		expect(first.origin).toBeNull();
 	});
 
-	test("the operator stream is unscrubbed and complete", async () => {
+	test("the operator stream is complete, keeps runtime handles and carries no credential (warren#8)", async () => {
+		// Storage scrubs credentials (EventsRepo.append), so the operator's
+		// by-reference row is credential-free too. Runtime handles are not
+		// credentials: the operator keeps them, only spectators lose them.
 		const { text, lines } = await stream(TOKEN);
 		expect(lines).toHaveLength(CORPUS.length + 2);
-		expect(text).not.toContain(REDACTED_MARKER);
 		for (const fixture of CORPUS) {
-			expect(text).toContain(fixture.secret);
+			expect(text).not.toContain(fixture.secret);
 		}
 		expect(text).toContain("burun_1");
 		expect(text).toContain("run-run_xh5pk5jgep8a");
+	});
+
+	test("the anonymous stream still scrubs a row stored raw before warren#8", async () => {
+		const fixture = CORPUS[0];
+		if (fixture === undefined) throw new Error("empty corpus");
+		const adapter = DrizzleAdapter.for(db);
+		await (adapter.drizzle as SqliteDrizzleDb).insert(adapter.schema.events).values({
+			runId,
+			sandboxEventSeq: CORPUS.length + 3,
+			ts: "2026-07-27T12:00:03.000Z",
+			kind: "tool_use",
+			stream: "stdout",
+			payloadJson: fixture.payload,
+		});
+		expect((await stream(TOKEN)).text).toContain(fixture.secret);
+		const { text } = await stream();
+		expect(text).not.toContain(fixture.secret);
+		expect(text).toContain(REDACTED_MARKER);
 	});
 });

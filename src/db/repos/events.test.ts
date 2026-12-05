@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { buildEnvSecretPattern, REDACTED_MARKER } from "../../observability/event-scrub.ts";
 import { isPostgresTestEnabled, withDb } from "../testing.ts";
 import { AgentsRepo } from "./agents.ts";
 import { DrizzleAdapter } from "./drizzle-adapter.ts";
@@ -6,15 +7,21 @@ import { EventsRepo } from "./events.ts";
 import { ProjectsRepo } from "./projects.ts";
 import { RunsRepo } from "./runs.ts";
 
+// Fabricated values. None is a real credential.
+const SHAPED_TOKEN = `ghs_${"A".repeat(36)}`;
+const ENV_ONLY_SECRET = "opaque-env-credential-0123456789";
+const UNKNOWN_SHAPE = "s3cretNoKnownShape42";
+const KEY_ONLY_SECRET = "opaqueHeaderValue77";
+
 function suite(dialect: "sqlite" | "postgres"): void {
 	describe(`EventsRepo (${dialect})`, () => {
-		const open = async () => {
+		const open = async (opts: { envSecretPattern?: RegExp | null } = {}) => {
 			const handle = await withDb({ dialect });
 			const adapter = DrizzleAdapter.for(handle.db);
 			const agents = new AgentsRepo(adapter);
 			const projects = new ProjectsRepo(adapter);
 			const runs = new RunsRepo(adapter);
-			const events = new EventsRepo(adapter);
+			const events = new EventsRepo(adapter, { envSecretPattern: opts.envSecretPattern ?? null });
 			await agents.upsert({ name: "refactor-bot", renderedJson: {} });
 			const project = await projects.create({
 				gitUrl: "https://github.com/x/y.git",
@@ -81,6 +88,68 @@ function suite(dialect: "sqlite" | "postgres"): void {
 					nested: { list: ["x\uFFFDy", { deep: "\uFFFD" }] },
 					untouched: 42,
 				});
+			} finally {
+				await handle.close();
+			}
+		});
+
+		test("append stores no credential in any form and returns the scrubbed row (warren#8)", async () => {
+			const envSecretPattern = buildEnvSecretPattern({ CLAUDE_CODE_OAUTH_TOKEN: ENV_ONLY_SECRET });
+			const { handle, events, runId } = await open({ envSecretPattern });
+			try {
+				const row = await events.append({
+					runId,
+					sandboxEventSeq: 1,
+					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
+					kind: "tool_result",
+					stream: "stdout",
+					payload: {
+						shaped: `push failed with ${SHAPED_TOKEN}`,
+						userinfo: `https://x-access-token:${UNKNOWN_SHAPE}@github.com/o/r.git`,
+						env: `CLAUDE_CODE_OAUTH_TOKEN=${ENV_ONLY_SECRET}`,
+						headers: { authorization: KEY_ONLY_SECRET },
+						sandboxRunId: "pod-uid-1",
+					},
+				});
+				const [stored] = await events.listByRun(runId);
+				for (const persisted of [row.payloadJson, stored?.payloadJson]) {
+					const text = JSON.stringify(persisted);
+					for (const secret of [SHAPED_TOKEN, UNKNOWN_SHAPE, ENV_ONLY_SECRET, KEY_ONLY_SECRET]) {
+						expect(text).not.toContain(secret);
+					}
+					expect(persisted).toEqual({
+						shaped: `push failed with ${REDACTED_MARKER}`,
+						userinfo: `${REDACTED_MARKER}github.com/o/r.git`,
+						env: `CLAUDE_CODE_OAUTH_TOKEN=${REDACTED_MARKER}`,
+						headers: { authorization: REDACTED_MARKER },
+						sandboxRunId: "pod-uid-1",
+					});
+				}
+			} finally {
+				await handle.close();
+			}
+		});
+
+		test("append keeps a delivery.authorized record intact (warren#8)", async () => {
+			const { handle, events, runId } = await open();
+			try {
+				const authorization = {
+					commit: "0123456789abcdef0123456789abcdef01234567",
+					branch: "warren/run-1",
+					openPr: true,
+					expectedRemoteSha: null,
+					authorizedAt: "2026-12-05T00:00:00.000Z",
+				};
+				await events.append({
+					runId,
+					sandboxEventSeq: 1,
+					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
+					kind: "delivery.authorized",
+					stream: "system",
+					payload: { authorization, replaces: null },
+				});
+				const [stored] = await events.listByRun(runId);
+				expect(stored?.payloadJson).toEqual({ authorization, replaces: null });
 			} finally {
 				await handle.close();
 			}
