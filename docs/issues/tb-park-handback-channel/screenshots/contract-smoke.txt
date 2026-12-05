@@ -1,0 +1,16 @@
+GateReeve client: 4e8e2e513984e2d4f897245cf06b67014c8e9c11:plugin-src/shared/resources/protocol/current/warren-questions.js
+Warren: a43f9c9f8a5fb2d3b35b2312e5b9222397b689e9
+PASS available() -> capabilities.questions === true
+PASS available() degrades to false on a refused call
+PASS create + idempotent repeat qst_j8mwgapj81bh
+PASS list (state, projectId)
+PASS get
+PASS answer 422 x4 leaves the question open with nothing stored
+PASS answer {"optionId":"direction","note":"Use the smaller fixture","labels":["false-block"],"revision":1,"answeredAt":"2026-12-05T07:10:20.254Z"}
+PASS answer 409 on a non-open question
+PASS withdraw 409 on a non-open question
+PASS outcome append / idempotent / 409 / 422
+PASS withdraw (422 secret, then 200)
+PASS pageUrl http://127.0.0.1:18180/questions/qst_j8mwgapj81bh -> 302 /#/questions/<id> -> SPA shell
+PASS secret-class parity on 19 samples (GateReeve secretPatternClass == Warren 422 class); benign notes pass both
+ALL PASS

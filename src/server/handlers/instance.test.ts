@@ -29,7 +29,7 @@ interface InstanceBody {
 		maxPendingPods: number;
 		maxProjectConcurrency: number | null;
 	} | null;
-	capabilities?: { governedDelivery: boolean };
+	capabilities?: { governedDelivery: boolean; questions: boolean };
 }
 
 const SECRET_MARKERS = [
@@ -107,7 +107,7 @@ describe("GET /instance", () => {
 			headers: { authorization: `Bearer ${TOKEN}` },
 		});
 		const body = (await res.json()) as InstanceBody;
-		expect(body.capabilities).toEqual({ governedDelivery: true });
+		expect(body.capabilities).toEqual({ governedDelivery: true, questions: true });
 	});
 
 	test("reports governedDelivery false when the provider does not declare it", async () => {
@@ -120,7 +120,7 @@ describe("GET /instance", () => {
 			headers: { authorization: `Bearer ${TOKEN}` },
 		});
 		const body = (await res.json()) as InstanceBody;
-		expect(body.capabilities).toEqual({ governedDelivery: false });
+		expect(body.capabilities).toEqual({ governedDelivery: false, questions: true });
 	});
 
 	test("reduces to the static projection for a public spectator", async () => {

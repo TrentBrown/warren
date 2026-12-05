@@ -13,7 +13,8 @@
 				"src/runtime/",
 				"src/preview/",
 				"src/triggers/",
-				"src/observability/"
+				"src/observability/",
+				"src/questions/"
 			],
 			"forbidImports": ["src/server/", "src/cli/"]
 		},

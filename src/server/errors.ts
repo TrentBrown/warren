@@ -37,6 +37,7 @@ import {
 import { IssueNotFoundError } from "../core/wire.ts";
 import { PlanHasNoOpenChildrenError, ProjectLacksTrackerError } from "../plan-runs/errors.ts";
 import { ProjectUnavailableError } from "../projects/errors.ts";
+import { QuestionInputRejectedError, QuestionOutcomeConflictError } from "../questions/errors.ts";
 import { AgentSchemaError } from "../registry/errors.ts";
 import { RunSpawnError } from "../runs/errors.ts";
 import { MigrationPreflightError } from "../runs/spawn/migration-preflight.ts";
@@ -226,6 +227,10 @@ function warrenStatusFor(err: WarrenError): number {
 	if (err instanceof ProjectLacksTrackerError) return 400;
 	if (err instanceof PlanHasNoOpenChildrenError) return 400;
 	if (err instanceof StateTransitionError) return 409;
+	// Questions inbox (docs/design/questions-inbox.md): well-formed input the
+	// question refuses is 422; a reused outcome key with new content is 409.
+	if (err instanceof QuestionInputRejectedError) return 422;
+	if (err instanceof QuestionOutcomeConflictError) return 409;
 	// warren-236d: the branch's drizzle migration journal collides with main's
 	// during dispatch preflight — the branch state conflicts with main, so 409.
 	if (err instanceof MigrationPreflightError) return 409;

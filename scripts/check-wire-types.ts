@@ -161,6 +161,9 @@ export const DOMAIN_STEMS = [
 	// OPS_WINDOW_MS) joins the guarded stems so a local copy in a handler or
 	// the UI fails the gate instead of drifting.
 	"ops",
+	// The questions inbox (docs/design/questions-inbox.md): QUESTION_STATES,
+	// QuestionView and the other question wire names.
+	"question",
 ] as const;
 
 /**

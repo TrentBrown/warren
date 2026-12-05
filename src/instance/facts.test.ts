@@ -37,14 +37,22 @@ describe("buildInstanceFacts", () => {
 			dbBackend: "sqlite",
 			uptimeSeconds: 12,
 			admission: null,
-			capabilities: { governedDelivery: false },
+			capabilities: { governedDelivery: false, questions: false },
 		});
 	});
 
 	test("advertises governedDelivery only when the provider affirms it", () => {
-		expect(buildInstanceFacts(baseInput()).capabilities).toEqual({ governedDelivery: false });
-		expect(buildInstanceFacts({ ...baseInput(), governedDelivery: true }).capabilities).toEqual({
-			governedDelivery: true,
+		expect(buildInstanceFacts(baseInput()).capabilities.governedDelivery).toBe(false);
+		expect(
+			buildInstanceFacts({ ...baseInput(), governedDelivery: true }).capabilities.governedDelivery,
+		).toBe(true);
+	});
+
+	test("advertises questions only when the questions store is wired", () => {
+		expect(buildInstanceFacts(baseInput()).capabilities.questions).toBe(false);
+		expect(buildInstanceFacts({ ...baseInput(), questions: true }).capabilities).toEqual({
+			governedDelivery: false,
+			questions: true,
 		});
 	});
 

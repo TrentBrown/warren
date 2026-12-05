@@ -43,6 +43,8 @@ export interface InstanceAdmissionFacts {
 export interface InstanceCapabilities {
 	/** Exact-commit governed delivery (`POST /runs` `delivery.mode: "governed"`). */
 	readonly governedDelivery: boolean;
+	/** The questions inbox (`/questions`, docs/design/questions-inbox.md). */
+	readonly questions: boolean;
 }
 
 /** The full operator projection. */
@@ -70,6 +72,8 @@ export interface InstanceFactsInput {
 	readonly uptimeSeconds: number;
 	/** The active provider's `capabilities.governedDelivery`; absent ⇒ `false` (fail closed). */
 	readonly governedDelivery?: boolean;
+	/** Whether the questions store is wired; absent ⇒ `false` (fail closed). */
+	readonly questions?: boolean;
 }
 
 /**
@@ -85,7 +89,10 @@ export function buildInstanceFacts(input: InstanceFactsInput): InstanceFacts {
 		dbBackend: input.dbBackend,
 		uptimeSeconds: Math.max(0, Math.floor(input.uptimeSeconds)),
 		admission: runtime === "k8s" ? resolveAdmissionCaps(input.env) : null,
-		capabilities: { governedDelivery: input.governedDelivery === true },
+		capabilities: {
+			governedDelivery: input.governedDelivery === true,
+			questions: input.questions === true,
+		},
 	};
 }
 

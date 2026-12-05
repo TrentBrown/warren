@@ -62,11 +62,11 @@ export * from "./wire-cost.ts";
 export * from "./wire-delivery.ts";
 // The steering-inbox vocabulary (warren-3d0b) lives in ./wire-inbox.ts.
 export * from "./wire-inbox.ts";
-// The analytics-insight vocabulary (warren-be04) lives in
-// ./wire-insight.ts (file-size budget); re-exported for one canonical home.
+// The analytics-insight vocabulary (warren-be04) lives in ./wire-insight.ts.
 export * from "./wire-insight.ts";
 // The ops-overview window vocabulary (warren-7194) lives in ./wire-ops.ts.
 export * from "./wire-ops.ts";
+export * from "./wire-question.ts";
 // The runtime-id vocabulary (warren-c4be) lives in ./wire-runtime.ts.
 export * from "./wire-runtime.ts";
 // IssueTracker (warren-6c29) and governed-delivery vocabularies: sibling modules.
