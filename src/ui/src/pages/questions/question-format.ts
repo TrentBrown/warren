@@ -25,10 +25,10 @@ export function projectLabelFor(projectId: string, gitUrls: ReadonlyMap<string, 
 	return gitUrl.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "") || gitUrl;
 }
 
-/** Badge variant for a question state (token-backed `Badge` variants). */
-export function stateBadgeVariant(state: QuestionState): "active" | "done" | "archived" {
-	if (state === "open") return "active";
-	return state === "answered" ? "done" : "archived";
+/** Token text color for a question state label (open needs attention). */
+export function stateTextClass(state: QuestionState): string {
+	if (state === "open") return "text-(--color-warning)";
+	return state === "answered" ? "text-(--color-success)" : "text-(--color-text-3)";
 }
 
 /** Only `http:` and `https:` links render as anchors (the server enforces it too). */

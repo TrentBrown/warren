@@ -1,6 +1,6 @@
-import type { QuestionLink, QuestionView } from "@/api/question-types.ts";
-import { formatTimestamp } from "@/lib/utils.ts";
-import { isSafeHref } from "../questions/question-format.ts";
+import type { QuestionLink, QuestionState, QuestionView } from "@/api/question-types.ts";
+import { cn, formatTimestamp } from "@/lib/utils.ts";
+import { isSafeHref, stateTextClass } from "../questions/question-format.ts";
 
 /**
  * The read-only halves of the question page (docs/design/questions-inbox.md
@@ -27,6 +27,11 @@ export function LinkList({ links }: { links: readonly QuestionLink[] }) {
 			))}
 		</ul>
 	);
+}
+
+/** The question state as a mono, token-colored word. */
+export function QuestionStateLabel({ state }: { state: QuestionState }) {
+	return <span className={cn("font-medium font-mono", stateTextClass(state))}>{state}</span>;
 }
 
 export function PlainText({ text }: { text: string }) {

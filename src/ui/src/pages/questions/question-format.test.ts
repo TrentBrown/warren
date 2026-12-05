@@ -6,7 +6,7 @@ import {
 	formatAge,
 	isSafeHref,
 	projectLabelFor,
-	stateBadgeVariant,
+	stateTextClass,
 } from "./question-format.ts";
 
 const NOW = Date.parse("2026-12-04T12:00:00.000Z");
@@ -45,11 +45,11 @@ describe("projectLabelFor", () => {
 	});
 });
 
-describe("stateBadgeVariant", () => {
-	test("maps each state to a token-backed variant", () => {
-		expect(stateBadgeVariant("open")).toBe("active");
-		expect(stateBadgeVariant("answered")).toBe("done");
-		expect(stateBadgeVariant("withdrawn")).toBe("archived");
+describe("stateTextClass", () => {
+	test("maps each state to a token color", () => {
+		expect(stateTextClass("open")).toBe("text-(--color-warning)");
+		expect(stateTextClass("answered")).toBe("text-(--color-success)");
+		expect(stateTextClass("withdrawn")).toBe("text-(--color-text-3)");
 	});
 });
 

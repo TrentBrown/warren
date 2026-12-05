@@ -5,13 +5,13 @@ import { Link } from "react-router-dom";
 import { projectsApi, questionsApi } from "@/api/client.ts";
 import type { QuestionState, QuestionView } from "@/api/question-types.ts";
 import { Alert } from "@/components/ui/alert.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { FilterPill, FilterPillGroup } from "@/components/ui/filter-pill.tsx";
 import { Spinner } from "@/components/ui/spinner.tsx";
 import { useNow } from "@/hooks/use-now.ts";
 import { formatError } from "@/lib/format-error.ts";
-import { formatAge, projectLabelFor, stateBadgeVariant } from "./questions/question-format.ts";
+import { QuestionStateLabel } from "./question-detail/question-record.tsx";
+import { formatAge, projectLabelFor } from "./questions/question-format.ts";
 
 /**
  * Needs input — the questions inbox list (docs/design/questions-inbox.md §4).
@@ -141,7 +141,7 @@ function QuestionRow({
 					{question.title}
 				</span>
 				<span className="flex shrink-0 items-center gap-2 text-(--color-text-3) text-xs">
-					<Badge variant={stateBadgeVariant(question.state)}>{question.state}</Badge>
+					<QuestionStateLabel state={question.state} />
 					<span className="min-w-0 truncate font-mono">{project}</span>
 					<span className="font-mono" data-visual-mask title={question.createdAt}>
 						{formatAge(question.createdAt, now)}

@@ -4,7 +4,6 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError, projectsApi, questionsApi } from "@/api/client.ts";
 import type { QuestionReply } from "@/api/question-types.ts";
 import { Alert } from "@/components/ui/alert.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { Spinner } from "@/components/ui/spinner.tsx";
 import { useNow } from "@/hooks/use-now.ts";
@@ -15,8 +14,9 @@ import {
 	LinkList,
 	OutcomeList,
 	PlainText,
+	QuestionStateLabel,
 } from "./question-detail/question-record.tsx";
-import { formatAge, projectLabelFor, stateBadgeVariant } from "./questions/question-format.ts";
+import { formatAge, projectLabelFor } from "./questions/question-format.ts";
 
 /**
  * One question (docs/design/questions-inbox.md §4): the poster's body and
@@ -67,7 +67,7 @@ export function QuestionDetailPage() {
 					{q.title}
 				</h1>
 				<div className="flex flex-wrap items-center gap-2 text-(--color-text-3) text-xs">
-					<Badge variant={stateBadgeVariant(q.state)}>{q.state}</Badge>
+					<QuestionStateLabel state={q.state} />
 					<span className="font-mono">{projectLabelFor(q.projectId, gitUrls)}</span>
 					{q.runId !== null ? <span className="font-mono">{q.runId}</span> : null}
 					<span className="font-mono" data-visual-mask title={q.createdAt}>
