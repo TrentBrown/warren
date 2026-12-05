@@ -31,7 +31,7 @@ project's git URL (a `https://github.com/` prefix and `.git` suffix trimmed) whe
 otherwise.
 **Alternatives:** (a) FK with cascade. Rejected: deleting a project or run would
 delete the human's recorded answers. (b) FK without cascade, or an existence
-check at create. Rejected: the R15 contract test would need a registered,
+check at create. Rejected: the GateReeve contract test would need a registered,
 cloned project, and a deleted project would block the cleanup.
 **Reversibility:** High (a later check is additive).
 
@@ -76,7 +76,7 @@ then refuse notes that the inbox accepts, which breaks the AC7 parity.
 ## W5 - The question body renders as plain pre-wrapped text
 
 **Answered by:** agent
-**Context:** R19 allows markdown or plain. The UI has no markdown dependency.
+**Context:** the GateReeve console rubric row allows markdown or plain. The UI has no markdown dependency.
 **Decision:** Render the body as plain text with `whitespace-pre-wrap` and
 `break-words`. Links render from the structured `links` array, and only for
 `http:` and `https:` URLs.
