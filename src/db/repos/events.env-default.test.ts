@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 // Fabricated values. None is a real credential.
 const ENV_SECRET = "opaque-subscription-credential-0123456789";
 const NON_SECRET_VALUE = "plain-operator-label-0123456789";
+const PR_URL = "https://github.com/o/r/pull/1";
 const URL_PATH_SECRET = "https://hooks.example.invalid/notify/opaque-path-credential-42";
 
 const SCRIPT = `
@@ -45,19 +46,20 @@ await db.close();
 `;
 
 describe("EventsRepo default env pattern (warren#8)", () => {
-	test("createRepos redacts secret-named env values, URL-named ones included", async () => {
+	test("createRepos redacts secret-named env values and keeps bare-origin hosts", async () => {
 		const proc = Bun.spawn(
 			[
 				process.execPath,
 				"-e",
 				SCRIPT,
-				`token=${ENV_SECRET} hook=${URL_PATH_SECRET} label=${NON_SECRET_VALUE}`,
+				`token=${ENV_SECRET} hook=${URL_PATH_SECRET} label=${NON_SECRET_VALUE} pr=${PR_URL}`,
 			],
 			{
 				env: {
 					...process.env,
 					CLAUDE_CODE_OAUTH_TOKEN: ENV_SECRET,
 					WARREN_TEST_NOTIFY_URL: URL_PATH_SECRET,
+					GITHUB_SERVER_URL: "https://github.com",
 					WARREN_TEST_OPERATOR_LABEL: NON_SECRET_VALUE,
 				},
 				stdout: "pipe",
@@ -72,7 +74,7 @@ describe("EventsRepo default env pattern (warren#8)", () => {
 		expect(stderr).toBe("");
 		expect(code).toBe(0);
 		expect(JSON.parse(stdout)).toEqual({
-			text: `token=[redacted] hook=[redacted] label=${NON_SECRET_VALUE}`,
+			text: `token=[redacted] hook=[redacted] label=${NON_SECRET_VALUE} pr=${PR_URL}`,
 		});
 	});
 });

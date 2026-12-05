@@ -168,3 +168,27 @@ Each entry: **Question** / **Answer** / **Answered by:** `human | agent` /
 - **Options:** constructor option; mutate `process.env` in tests.
 - **Reversibility:** reversible.
 - **Decision:** constructor option.
+
+## Q9. Which env values does storage redact? (amends Q3)
+
+- **Question:** Hosted CI on PR #17 failed `run.push-rejected.test.ts`. On
+  GitHub Actions, `GITHUB_SERVER_URL=https://github.com` is a secret-named
+  env value of at least 12 characters, so storage rewrote the operator's
+  secret-scanning unblock URL to `[redacted]/o/r/security/...`. On a control
+  plane, a forge or API base URL would do the same to every PR and API URL in
+  stored events, permanently. Does Q3's unchanged rule stand?
+- **Answer:** No. Storage uses the projection's env rule minus values that
+  are a bare origin (`scheme://host[:port]` with an optional trailing slash:
+  no userinfo, path, query or fragment). A bare origin has nowhere to carry
+  a credential, so this answers brief-review F1: a URL value with a path,
+  query or userinfo, the forms F1 named, is still redacted. The public
+  projection keeps the broader rule; it runs per read and loses nothing.
+- **Answered by:** agent
+- **Options:** (a) keep Q3's rule (destroys host URLs in stored rows);
+  (b) drop URL-named values entirely (brief-review F1 rejected it);
+  (c) skip bare-origin values only; (d) an allowlist of public hosts.
+- **Reversibility:** reversible for new rows.
+- **Decision:** (c). (d) is instance-specific and incomplete. The residual
+  risk is a credential encoded as the host itself (a secret subdomain), which
+  design.md now lists.
+

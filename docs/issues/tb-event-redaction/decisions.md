@@ -44,3 +44,25 @@ The env matcher memoizes the process env, so the production default is tested in
 A test-only cache reset export; mutating process.env before import
 
 **Promoted:** 2026-12-05.
+
+---
+
+## Raw-event comparison for repos-reading classifiers
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible; test only
+
+**Blast Radius:** src/runs/reap/stored-event-classification.test.ts
+
+Failure inference and spawn-exec detection are compared against the same events inserted raw into a second run.
+
+**Triggered by:** Amendment 1 spec review F2
+
+**Alternatives considered:**
+Assert only the expected stored value
+
+**Promoted:** 2026-12-05.
+

@@ -100,3 +100,13 @@ held only in a pod's env and not the control plane's.
   control; this brief is the light-run record. Further survey found the one
   stored-row dependency, the `delivery.authorized` record under the
   credential-named `authorization` key (interview Q4).
+- 2026-12-05: Hosted CI on PR #17 showed the cost of the unchanged env rule
+  in storage: `GITHUB_SERVER_URL=https://github.com` turned every stored
+  `https://github.com/...` URL into `[redacted]/...`. Storage now skips env
+  values that are a bare origin (`scheme://host[:port]`, no userinfo, path,
+  query or fragment). Such a value carries no credential, so it is not one
+  of the "env secret values" this brief protects: the secret-name rule
+  selects it by its variable name only. A URL value with a path, query or
+  userinfo, the form the brief review's F1 named, is still redacted.
+  Interview Q9, design and spec Amendment 1.
+

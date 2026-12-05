@@ -88,3 +88,27 @@ forge token as URL userinfo, an `authorization` header value.
   by shape or key.
 
 ## Changes
+
+### Amendment 1 (2026-12-05): stored-row env rule skips bare origins
+
+Trigger: hosted CI on PR #17 (interview Q9). Changes to the chosen shape:
+
+- `event-scrub.ts` adds `buildPersistedEnvSecretPattern(env)`: the
+  projection's `buildEnvSecretPattern` over the env minus values matching a
+  bare origin (`^scheme://host[:port]/?$`), and a memoized
+  `instancePersistedEnvSecretPattern()`.
+- `EventsRepo` defaults to `instancePersistedEnvSecretPattern()` instead of
+  `instanceEnvSecretPattern()`. The projection is unchanged.
+
+Replaces the Q3 cost in Open risks ("a long non-secret value of a
+secret-named env var is replaced in stored rows"): a bare-origin value is
+now kept; a non-URL non-secret value of a secret-named var is still
+replaced. This does not narrow credential coverage: the secret-name rule
+picks values by variable name, and a bare origin has no userinfo, path or
+query to hold a credential, so it is a public address, not a secret value.
+Every credential-bearing URL form (userinfo, path, query) stays redacted,
+and the projection is unchanged. The one form left is a hostname that is
+itself a capability (a secret subdomain, such as a tunnel host). It is
+listed as residual risk; none of the URL variables in `.env.example` is
+one (`WARREN_DB_URL`, `WARREN_TEST_PG_URL`, `WARREN_BASE_URL`).
+

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { SqliteDrizzleDb } from "../../db/client.ts";
+import { DrizzleAdapter } from "../../db/repos/drizzle-adapter.ts";
 import type { AppendEventInput } from "../../db/repos/events.ts";
 import { detectRuntimeTerminal } from "../stream/terminal-detect.ts";
 import { classifyTerminalProviderError, detectTerminalProviderError } from "./provider-error.ts";
@@ -40,6 +42,37 @@ describe("stored-event classification after persistence scrubbing (warren#8)", (
 				ts: new Date(2026, 11, 5, 12, 0, seq).toISOString(),
 			});
 		}
+	}
+
+	/**
+	 * Insert `events` unscrubbed into a fresh run of the same project,
+	 * bypassing `append`, as rows were stored before warren#8. Returns the
+	 * run id, so a repos-reading classifier can run over the raw events.
+	 */
+	async function storeRaw(events: readonly Event[]): Promise<string> {
+		const base = await ctx.repos.runs.require(ctx.runId);
+		if (base.projectId === null) throw new Error("fixture run has no project");
+		const run = await ctx.repos.runs.create({
+			agentName: base.agentName,
+			projectId: base.projectId,
+			prompt: "p",
+			renderedAgentJson: {},
+			trigger: "manual",
+		});
+		const adapter = DrizzleAdapter.for(ctx.db);
+		let seq = 0;
+		for (const event of events) {
+			seq += 1;
+			await (adapter.drizzle as SqliteDrizzleDb).insert(adapter.schema.events).values({
+				runId: run.id,
+				sandboxEventSeq: seq,
+				ts: new Date(2026, 11, 5, 12, 0, seq).toISOString(),
+				kind: event.kind,
+				stream: event.stream ?? null,
+				payloadJson: event.payload,
+			});
+		}
+		return run.id;
 	}
 
 	async function storedText(): Promise<string> {
@@ -85,27 +118,34 @@ describe("stored-event classification after persistence scrubbing (warren#8)", (
 	});
 
 	test("failure-reason inference still finds a sandbox error line that carried a credential", async () => {
-		await store([
+		const raw: Event[] = [
 			{
 				kind: "text",
 				stream: "stderr",
 				payload: { text: `bwrap: cannot mount https://x:${UNKNOWN_SHAPE}@host: denied` },
 			},
-		]);
+		];
+		await store(raw);
+		const rawRunId = await storeRaw(raw);
 		expect(await inferFailureReason(ctx.repos, ctx.runId, "running")).toBe("sandbox_failed");
+		expect(await inferFailureReason(ctx.repos, rawRunId, "running")).toBe("sandbox_failed");
 		expect(await storedText()).not.toContain(UNKNOWN_SHAPE);
 	});
 
 	test("spawn-exec failure detection still matches a stored system error with a credential", async () => {
-		await store([
+		const raw: Event[] = [
 			{
 				kind: "error",
 				stream: "system",
 				payload: { message: `Executable not found in $PATH: "docker" (token ${SHAPED_TOKEN})` },
 			},
-		]);
+		];
+		await store(raw);
+		const rawRunId = await storeRaw(raw);
 		expect(await detectSpawnExecFailure(ctx.repos, ctx.runId)).toBe(true);
+		expect(await detectSpawnExecFailure(ctx.repos, rawRunId)).toBe(true);
 		expect(await inferFailureReason(ctx.repos, ctx.runId, "running")).toBe("spawn_failed");
+		expect(await inferFailureReason(ctx.repos, rawRunId, "running")).toBe("spawn_failed");
 		expect(await storedText()).not.toContain(SHAPED_TOKEN);
 	});
 

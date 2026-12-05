@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	buildEnvSecretPattern,
+	buildPersistedEnvSecretPattern,
 	REDACTED_MARKER,
 	scrubPersistedPayload,
 	scrubSecrets,
@@ -172,5 +173,42 @@ describe("scrubPersistedPayload (warren#8)", () => {
 		);
 		expect(scrubPersistedPayload(42, null)).toBe(42);
 		expect(scrubPersistedPayload(null, null)).toBeNull();
+	});
+
+	test("the stored-row env pattern skips bare origins and keeps every other secret value", () => {
+		const env = {
+			GITHUB_SERVER_URL: "https://github.com",
+			WARREN_BASE_URL: "https://warren.example.com/",
+			WARREN_DB_URL: "http://db.internal:5432",
+			NOTIFY_URL: "https://hooks.example.invalid/notify/opaque-path-credential-42",
+			PROXY_URL: `https://user:${UNKNOWN_SHAPE}@proxy.example`,
+			QUERY_URL: "https://api.example.invalid/?key=opaque-query-credential",
+			CLAUDE_CODE_OAUTH_TOKEN: ENV_ONLY_SECRET,
+		};
+		const pattern = buildPersistedEnvSecretPattern(env);
+		const text = [
+			"https://github.com/o/r/pull/1",
+			"https://warren.example.com/runs/1",
+			"http://db.internal:5432",
+			env.NOTIFY_URL,
+			env.PROXY_URL,
+			env.QUERY_URL,
+			ENV_ONLY_SECRET,
+		].join(" ");
+		expect(scrubPersistedPayload({ text }, pattern)).toEqual({
+			text: [
+				"https://github.com/o/r/pull/1",
+				"https://warren.example.com/runs/1",
+				"http://db.internal:5432",
+				REDACTED_MARKER,
+				REDACTED_MARKER,
+				REDACTED_MARKER,
+				REDACTED_MARKER,
+			].join(" "),
+		});
+		// The projection's rule is unchanged: it still redacts the bare origin.
+		expect(scrubSecrets({ text: "https://github.com/o/r" }, buildEnvSecretPattern(env))).toEqual({
+			text: `${REDACTED_MARKER}/o/r`,
+		});
 	});
 });

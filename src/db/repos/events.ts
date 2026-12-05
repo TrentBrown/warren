@@ -9,7 +9,7 @@
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { USAGE_ENVELOPE_TYPES } from "../../core/usage-shape.ts";
 import {
-	instanceEnvSecretPattern,
+	instancePersistedEnvSecretPattern,
 	scrubPersistedPayload,
 } from "../../observability/event-scrub.ts";
 import type { SqliteDrizzleDb } from "../client.ts";
@@ -53,7 +53,7 @@ function sanitizeNulBytes(value: unknown): unknown {
 export interface EventsRepoOptions {
 	/**
 	 * The env-value matcher for {@link scrubPersistedPayload}. Absent means
-	 * this instance's env ({@link instanceEnvSecretPattern}); `null` means
+	 * this instance's env ({@link instancePersistedEnvSecretPattern}); `null` means
 	 * shape and key redaction only, so tests need not touch `process.env`.
 	 */
 	readonly envSecretPattern?: RegExp | null;
@@ -67,7 +67,7 @@ export class EventsRepo {
 
 	private envSecretPattern(): RegExp | null {
 		const { envSecretPattern } = this.options;
-		return envSecretPattern === undefined ? instanceEnvSecretPattern() : envSecretPattern;
+		return envSecretPattern === undefined ? instancePersistedEnvSecretPattern() : envSecretPattern;
 	}
 
 	private get db(): SqliteDrizzleDb {

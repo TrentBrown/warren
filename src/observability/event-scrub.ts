@@ -188,11 +188,47 @@ export function buildEnvSecretPattern(
 	return new RegExp(alternatives.join("|"), "g");
 }
 
+/**
+ * A bare origin: scheme, host and optional port, nothing else. It has no
+ * userinfo, path or query, so it has nowhere to carry a credential.
+ */
+const BARE_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#@\s]+\/?$/i;
+
+/**
+ * The env-value matcher for stored event rows (warren#8):
+ * {@link buildEnvSecretPattern} minus values that are a bare origin. A
+ * secret-named URL variable often holds a public base such as
+ * `GITHUB_SERVER_URL=https://github.com`. Redacting it in storage would
+ * permanently turn every PR, unblock and API URL on that host into
+ * `[redacted]/…`. A URL value with a path, query or userinfo is still
+ * redacted. The projection keeps the broader rule, since it runs per read
+ * and loses nothing.
+ */
+export function buildPersistedEnvSecretPattern(
+	env: Readonly<Record<string, string | undefined>>,
+): RegExp | null {
+	const kept: Record<string, string> = {};
+	for (const [name, value] of Object.entries(env)) {
+		if (value !== undefined && !BARE_ORIGIN.test(value)) kept[name] = value;
+	}
+	return buildEnvSecretPattern(kept);
+}
+
 let cachedEnvPattern: RegExp | null | undefined;
 
 export function instanceEnvSecretPattern(): RegExp | null {
 	if (cachedEnvPattern === undefined) cachedEnvPattern = buildEnvSecretPattern(process.env);
 	return cachedEnvPattern;
+}
+
+let cachedPersistedEnvPattern: RegExp | null | undefined;
+
+/** {@link buildPersistedEnvSecretPattern} over this instance's env, memoized the same way. */
+export function instancePersistedEnvSecretPattern(): RegExp | null {
+	if (cachedPersistedEnvPattern === undefined) {
+		cachedPersistedEnvPattern = buildPersistedEnvSecretPattern(process.env);
+	}
+	return cachedPersistedEnvPattern;
 }
 
 /** `undefined` for group 1 means some other alternative matched — redact whole. */
@@ -284,8 +320,8 @@ export function scrubSecrets(value: unknown, envPattern: RegExp | null): unknown
  *   they hold scalars ({@link KEPT_UNDER_CREDENTIAL_KEY}); every other field
  *   and any other value there is censored, so the exception fails safe.
  *
- * Pass {@link instanceEnvSecretPattern} as `envPattern` in production:
- * stored rows get the same env-value rule as the projection.
+ * Pass {@link instancePersistedEnvSecretPattern} as `envPattern` in
+ * production: the projection's env-value rule minus bare origins.
  *
  * Idempotent: {@link REDACTED_MARKER} matches no shape, so a reader that
  * scrubs a stored payload again (the projection, the provider-error

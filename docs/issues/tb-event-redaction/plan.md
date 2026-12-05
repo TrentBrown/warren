@@ -26,6 +26,9 @@ on the final inputs (the repo's validation discipline), then one PR.
 - **P2.** `EventsRepo` option and the scrub in `append`; repository tests
   and the production-default subprocess test, shown red on the old
   `events.ts`. **Advances:** R1, R3, R11.
+- **P2a.** (Amendment 1) `buildPersistedEnvSecretPattern` skips bare
+  origins; `EventsRepo` defaults to it; unit and subprocess tests.
+  **Advances:** R12.
 - **P3.** `stored-event-classification.test.ts`. **Advances:** R4.
 - **P4.** Update the two tests that pinned an unscrubbed operator stream;
   add the raw-row projection test; projection doc comment; CHANGELOG.

@@ -39,3 +39,22 @@ Keep a raw-storage path for the operator (contradicts warren#8); delete the oper
 
 **Alternatives considered:**
 Export a cache reset for tests (adds a test-only surface to production code); mutate process.env before import (order-dependent across the suite)
+
+## [3] Raw-event comparison for repos-reading classifiers
+
+[x] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible; test only
+
+**Blast Radius:** src/runs/reap/stored-event-classification.test.ts
+
+Failure inference and spawn-exec detection read rows through `repos`, so the raw comparison inserts the same events unscrubbed into a second run with drizzle directly, as rows were stored before warren#8, and asserts the same result on both runs.
+
+**Triggered by:** Amendment 1 spec review F2
+
+**Alternatives considered:**
+Assert only the expected stored value (the reviewer found that insufficient)
