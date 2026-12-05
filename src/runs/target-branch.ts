@@ -25,6 +25,7 @@
 
 import { ValidationError } from "../core/errors.ts";
 import type { CloneKind } from "../core/wire.ts";
+import { scrubSecretText } from "../observability/event-scrub.ts";
 import type { SpawnFn, SpawnOptions } from "../projects/clone.ts";
 import type { GitSpawnCredential } from "../workspace/git/credential-env.ts";
 import { gitCredentialGitEnv } from "../workspace/git/credential-env.ts";
@@ -209,7 +210,10 @@ export async function assertBranchOnRemote(input: BranchOnRemoteInput): Promise<
 		);
 	} catch (err) {
 		throw new ValidationError(
-			`could not verify branch '${input.branch}' exists on the push remote: ${err instanceof Error ? err.message : String(err)}`,
+			`could not verify branch '${input.branch}' exists on the push remote: ${scrubSecretText(
+				err instanceof Error ? err.message : String(err),
+				[input.gitCredential?.secret],
+			)}`,
 			{
 				recoveryHint:
 					"existingBranch requires the branch to already exist on the remote. Check the " +

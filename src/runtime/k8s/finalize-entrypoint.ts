@@ -49,6 +49,7 @@
  */
 
 import { readdir as nodeReaddir, readFile as nodeReadFile, rm as nodeRm } from "node:fs/promises";
+import { scrubSecretError } from "../../observability/event-scrub.ts";
 import {
 	collectFinalizeResult,
 	type FinalizeFs,
@@ -501,7 +502,9 @@ export async function runFinalizeEntrypoint(
 
 if (import.meta.main) {
 	runFinalizeEntrypoint(process.env).catch((err: unknown) => {
-		console.error(err instanceof Error ? err.message : String(err));
+		// warren#6: the pod log never carries the push credential.
+		const held = [process.env.WARREN_GIT_TOKEN, process.env.GITHUB_TOKEN];
+		console.error(scrubSecretError(err, held).message);
 		process.exit(1);
 	});
 }

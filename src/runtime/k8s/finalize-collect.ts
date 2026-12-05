@@ -13,6 +13,7 @@
  */
 
 import { join } from "node:path";
+import { scrubSecretText } from "../../observability/event-scrub.ts";
 import { parseDirtyPaths, repairBaseTrackingRef } from "../../runs/reap/util.ts";
 import { authenticatedCloneUrl, bareTokenCredential } from "../../workspace/git/clone-url.ts";
 import type {
@@ -29,6 +30,7 @@ import { finalizeGoverned } from "../governed-finalize.ts";
 import { collectMulchUsageEvent } from "../mulch-usage.ts";
 import { PUSH_REJECTED_EVENT, parsePushRejection } from "../push-rejection.ts";
 import type { InPodFinalizeIntent } from "./finalize-wire.ts";
+import { scrubbingGit } from "./scrubbing-git.ts";
 
 /** Clone-relative (posix) tracker paths — the delta `path` fields (match `../local/finalize.ts`). */
 const MULCH_EXPERTISE_REL = ".mulch/expertise";
@@ -265,14 +267,21 @@ async function runPush(
 	try {
 		const push = await git(["push", "origin", refspec], { cwd: workspacePath, timeoutMs: 60_000 });
 		if (push.exitCode !== 0) {
-			const err = new Error(push.stderr.trim() || push.stdout.trim() || "git push failed");
+			// warren#6: origin carries the token for this push, and git echoes it.
+			const err = new Error(
+				scrubSecretText(push.stderr.trim() || push.stdout.trim() || "git push failed", [
+					intent.gitToken,
+				]),
+			);
 			trail.failed("branch_push", err);
 			collector.fail("branch_push", err, workspacePath);
 			trail.skipped("commits_ahead");
 			// warren-b68d: a policy refusal carries its own remediation onward.
 			// Both streams are read because git splits the remote's echo across
 			// them by version.
-			const rejection = parsePushRejection(`${push.stderr}\n${push.stdout}`);
+			const rejection = parsePushRejection(
+				scrubSecretText(`${push.stderr}\n${push.stdout}`, [intent.gitToken]),
+			);
 			if (rejection !== null) {
 				collector.events.push({ kind: PUSH_REJECTED_EVENT, payload: rejection });
 			}
@@ -410,7 +419,9 @@ export async function collectFinalizeResult(
 	);
 	for (const key of commit) trail.skipped(finalizeCommitStage(key));
 
-	const { push, delivery } = await pushStage(intent, workspacePath, deps.git, trail, collector);
+	// warren#6: every push rides a token-bearing origin; the wrapper scrubs it all.
+	const git = scrubbingGit(deps.git, [intent.gitToken]);
+	const { push, delivery } = await pushStage(intent, workspacePath, git, trail, collector);
 	const prBranch =
 		push.pushed && push.commitsAhead !== null && push.commitsAhead > 0 ? intent.branch : null;
 

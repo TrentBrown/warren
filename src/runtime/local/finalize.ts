@@ -29,6 +29,7 @@
 
 import { join } from "node:path";
 import type { EventRow } from "../../db/schema.ts";
+import { scrubSecretError } from "../../observability/event-scrub.ts";
 import { mergeMulch } from "../../runs/reap/mulch.ts";
 import { mirrorPlans, mirrorSeeds } from "../../runs/reap/seeds.ts";
 import { stageSeedsForCommit } from "../../runs/reap/stage.ts";
@@ -439,13 +440,14 @@ async function finalizePush(
 			env: gitCredentialGitEnv(intent.gitCredential),
 		});
 		trail.ok("branch_push");
-	} catch (err) {
+	} catch (raw) {
+		const err = scrubSecretError(raw, [intent.gitCredential?.secret]); // warren#6
 		trail.failed("branch_push", err);
 		await collector.fail("branch_push", err, workspacePath);
 		trail.skipped("commits_ahead");
 		// warren-b68d: `ReapExec.run` rejects with an Error whose message carries
 		// stderr, so the remote's own refusal text is what gets parsed here.
-		const rejection = parsePushRejection(err instanceof Error ? err.message : String(err));
+		const rejection = parsePushRejection(err.message);
 		if (rejection !== null) {
 			collector.events.push({ kind: PUSH_REJECTED_EVENT, payload: rejection });
 		}

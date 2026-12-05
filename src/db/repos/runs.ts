@@ -25,6 +25,7 @@ import {
 	setDeliveryAuthorization,
 	setDeliveryResult,
 } from "./runs-delivery.ts";
+import { setModel } from "./runs-model.ts";
 import {
 	type RunOutcomeFacts,
 	setOutcomeFacts as setOutcomeFactsBody,
@@ -60,8 +61,7 @@ export function assertRunTransition(from: RunState, to: RunState): void {
 	}
 }
 
-// Preview-transition guard + input shape live in runs-preview.ts (file-size
-// split); re-exported here so existing import sites keep working.
+// Re-exported from runs-preview.ts (file-size split) for existing import sites.
 export { type AttachPreviewInput, assertPreviewTransition } from "./runs-preview.ts";
 
 export interface CreateRunInput {
@@ -90,8 +90,8 @@ export interface CreateRunInput {
 	ref?: string | null;
 	/** Base-commit pin (warren-aaf7): 40-hex SHA the workspace is cut at; null = none. */
 	baseCommit?: string | null;
-	/** Declared provider/model frozen at dispatch (warren-2ede / pl-103e).
-	 * Null = agent declares none (or a historical row). */
+	/** Declared provider/model frozen at dispatch (warren-2ede); null = none declared.
+	 * The bridge later overwrites `model` with the model the harness ran (warren#7). */
 	provider?: string | null;
 	model?: string | null;
 	/** Cost basis (warren-f3c3); defaults to `api`. */
@@ -387,12 +387,7 @@ export class RunsRepo {
 		return { ...current, ...patch };
 	}
 
-	/**
-	 * Narrow write-through for the usage hydrator (warren-b33e): persist
-	 * derived cost/token totals onto the run row wholesale (no partial
-	 * patch semantics — the caller always has a full aggregate). Leaves
-	 * `cost_basis` and every other column untouched.
-	 */
+	/** Usage-hydrator write-through (warren-b33e): full totals; other columns untouched. */
 	async updateUsage(
 		id: string,
 		stats: {
@@ -414,6 +409,11 @@ export class RunsRepo {
 	/** PR-fact writes (warren-f6af / warren-3bc6); bodies live in runs-pr.ts. */
 	setPrUrl(id: string, prUrl: string | null): Promise<RunRow> {
 		return setPrUrl(this.adapter, id, prUrl);
+	}
+
+	/** Observed-model write (warren#7); body lives in runs-model.ts. */
+	setModel(id: string, model: string): Promise<void> {
+		return setModel(this.adapter, id, model);
 	}
 
 	/** Branch-fact write (warren-5255); body lives in runs-pr.ts. */

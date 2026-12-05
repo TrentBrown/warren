@@ -7,6 +7,7 @@
  * shared stage onto finalize's trail and collector.
  */
 
+import { scrubSecretText } from "../../observability/event-scrub.ts";
 import type { ReapExec } from "../../runs/reap/types.ts";
 import { gitCredentialGitEnv } from "../../workspace/git/credential-env.ts";
 import type { FinalizeIntent, FinalizeStage } from "../contract.ts";
@@ -32,6 +33,7 @@ export function localGovernedGit(
 	exec: ReapExec,
 	workspacePath: string,
 	env: Record<string, string>,
+	secrets: readonly (string | undefined)[] = [],
 ): GovernedGitRunner {
 	return async (args) => {
 		try {
@@ -40,7 +42,9 @@ export function localGovernedGit(
 		} catch (err) {
 			// `ReapExec` rejects with stderr in the message; `merge-base --is-ancestor`
 			// uses exit 1 for "no", so a rejection reads as exit 1.
-			return { exitCode: 1, stdout: "", stderr: err instanceof Error ? err.message : String(err) };
+			// warren#6: the credential env's rewritten URL can ride that stderr.
+			const stderr = scrubSecretText(err instanceof Error ? err.message : String(err), secrets);
+			return { exitCode: 1, stdout: "", stderr };
 		}
 	};
 }
@@ -53,7 +57,9 @@ export function finalizeGovernedLocal(
 	exec: ReapExec,
 	sink: LocalGovernedSink,
 ): Promise<GovernedFinalizeOutcome> {
-	const git = localGovernedGit(exec, workspacePath, gitCredentialGitEnv(intent.gitCredential));
+	const git = localGovernedGit(exec, workspacePath, gitCredentialGitEnv(intent.gitCredential), [
+		intent.gitCredential?.secret,
+	]);
 	return finalizeGoverned(intent.delivery, intent.branch, countBase, git, {
 		stageOk: (stage) => sink.trail.ok(stage),
 		stageSkipped: (stage) => sink.trail.skipped(stage),
