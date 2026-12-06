@@ -52,6 +52,10 @@ GateReeve Verification binds the hosted CI run on the exact head.
 ssh playpen
 cd ~/.local/share/warren/current
 
+# 0. Confirm the env file does not point warren at another database. This prints
+#    variable names only. If it prints any, use that database in steps 1 and 6.
+grep -oE '^(export )?WARREN_(DB_URL|DB_PATH|DATA_DIR)=' ~/.warren/env || echo "default: ~/.warren/data/warren.db"
+
 # 1. Backup, just before the pass (holds raw credentials; see step 7)
 TS=$(date -u +%Y%m%dT%H%M%SZ); mkdir -p ~/.warren/backups/pre-scrub-$TS
 bun -e "import {Database} from 'bun:sqlite'; new Database(process.env.HOME+'/.warren/data/warren.db').exec(\"VACUUM INTO '\"+process.env.HOME+\"/.warren/backups/pre-scrub-$TS/warren.db'\")"

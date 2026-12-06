@@ -5,6 +5,8 @@
 #   - R12: the PR description's Playpen section, with each of the 7 steps,
 #     the WARREN_DATA_DIR setting, the throughId bound, the stop and start
 #     around the restore, and the go-ahead statement asserted;
+#   - R10: the PR description's warren#19 section, recording the race
+#     harness, its results on the old and the final code, and the scripts;
 #   - R13: the 3 issue comments, each with the PR URL, and the gatereeve#219
 #     status naming the PR state, this checkout's head, both fixes and the
 #     pending Playpen go-ahead.
@@ -50,6 +52,17 @@ check "warren started after the restore" grep -qF "systemctl --user start warren
 check "backup disposal command" grep -qF 'rm -rf ~/.warren/backups/pre-scrub-$TS' <<<"$section"
 check "go-ahead statement" grep -qF "only with Trent's go-ahead" <<<"$section"
 check "no whole-database restore offered" bash -c '! grep -qiE "cp .*backups.*warren\.db .*data/warren\.db" <<<"$1"' _ "$section"
+
+echo "== R10: PR description, warren#19 results"
+proof=$(awk '/^## warren#19: root cause/{on=1} /^## warren#18:/{on=0} on' <<<"$body")
+echo "$proof"
+check "race harness described" grep -qF "Race harness ×200" <<<"$proof"
+check "old-code race result recorded" grep -qF "**20 / 200 failed**" <<<"$proof"
+check "final-code race result recorded" grep -qF "**0 / 200**" <<<"$proof"
+check "boot cycles recorded" grep -qF "**0 / 20 failed**" <<<"$proof"
+check "fixture-boot runs recorded" grep -qF "**10 / 10 runs pass**" <<<"$proof"
+check "evidence scripts named" grep -qF "red-runs.sh" <<<"$proof"
+check "step 0 checks the database location" grep -qF "# 0. Confirm" <<<"$section"
 
 echo "== R13: issue comments"
 comment() { gh api "repos/$1/issues/comments/$2" --jq .body; }
