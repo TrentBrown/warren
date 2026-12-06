@@ -25,7 +25,7 @@
  * `WarrenDb.close()` was always typed as `Promise<void>`.
  */
 
-import { Database } from "bun:sqlite";
+import { Database, type Statement } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -153,6 +153,7 @@ async function openSqlite(path: string, options: OpenDatabaseOptions): Promise<S
 	}
 
 	const raw = new Database(path, { create: true });
+	const closeSqlite = finalizeStatementsOnClose(raw);
 	configureSqlitePragmas(raw, path === ":memory:");
 
 	const db = drizzleSqlite(raw, { schema });
@@ -175,8 +176,59 @@ async function openSqlite(path: string, options: OpenDatabaseOptions): Promise<S
 		dialect: "sqlite",
 		drizzle: db,
 		raw,
-		close: async () => raw.close(),
+		close: async () => closeSqlite(),
 	};
+}
+
+/**
+ * Make `close()` close the connection now (warren#19).
+ *
+ * Bun's `Database.close()` only defers the close (`sqlite3_close_v2`) while
+ * any statement from `prepare()` is unfinalized, and drizzle prepares one per
+ * query. So `await db.close()` left a zombie connection with the files open,
+ * and its real close, with the last-connection WAL checkpoint and its
+ * exclusive lock, ran at some later garbage collection. A process that
+ * opened the same file then could fail with `database is locked`: the
+ * ui-visual fixture seeds its database, closes it and boots warren on it.
+ *
+ * This tracks every prepared statement (weakly, so a long-lived server holds
+ * no extra memory) and finalizes the live ones, then closes with
+ * `close(true)`, which refuses to defer. A statement whose object was already
+ * collected can still wait for Bun's lazy sweep to finalize it natively, and
+ * then the close is refused: a synchronous full collection sweeps it and the
+ * close is tried once more. Only if that is refused too does it fall back to
+ * the deferred close, so shutting down never fails on it.
+ */
+function finalizeStatementsOnClose(raw: Database): () => void {
+	const live = new Set<WeakRef<Statement>>();
+	const collected = new FinalizationRegistry<WeakRef<Statement>>((ref) => {
+		live.delete(ref);
+	});
+	const prepare = raw.prepare.bind(raw);
+	raw.prepare = ((...args: Parameters<Database["prepare"]>) => {
+		const statement = prepare(...args);
+		const ref = new WeakRef(statement);
+		live.add(ref);
+		collected.register(statement, ref);
+		return statement;
+	}) as Database["prepare"];
+	return () => {
+		for (const ref of live) ref.deref()?.finalize();
+		live.clear();
+		if (tryCloseNow(raw)) return;
+		Bun.gc(true);
+		if (!tryCloseNow(raw)) raw.close(false);
+	};
+}
+
+/** `close(true)`: true when the connection closed, false when SQLite refused (a statement remains). */
+function tryCloseNow(raw: Database): boolean {
+	try {
+		raw.close(true);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 async function openPostgres(
@@ -215,11 +267,15 @@ async function openPostgres(
 }
 
 function configureSqlitePragmas(raw: Database, inMemory: boolean): void {
+	// The busy timeout comes first (warren#19). `journal_mode` reads the
+	// database, so before the timeout is set a lock another process holds for
+	// a moment (a checkpoint, a writer) fails the open at once with `database
+	// is locked` instead of waiting.
+	raw.exec("PRAGMA busy_timeout = 5000");
 	if (!inMemory) {
 		raw.exec("PRAGMA journal_mode = WAL");
 		raw.exec("PRAGMA synchronous = NORMAL");
 	}
-	raw.exec("PRAGMA busy_timeout = 5000");
 }
 
 /**

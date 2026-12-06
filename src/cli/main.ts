@@ -9,8 +9,8 @@
  * the `plan` group) resolve a WarrenClient from `--url`/`--token` flags
  * + `WARREN_BASE_URL`/`WARREN_API_TOKEN` env (client config holds base
  * URL + token ONLY — D5) and drive the server through the SDK. The
- * genuinely-local remainder is `serve`, `db migrate-to-postgres`, and
- * `doctor --local` (the deployment-side checks).
+ * genuinely-local remainder is `serve`, `db migrate-to-postgres`,
+ * `db scrub-events`, and `doctor --local` (the deployment-side checks).
  *
  * The dispatch is intentionally thin: commander parses argv, then each
  * command function takes a `CliContext` (env + stdio + spawn) plus
@@ -28,6 +28,7 @@ import { runAddProject } from "./commands/add-project.ts";
 import { registerBootstrapCommands } from "./commands/bootstrap.ts";
 import { runConfigMigrate } from "./commands/config-migrate.ts";
 import { runMigrateToPostgres } from "./commands/db.ts";
+import { runScrubEvents } from "./commands/db-scrub-events.ts";
 import { runDoctor } from "./commands/doctor.ts";
 import { remoteDoctorDeps, runRemoteDoctor } from "./commands/doctor-remote.ts";
 import { runInit } from "./commands/init.ts";
@@ -225,8 +226,8 @@ export function buildProgram(baseContext: CliContext): Command {
 
 	// `db` is a subcommand group rather than a flat top-level so future
 	// db-admin tools (dump, restore, prune) can land alongside without
-	// inflating warren's first-page help. Today it has one child:
-	// `migrate-to-postgres` (R-13, pl-f17e step 8, warren-14ac).
+	// inflating warren's first-page help: `migrate-to-postgres` (R-13,
+	// pl-f17e step 8, warren-14ac) and `scrub-events` (warren#18).
 	const dbGroup = program.command("db").description("database admin tools");
 	dbGroup
 		.command("migrate-to-postgres")
@@ -278,6 +279,32 @@ export function buildProgram(baseContext: CliContext): Command {
 				await target.close().catch(() => undefined);
 			}
 		});
+
+	dbGroup
+		.command("scrub-events")
+		.description(
+			"scrub credentials from event rows stored before warren#8 (run with the server's env)",
+		)
+		.option("--dry-run", "count the rows that would change; write nothing")
+		.option("--table <name>", "events, tool_calls or all", "all")
+		.option("--after-id <id>", "resume after this row id (needs a single --table)")
+		.option("--batch-size <n>", "rows per batch (1-1000, default 200), one short transaction each")
+		.option(
+			"--pause-ms <ms>",
+			"pause between batches (0-60000, default 50) for the server's writers",
+		)
+		.action(
+			async (opts: {
+				dryRun?: boolean;
+				table?: string;
+				afterId?: string;
+				batchSize?: string;
+				pauseMs?: string;
+			}) => {
+				const result = await runScrubEvents(context, opts);
+				process.exitCode = result.exitCode;
+			},
+		);
 
 	// `plan` is a thin HTTP-client subcommand group (warren-ec6a, pl-55df) —
 	// the first command family that talked to a remote warren rather than

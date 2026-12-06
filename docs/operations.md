@@ -53,6 +53,49 @@ Warren enforces the resolved cap during the run. A malformed agent cap fails ope
 
 The event store is the core run record. The optional audit-log extension consumes this surface and exports a separate append-only projection. The optional judge extension stores its verdicts outside the warren database. Neither extension is part of a base installation.
 
+### Scrubbing events stored before credential redaction
+
+Since warren#8, warren scrubs credentials from every event payload before it stores the row: known token shapes, values under credential-named keys, and this server's own secret-named env values. Rows stored by an earlier version are still raw. `warren db scrub-events` rewrites them through the same scrub, along with the `tool_calls` command and file paths copied from them.
+
+The command is safe to run while warren is serving. It works in batches of 200 rows by id and writes each batch in one short transaction, with a 50 ms pause between batches. It stops at the highest id it saw at the start, because later rows were scrubbed on insert. It is idempotent: a second pass finds nothing to change.
+
+1. Deploy a warren version with warren#8 first, so new rows arrive scrubbed.
+2. Back up the database just before the pass, for example `sqlite3 warren.db "VACUUM INTO '/backups/pre-scrub.db'"` (or `bun -e` with `bun:sqlite` where the host has no `sqlite3`). The backup holds the raw credentials: once the pass is verified, delete it, or keep it as securely as the credentials themselves.
+3. Run the command on the warren host with the server's environment exported, so the env-value rule sees the same secrets the server does. The `start` line lists the env variable names it redacts (never the values) and warns on stderr when there are none.
+4. Run a dry run. It writes nothing and prints counts per table and per event kind, never a payload value:
+
+   ```bash
+   warren db scrub-events --dry-run
+   ```
+
+5. Run the pass, then run the dry run again and check that every table reports `"changed":0`:
+
+   ```bash
+   warren db scrub-events
+   ```
+
+   If the second dry run still reports changes, run the pass again. A raw row can still arrive above a table's starting id during the pass, for example when a server that just booted copies an older tool call into the rollup from an event it read before the pass scrubbed it.
+
+Each `batch` line names its `table` and `lastId`. To resume an interrupted pass from there, run `warren db scrub-events --table <table> --after-id <lastId>`, then the other table. Running the whole pass again also works, because rows already scrubbed cost no write. An interrupted pass needs no rollback: each batch commits whole, so every row is either still raw or fully scrubbed.
+
+To revert a completed pass, never restore the whole backup: that would drop everything the server wrote since it was taken. Copy back only the columns the pass rewrote, by id, for ids at or below the `throughId` each table reported in the `done` line. The restore is one transaction over every rewritten row, so stop warren first and start it again afterwards: on a large history it would hold the write lock longer than the server waits. On SQLite, with the three placeholders filled in:
+
+```sql
+ATTACH DATABASE '<backup path>' AS backup;
+BEGIN;
+UPDATE events
+SET payload_json = (SELECT b.payload_json FROM backup.events b WHERE b.id = events.id)
+WHERE id <= <events throughId> AND id IN (SELECT id FROM backup.events);
+UPDATE tool_calls
+SET command = (SELECT b.command FROM backup.tool_calls b WHERE b.id = tool_calls.id),
+    file_paths = (SELECT b.file_paths FROM backup.tool_calls b WHERE b.id = tool_calls.id)
+WHERE id <= <tool_calls throughId> AND id IN (SELECT id FROM backup.tool_calls);
+COMMIT;
+DETACH DATABASE backup;
+```
+
+On Postgres, restore the backup into a separate database and copy the same three columns back by id with the same bounds.
+
 ## Pre-flight checks
 
 Run the deployment-side doctor from the server environment:

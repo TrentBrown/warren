@@ -7,7 +7,7 @@ This page enumerates every `warren` command with its arguments, flags, and the s
 
 To refresh: `bun run gen:cli-ref`. To check (CI mode): `bun run gen:cli-ref:check`.
 
-Total commands: **22**.
+Total commands: **23**.
 
 ## Global options
 
@@ -153,6 +153,22 @@ warren db migrate-to-postgres [options]
 | --- | --- | --- | --- |
 | `--from <sqlite>` | yes |  | source SQLite path or URL (bare path, sqlite://, file://, :memory:) |
 | `--to <pg-url>` | yes |  | target Postgres URL (postgres:// or postgresql://) |
+
+### `warren db scrub-events`
+
+scrub credentials from event rows stored before warren#8 (run with the server's env)
+
+```bash
+warren db scrub-events [options]
+```
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--dry-run` |  |  | count the rows that would change; write nothing |
+| `--table <name>` |  | `"all"` | events, tool_calls or all |
+| `--after-id <id>` |  |  | resume after this row id (needs a single --table) |
+| `--batch-size <n>` |  |  | rows per batch (1-1000, default 200), one short transaction each |
+| `--pause-ms <ms>` |  |  | pause between batches (0-60000, default 50) for the server's writers |
 
 ### `warren plan`
 

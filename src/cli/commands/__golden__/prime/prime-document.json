@@ -169,6 +169,32 @@
       ]
     },
     {
+      "name": "db scrub-events",
+      "description": "scrub credentials from event rows stored before warren#8 (run with the server's env)",
+      "options": [
+        {
+          "flags": "--dry-run",
+          "description": "count the rows that would change; write nothing"
+        },
+        {
+          "flags": "--table <name>",
+          "description": "events, tool_calls or all"
+        },
+        {
+          "flags": "--after-id <id>",
+          "description": "resume after this row id (needs a single --table)"
+        },
+        {
+          "flags": "--batch-size <n>",
+          "description": "rows per batch (1-1000, default 200), one short transaction each"
+        },
+        {
+          "flags": "--pause-ms <ms>",
+          "description": "pause between batches (0-60000, default 50) for the server's writers"
+        }
+      ]
+    },
+    {
       "name": "plan",
       "description": "dispatch and steer cloud plan-runs",
       "options": []
