@@ -27,6 +27,16 @@ Releases **0.9.10 and earlier** live in
   see `true` before they dispatch, and must treat a missing field as
   unsupported. See `docs/design/governed-delivery.md`.
 
+- **`warren db scrub-events` (warren#18).** Rewrites event rows stored
+  before warren#8, and the `tool_calls` command and file paths copied from
+  them, through the same credential scrub new events get. It is safe while
+  warren serves: batches by id, one short transaction per batch, a pause
+  between batches, and a stop at each table's highest id when its pass
+  begins. It is idempotent and resumable (`--table` and `--after-id`), and
+  `--dry-run` reports counts only. Run it with the server's environment
+  exported. See "Scrubbing events stored before credential redaction" in
+  `docs/operations.md` for the backup, dry run and selective rollback.
+
 ### Fixed
 
 - **Credentials stay out of the workspace.** The claude-code adapter wrote
@@ -57,7 +67,18 @@ Releases **0.9.10 and earlier** live in
   stay in stored rows, and the public projection still hides them. An env
   value that is a bare origin (such as `https://github.com`) carries no
   credential and is not redacted in storage, so URLs on that host survive.
-  Rows written before this change are not rewritten.
+  Rows written before this change are not rewritten; `warren db
+  scrub-events` (warren#18) rewrites them.
+
+- **SQLite `close()` closes now, and opens wait out a brief lock
+  (warren#19).** Bun deferred the real close while any drizzle-prepared
+  statement was unfinalized, so a closed database kept its files open and
+  its WAL unflushed until a later garbage collection, whose checkpoint lock
+  could land on another process opening the file. That process's first
+  pragma ran before the busy timeout was set and failed at once with
+  `database is locked`, which killed the ui-visual fixture boot
+  intermittently. `close()` now finalizes the statements and closes before
+  it resolves, and the busy timeout is set first.
 
 ## [0.19.3] — 2026-10-07
 

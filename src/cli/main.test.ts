@@ -52,12 +52,12 @@ describe("buildProgram", () => {
 		expect(runCmd?.options.find((o) => o.long === "--no-follow")).toBeDefined();
 	});
 
-	test("`db migrate-to-postgres` is registered under the db group", () => {
+	test("`db migrate-to-postgres` and `db scrub-events` are registered under the db group", () => {
 		const program = buildProgram(silentContext());
 		const dbCmd = program.commands.find((c) => c.name() === "db");
 		expect(dbCmd).toBeDefined();
 		const subNames = dbCmd?.commands.map((c) => c.name()).sort() ?? [];
-		expect(subNames).toEqual(["migrate-to-postgres"]);
+		expect(subNames).toEqual(["migrate-to-postgres", "scrub-events"]);
 		const migrateCmd = dbCmd?.commands.find((c) => c.name() === "migrate-to-postgres");
 		const fromOpt = migrateCmd?.options.find((o) => o.long === "--from");
 		const toOpt = migrateCmd?.options.find((o) => o.long === "--to");

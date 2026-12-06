@@ -165,6 +165,18 @@ const SECRET_ENV_NAME =
  */
 const MIN_ENV_SECRET_LENGTH = 12;
 
+/** The `[name, value]` env pairs whose value {@link buildEnvSecretPattern} redacts. */
+function envSecretEntries(
+	env: Readonly<Record<string, string | undefined>>,
+): Array<[string, string]> {
+	const entries: Array<[string, string]> = [];
+	for (const [name, value] of Object.entries(env)) {
+		if (value === undefined || value.length < MIN_ENV_SECRET_LENGTH) continue;
+		if (SECRET_ENV_NAME.test(name)) entries.push([name, value]);
+	}
+	return entries;
+}
+
 function escapeRegExp(literal: string): string {
 	return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -179,12 +191,7 @@ function escapeRegExp(literal: string): string {
 export function buildEnvSecretPattern(
 	env: Readonly<Record<string, string | undefined>>,
 ): RegExp | null {
-	const values = new Set<string>();
-	for (const [name, value] of Object.entries(env)) {
-		if (value === undefined || value.length < MIN_ENV_SECRET_LENGTH) continue;
-		if (!SECRET_ENV_NAME.test(name)) continue;
-		values.add(value);
-	}
+	const values = new Set(envSecretEntries(env).map(([, value]) => value));
 	if (values.size === 0) return null;
 	// Longest first: when one env value is a prefix of another, the longer
 	// one must win the alternation or its tail survives in the clear.
@@ -213,11 +220,30 @@ const BARE_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::\
 export function buildPersistedEnvSecretPattern(
 	env: Readonly<Record<string, string | undefined>>,
 ): RegExp | null {
+	return buildEnvSecretPattern(withoutBareOrigins(env));
+}
+
+/**
+ * The names (never the values) of the env variables whose values
+ * {@link buildPersistedEnvSecretPattern} redacts, sorted. An operator tool
+ * reports them so a run without the server's env is visible (warren#18).
+ */
+export function persistedEnvSecretNames(
+	env: Readonly<Record<string, string | undefined>>,
+): string[] {
+	return envSecretEntries(withoutBareOrigins(env))
+		.map(([name]) => name)
+		.sort();
+}
+
+function withoutBareOrigins(
+	env: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
 	const kept: Record<string, string> = {};
 	for (const [name, value] of Object.entries(env)) {
 		if (value !== undefined && !BARE_ORIGIN.test(value)) kept[name] = value;
 	}
-	return buildEnvSecretPattern(kept);
+	return kept;
 }
 
 let cachedEnvPattern: RegExp | null | undefined;
