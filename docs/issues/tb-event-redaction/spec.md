@@ -120,3 +120,11 @@ Trigger: hosted CI on PR #17; interview Q9, design Amendment 1.
   host (a secret subdomain) in no known shape is stored as is.
 - Adds AC9 and rubric row R12 (in the sections above).
 
+### Amendment 1, scope addition (2026-12-05): code-health setup
+
+At Trent's direction (interview Q10), this PR also commits a Habit Hooks
+code-health configuration (`.habit-hooks/`, `ruff.toml`) with the ESLint
+and comment sensors disabled. It is repository tooling, not feature
+behavior, so it adds no acceptance criterion; the code-health gate's own
+receipt is its evidence, after Trent approves the config.
+

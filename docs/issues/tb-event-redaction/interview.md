@@ -192,3 +192,26 @@ Each entry: **Question** / **Answer** / **Answered by:** `human | agent` /
   risk is a credential encoded as the host itself (a secret subdomain), which
   design.md now lists.
 
+## Q10. How is the code-health gate satisfied?
+
+- **Question:** The run's default-on `code-health/1` gate was UNAVAILABLE:
+  Warren had no `.habit-hooks/config.toml`. Opt the run out, or set code
+  health up in this PR?
+- **Answer:** Set it up in this PR (Trent, through the park question on
+  2026-12-05: "Set up Habit Hooks"). `gatereeve code-health init --preset
+  moderate` writes `.habit-hooks/`, `ruff.toml` and `eslint.config.mjs`.
+  The preset's ESLint sensor needs `typescript-eslint`, which supports
+  TypeScript `<6.1`; Warren runs TypeScript 7.0.2, so that sensor cannot
+  run. The ESLint sensor and the `comment` sensor (which needs `ts-morph`,
+  unused elsewhere) are disabled with a comment saying why, and
+  `eslint.config.mjs` is not kept. No dependency is added. Knip, Ruff,
+  deptry and the generic sensors run; Biome already enforces complexity
+  and size. On this change the wrapper reports PASS (0 new findings).
+- **Answered by:** human (setup); agent (the two disabled sensors)
+- **Options:** (a) the preset as is, plus `typescript-eslint` with an
+  aliased TypeScript 5 for ESLint; (b) the preset minus the ESLint and
+  comment sensors; (c) opt the run out.
+- **Reversibility:** reversible; config files only.
+- **Decision:** (b). (a) adds a second TypeScript toolchain to the repo for
+  one sensor. The config still needs Trent's `approve-code-health-config`.
+

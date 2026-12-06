@@ -112,3 +112,8 @@ itself a capability (a secret subdomain, such as a tunnel host). It is
 listed as residual risk; none of the URL variables in `.env.example` is
 one (`WARREN_DB_URL`, `WARREN_TEST_PG_URL`, `WARREN_BASE_URL`).
 
+Scope addition (interview Q10): a Habit Hooks code-health configuration
+(`.habit-hooks/`, `ruff.toml`) is committed with the ESLint and comment
+sensors disabled, because `typescript-eslint` does not support Warren's
+TypeScript 7.
+
