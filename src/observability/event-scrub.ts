@@ -25,6 +25,7 @@
  * safe to expose.
  */
 
+import type { RunDeliveryAuthorization } from "../core/wire-delivery.ts";
 import { SECRET_FIELDS } from "./log-redact.ts";
 
 /**
@@ -38,7 +39,17 @@ export const REDACTED_MARKER = "[redacted]";
  * Field names whose value is censored on sight, reusing the central pino
  * policy. `x-api-key` rides along here rather than in SECRET_FIELDS because
  * pino redact paths can't express the dash — the event scrubber matches on
- * the lowercased key alone, so it can (warren-9bbc).
+ * the lowercased key alone, so it can (warren-9bbc). Stored event rows are
+ * censored on these keys too ({@link scrubPersistedPayload}, warren#8).
+ */
+const CREDENTIAL_FIELD_SET = new Set<string>([
+	...SECRET_FIELDS.map((f) => f.toLowerCase()),
+	"x-api-key",
+]);
+
+/**
+ * The public projection's censored keys: {@link CREDENTIAL_FIELD_SET} plus
+ * runtime handles. Stored rows keep the handles.
  *
  * `sandboxId` rides along for a different reason: it is not a credential,
  * it is an internal runtime handle the run projection already withholds
@@ -64,8 +75,7 @@ export const REDACTED_MARKER = "[redacted]";
  * `PUBLIC_RUN_FIELDS` admits it as `salvageRef` for exactly that reason.
  */
 const SECRET_FIELD_SET = new Set<string>([
-	...SECRET_FIELDS.map((f) => f.toLowerCase()),
-	"x-api-key",
+	...CREDENTIAL_FIELD_SET,
 	"sandboxid",
 	"sandboxrunid",
 	"bundlepath",
@@ -121,7 +131,11 @@ const SECRET_PATTERN = new RegExp(
 		// Postgres DSN (WARREN_DB_URL) hides its password. Anchored on
 		// the `:pass@` shape so an ordinary URL without userinfo never matches.
 		// Redacted whole (scheme + userinfo + `@`), leaving the host in the clear.
-		String.raw`\w+://[^\s:@/]+:[^\s@/]+@`,
+		// A double quote ends the match (warren#8): stored payloads embed JSON
+		// text, and `"http://host:8080","b":"c@d"` must not be read as userinfo,
+		// or the redaction eats the quotes and breaks the JSON. RFC 3986 never
+		// allows a raw `"` in userinfo; an apostrophe it does, so that stays.
+		String.raw`\w+://[^\s:@/"]+:[^\s@/"]+@`,
 		// Warren run-scoped callback tokens, `wrs1.<runId>.<hex HMAC-SHA256>`
 		// (warren-3f97). A bare token printed without a `Bearer` prefix (an
 		// `env` dump, an echoed variable) matched no shape above.
@@ -178,11 +192,49 @@ export function buildEnvSecretPattern(
 	return new RegExp(alternatives.join("|"), "g");
 }
 
+/**
+ * A bare origin: scheme, a DNS or IP host and an optional numeric port,
+ * nothing else. It has no userinfo, path, query or parameter, so it has
+ * nowhere to carry a credential (`redis://:pw` or `db;password=…` are not
+ * bare origins).
+ */
+const BARE_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::\d+)?\/?$/i;
+
+/**
+ * The env-value matcher for stored event rows (warren#8):
+ * {@link buildEnvSecretPattern} minus values that are a bare origin. A
+ * secret-named URL variable often holds a public base such as
+ * `GITHUB_SERVER_URL=https://github.com`. Redacting it in storage would
+ * permanently turn every PR, unblock and API URL on that host into
+ * `[redacted]/…`. A URL value with a path, query or userinfo is still
+ * redacted. The projection keeps the broader rule, since it runs per read
+ * and loses nothing.
+ */
+export function buildPersistedEnvSecretPattern(
+	env: Readonly<Record<string, string | undefined>>,
+): RegExp | null {
+	const kept: Record<string, string> = {};
+	for (const [name, value] of Object.entries(env)) {
+		if (value !== undefined && !BARE_ORIGIN.test(value)) kept[name] = value;
+	}
+	return buildEnvSecretPattern(kept);
+}
+
 let cachedEnvPattern: RegExp | null | undefined;
 
 export function instanceEnvSecretPattern(): RegExp | null {
 	if (cachedEnvPattern === undefined) cachedEnvPattern = buildEnvSecretPattern(process.env);
 	return cachedEnvPattern;
+}
+
+let cachedPersistedEnvPattern: RegExp | null | undefined;
+
+/** {@link buildPersistedEnvSecretPattern} over this instance's env, memoized the same way. */
+export function instancePersistedEnvSecretPattern(): RegExp | null {
+	if (cachedPersistedEnvPattern === undefined) {
+		cachedPersistedEnvPattern = buildPersistedEnvSecretPattern(process.env);
+	}
+	return cachedPersistedEnvPattern;
 }
 
 /** `undefined` for group 1 means some other alternative matched — redact whole. */
@@ -252,16 +304,107 @@ function buildLiteralPattern(values: readonly string[]): RegExp | null {
  * stays pure and the corpus test can pin instance-secret behavior.
  */
 export function scrubSecrets(value: unknown, envPattern: RegExp | null): unknown {
-	if (typeof value === "string") return scrubString(value, envPattern);
-	if (Array.isArray(value)) return value.map((item) => scrubSecrets(item, envPattern));
-	if (typeof value === "object" && value !== null) {
-		const out: Record<string, unknown> = {};
-		for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-			out[key] = SECRET_FIELD_SET.has(key.toLowerCase())
-				? REDACTED_MARKER
-				: scrubSecrets(item, envPattern);
-		}
-		return out;
+	return scrubWalk(value, envPattern, SECRET_FIELD_SET, NOTHING_KEPT);
+}
+
+/**
+ * Scrub an event payload before it is stored (warren#8). `EventsRepo.append`
+ * calls it on every row, so no call site can store a credential raw.
+ *
+ * Credential-only: the same {@link SECRET_PATTERN} shapes and env values as
+ * {@link scrubSecrets}, and values under credential-named keys. It differs
+ * from the public projection in two ways, both so the stored row stays the
+ * operator's full record:
+ *
+ * - The runtime handles (`sandboxId`, `sandboxRunId`, `bundlePath`,
+ *   `salvagePath`) stay. They are not credentials, and the projection still
+ *   hides them from spectators.
+ * - One audit record survives a credential-named key.
+ *   `delivery.authorized` stores `{ authorization: { commit, branch, … } }`
+ *   (docs/design/governed-delivery.md). Under `authorization`, a plain
+ *   object keeps exactly the {@link RunDeliveryAuthorization} fields when
+ *   they hold scalars ({@link KEPT_UNDER_CREDENTIAL_KEY}); every other field
+ *   and any other value there is censored, so the exception fails safe.
+ *
+ * Pass {@link instancePersistedEnvSecretPattern} as `envPattern` in
+ * production: the projection's env-value rule minus bare origins.
+ *
+ * Idempotent: {@link REDACTED_MARKER} matches no shape, so a reader that
+ * scrubs a stored payload again (the projection, the provider-error
+ * classifier) gets the same text back.
+ */
+export function scrubPersistedPayload(value: unknown, envPattern: RegExp | null): unknown {
+	return scrubWalk(value, envPattern, CREDENTIAL_FIELD_SET, KEPT_UNDER_CREDENTIAL_KEY);
+}
+
+/**
+ * The non-secret fields of a governed-delivery authorization. `satisfies`
+ * makes a field added to or removed from {@link RunDeliveryAuthorization} a
+ * compile error here, so this list cannot drift from the record it keeps.
+ */
+const DELIVERY_AUTHORIZATION_FIELDS = {
+	commit: true,
+	branch: true,
+	openPr: true,
+	expectedRemoteSha: true,
+	authorizedAt: true,
+} satisfies Record<keyof RunDeliveryAuthorization, true>;
+
+/**
+ * Stored rows only: under these credential-named keys, a plain object keeps
+ * the named fields (scalars, strings still pattern-scrubbed) and censors the
+ * rest. Every other credential-named value is censored whole.
+ */
+const KEPT_UNDER_CREDENTIAL_KEY: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	["authorization", new Set(Object.keys(DELIVERY_AUTHORIZATION_FIELDS))],
+]);
+
+const NOTHING_KEPT: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isScalar(value: unknown): boolean {
+	return value === null || (typeof value !== "object" && typeof value !== "function");
+}
+
+/** A credential-named value: censored, except the fields {@link KEPT_UNDER_CREDENTIAL_KEY} keeps. */
+function censorCredentialValue(
+	value: unknown,
+	envPattern: RegExp | null,
+	kept: ReadonlySet<string> | undefined,
+): unknown {
+	if (kept === undefined || !isPlainObject(value)) return REDACTED_MARKER;
+	const out: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		const keep = kept.has(key) && isScalar(item);
+		out[key] = !keep
+			? REDACTED_MARKER
+			: typeof item === "string"
+				? scrubString(item, envPattern)
+				: item;
 	}
-	return value;
+	return out;
+}
+
+function scrubWalk(
+	value: unknown,
+	envPattern: RegExp | null,
+	censoredKeys: ReadonlySet<string>,
+	keptUnderCredentialKey: ReadonlyMap<string, ReadonlySet<string>>,
+): unknown {
+	if (typeof value === "string") return scrubString(value, envPattern);
+	if (Array.isArray(value)) {
+		return value.map((item) => scrubWalk(item, envPattern, censoredKeys, keptUnderCredentialKey));
+	}
+	if (!isPlainObject(value)) return value;
+	const out: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		const lower = key.toLowerCase();
+		out[key] = censoredKeys.has(lower)
+			? censorCredentialValue(item, envPattern, keptUnderCredentialKey.get(lower))
+			: scrubWalk(item, envPattern, censoredKeys, keptUnderCredentialKey);
+	}
+	return out;
 }

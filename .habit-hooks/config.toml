@@ -1,0 +1,44 @@
+# GateReeve code-health configuration (preset: moderate).
+# Everything under .habit-hooks/ is governed: the code-health check is
+# UNAVAILABLE until a human approves a change to it (human.decide kind
+# approve-code-health-config). Tests are out of scope by design.
+plugins = ["gatereeve", "typescript", "python", "generic"]
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "**/*.py", "**/*.pyi", "!**/node_modules/**", "!**/.venv/**", "!**/venv/**", "!**/dist/**", "!**/build/**", "!**/coverage/**", "!**/fixtures/**", "!**/test/**", "!**/tests/**", "!**/*.test.*", "!**/*.spec.*", "!**/.*", "!**/.*/**", "!**/*.min.js", "!**/bower_components/**", "!**/jspm_packages/**"]
+
+# duplicated-code is advisory only; enable jscpd here if you want it.
+[sensors.jscpd]
+disabled = true
+
+[sensors.ruff]
+files = ["**/*.py", "**/*.pyi"]
+
+[sensors.deptry]
+files = ["**/*.py", "**/*.pyi"]
+
+# Disabled for Warren: typescript-eslint supports TypeScript <6.1 and Warren
+# runs TypeScript 7, so the type-aware ESLint sensor cannot run here. Biome
+# (biome.jsonc) already enforces complexity and size; the floating- and
+# misused-promise smells are not covered until typescript-eslint supports
+# TypeScript 7.
+[sensors.eslint]
+disabled = true
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
+
+[sensors.knip]
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
+
+# Disabled for Warren: it needs ts-morph, which nothing else in the repo
+# uses (check:deps would flag it).
+[sensors.comment]
+disabled = true
+files = ["**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
+[smells."@typescript-eslint/no-floating-promises"]
+severity = "enforced"
+guide = "floating-promise.md"
+
+[smells."@typescript-eslint/no-misused-promises"]
+severity = "enforced"
+guide = "misused-promise.md"
+
+[smells.swallowed-exception]
+severity = "enforced"

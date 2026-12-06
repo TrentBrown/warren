@@ -48,6 +48,17 @@ Releases **0.9.10 and earlier** live in
   envelope. Cost was already the CLI's own figure. The images now pin
   `@anthropic-ai/claude-code@2.1.329`.
 
+- **Credentials stay out of stored run events (warren#8).** The events
+  repository now scrubs every payload before it is written. It applies
+  the scrubber's credential shapes, values under credential-named keys, and
+  this instance's env secret values. Before, only the public projection
+  scrubbed, so the database, the operator stream and anything that read
+  rows directly held credentials raw. Runtime handles such as `sandboxId`
+  stay in stored rows, and the public projection still hides them. An env
+  value that is a bare origin (such as `https://github.com`) carries no
+  credential and is not redacted in storage, so URLs on that host survive.
+  Rows written before this change are not rewritten.
+
 ## [0.19.3] — 2026-10-07
 
 The hardening patch. Local runs get a narrowed git-metadata sandbox, the

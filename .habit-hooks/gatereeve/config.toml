@@ -1,0 +1,6 @@
+# GateReeve Habit Hooks plugin (vendored by gatereeve code-health init).
+sensors = ["ruff-s110"]
+transformers = []
+detectors = [
+  { name = "ruff", kind = "command", install = "pip install ruff" },
+]

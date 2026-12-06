@@ -1,9 +1,12 @@
 /**
  * Public projection for the run event stream (warren-1cb7 / pl-b82d step 16).
  *
- * `events.payload_json` is the raw agent transcript: `tool_use` inputs
+ * `events.payload_json` is the agent transcript: `tool_use` inputs
  * carrying shell command lines, `tool_result` outputs carrying file
- * contents and stack traces. It is served verbatim as NDJSON from
+ * contents and stack traces. Storage already strips credentials
+ * (`EventsRepo.append` → `scrubPersistedPayload`, warren#8), but rows
+ * written before that change are raw, and storage keeps the runtime handles
+ * spectators must not see. It is served verbatim as NDJSON from
  * `GET /runs/:id/events` and its plan-run twin, both `readPublic` routes.
  * That makes it the widest disclosure surface on a public instance and the
  * one place where the field-allowlist discipline of

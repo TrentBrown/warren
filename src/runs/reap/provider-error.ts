@@ -215,11 +215,17 @@ function enrichProviderError(
 ): ProviderErrorSignal {
 	const provider = readStringField(env, "provider") ?? fallbackProvider;
 	const model = readStringField(env, "model") ?? fallbackModel;
-	const statusMatch = HTTP_STATUS_PATTERN.exec(rawMessage);
+	// Parse the redacted text, never the raw one (warren#8). Stored events are
+	// redacted on append, so a classifier reading stored rows and one reading
+	// raw events must parse the same text; and a secret, or the port of a
+	// redacted endpoint URL, can then never be read as the HTTP status.
+	const redacted = scrubSecrets(rawMessage, envPattern);
+	const text = typeof redacted === "string" ? redacted : rawMessage;
+	const statusMatch = HTTP_STATUS_PATTERN.exec(text);
 	const httpStatus = statusMatch?.[1] !== undefined ? Number(statusMatch[1]) : null;
-	const upstream = extractUpstreamBody(rawMessage);
+	const upstream = extractUpstreamBody(text);
 
-	let base = upstream?.innerMessage ?? rawMessage;
+	let base = upstream?.innerMessage ?? text;
 	if (OPAQUE_MESSAGE.test(base.trim())) {
 		const context = [
 			provider !== null ? `provider=${provider}` : null,

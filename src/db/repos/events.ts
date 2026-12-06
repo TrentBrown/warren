@@ -8,6 +8,10 @@
 
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { USAGE_ENVELOPE_TYPES } from "../../core/usage-shape.ts";
+import {
+	instancePersistedEnvSecretPattern,
+	scrubPersistedPayload,
+} from "../../observability/event-scrub.ts";
 import type { SqliteDrizzleDb } from "../client.ts";
 import type { EventRow, EventStream } from "../schema.ts";
 import type { DrizzleAdapter } from "./drizzle-adapter.ts";
@@ -46,8 +50,25 @@ function sanitizeNulBytes(value: unknown): unknown {
 	return value;
 }
 
+export interface EventsRepoOptions {
+	/**
+	 * The env-value matcher for {@link scrubPersistedPayload}. Absent means
+	 * this instance's env ({@link instancePersistedEnvSecretPattern}); `null` means
+	 * shape and key redaction only, so tests need not touch `process.env`.
+	 */
+	readonly envSecretPattern?: RegExp | null;
+}
+
 export class EventsRepo {
-	constructor(private readonly adapter: DrizzleAdapter) {}
+	constructor(
+		private readonly adapter: DrizzleAdapter,
+		private readonly options: EventsRepoOptions = {},
+	) {}
+
+	private envSecretPattern(): RegExp | null {
+		const { envSecretPattern } = this.options;
+		return envSecretPattern === undefined ? instancePersistedEnvSecretPattern() : envSecretPattern;
+	}
 
 	private get db(): SqliteDrizzleDb {
 		return this.adapter.drizzle as SqliteDrizzleDb;
@@ -57,7 +78,15 @@ export class EventsRepo {
 		return this.adapter.schema.events;
 	}
 
+	/**
+	 * Insert one event row. The payload is credential-scrubbed here, once,
+	 * before it reaches the database (warren#8): every caller, current and
+	 * future, stores the scrubbed payload, and the returned row (which callers
+	 * publish to the live broker) carries it too. See
+	 * {@link scrubPersistedPayload} for what is and is not redacted.
+	 */
 	async append(input: AppendEventInput): Promise<EventRow> {
+		const payload = scrubPersistedPayload(sanitizeNulBytes(input.payload), this.envSecretPattern());
 		return this.adapter.runReturningOne<EventRow>(
 			this.db
 				.insert(this.events)
@@ -68,7 +97,7 @@ export class EventsRepo {
 					kind: input.kind,
 					stream: input.stream ?? null,
 					origin: input.origin ?? null,
-					payloadJson: sanitizeNulBytes(input.payload),
+					payloadJson: payload,
 				})
 				.returning(),
 		);
@@ -302,6 +331,14 @@ export class EventsRepo {
 		key: string,
 		value: string,
 	): Promise<{ count: number; lastTs: string | null }> {
+		// Payloads are scrubbed on append (warren#8): match the value as it is
+		// stored now, and the raw value for rows stored before that change.
+		const storedValue = (
+			scrubPersistedPayload(sanitizeNulBytes({ [key]: value }), this.envSecretPattern()) as Record<
+				string,
+				unknown
+			>
+		)[key];
 		const column = this.events.payloadJson;
 		const extracted =
 			this.adapter.dialect === "postgres"
@@ -314,7 +351,14 @@ export class EventsRepo {
 					last: sql<string | null>`max(${this.events.ts})`,
 				})
 				.from(this.events)
-				.where(and(eq(this.events.kind, kind), eq(extracted, value))),
+				.where(
+					and(
+						eq(this.events.kind, kind),
+						typeof storedValue === "string" && storedValue !== value
+							? inArray(extracted, [value, storedValue])
+							: eq(extracted, value),
+					),
+				),
 		);
 		return { count: Number(row?.n ?? 0), lastTs: row?.last ?? null };
 	}
