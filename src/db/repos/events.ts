@@ -331,8 +331,8 @@ export class EventsRepo {
 		key: string,
 		value: string,
 	): Promise<{ count: number; lastTs: string | null }> {
-		// Stored payloads are scrubbed on append (warren#8), so match against the
-		// value as it was stored, not the raw caller value.
+		// Payloads are scrubbed on append (warren#8): match the value as it is
+		// stored now, and the raw value for rows stored before that change.
 		const storedValue = (
 			scrubPersistedPayload(sanitizeNulBytes({ [key]: value }), this.envSecretPattern()) as Record<
 				string,
@@ -351,7 +351,14 @@ export class EventsRepo {
 					last: sql<string | null>`max(${this.events.ts})`,
 				})
 				.from(this.events)
-				.where(and(eq(this.events.kind, kind), eq(extracted, storedValue))),
+				.where(
+					and(
+						eq(this.events.kind, kind),
+						typeof storedValue === "string" && storedValue !== value
+							? inArray(extracted, [value, storedValue])
+							: eq(extracted, value),
+					),
+				),
 		);
 		return { count: Number(row?.n ?? 0), lastTs: row?.last ?? null };
 	}

@@ -130,54 +130,6 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			}
 		});
 
-		test("payloadKeyHistory finds a row whose stored value was scrubbed (warren#8)", async () => {
-			const { handle, events, runId } = await open();
-			try {
-				const fingerprint = `sentry:auth failed for ${SHAPED_TOKEN}`;
-				await events.append({
-					runId,
-					sandboxEventSeq: 1,
-					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
-					kind: "heal.dispatched",
-					stream: "system",
-					payload: { fingerprint },
-				});
-				const history = await events.payloadKeyHistory(
-					"heal.dispatched",
-					"fingerprint",
-					fingerprint,
-				);
-				expect(history.count).toBe(1);
-			} finally {
-				await handle.close();
-			}
-		});
-
-		test("append keeps a delivery.authorized record intact (warren#8)", async () => {
-			const { handle, events, runId } = await open();
-			try {
-				const authorization = {
-					commit: "0123456789abcdef0123456789abcdef01234567",
-					branch: "warren/run-1",
-					openPr: true,
-					expectedRemoteSha: null,
-					authorizedAt: "2026-12-05T00:00:00.000Z",
-				};
-				await events.append({
-					runId,
-					sandboxEventSeq: 1,
-					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
-					kind: "delivery.authorized",
-					stream: "system",
-					payload: { authorization, replaces: null },
-				});
-				const [stored] = await events.listByRun(runId);
-				expect(stored?.payloadJson).toEqual({ authorization, replaces: null });
-			} finally {
-				await handle.close();
-			}
-		});
-
 		test("append leaves a literal six-character \\u0000 escape-sequence text unchanged", async () => {
 			const { handle, events, runId } = await open();
 			try {

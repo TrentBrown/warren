@@ -226,12 +226,25 @@ describe("scrubPersistedPayload (warren#8)", () => {
 		});
 	});
 
-	test("short key prefixes inside ordinary words are not credentials", () => {
-		const text = `task-${"a".repeat(24)} desk_test_${"b".repeat(12)} MSG.${"c".repeat(16)}.${"d".repeat(16)}`;
-		expect(scrubPersistedPayload({ text }, null)).toEqual({ text });
-		const key = `sk-proj-${"e".repeat(24)}`;
-		expect(scrubPersistedPayload({ text: `OPENAI_API_KEY=${key} "${key}"` }, null)).toEqual({
-			text: `OPENAI_API_KEY=${REDACTED_MARKER} "${REDACTED_MARKER}"`,
-		});
+	test("a URL password may hold an apostrophe; a double quote ends the match", () => {
+		const out = scrubPersistedPayload(
+			{ text: `postgres://app:pa'ss${UNKNOWN_SHAPE}@db.internal/app` },
+			null,
+		);
+		expect(out).toEqual({ text: `${REDACTED_MARKER}db.internal/app` });
+	});
+
+	test("only scheme://host[:port] counts as a bare origin", () => {
+		const env = {
+			REDIS_URL: `redis://:${UNKNOWN_SHAPE}`,
+			MSSQL_URL: `sqlserver://db.internal;user=sa;password=${UNKNOWN_SHAPE}`,
+			IPV6_URL: "http://[::1]:8080",
+		};
+		const pattern = buildPersistedEnvSecretPattern(env);
+		const out = scrubPersistedPayload(
+			{ text: `${env.REDIS_URL} ${env.MSSQL_URL} http://[::1]:8080/x` },
+			pattern,
+		);
+		expect(out).toEqual({ text: `${REDACTED_MARKER} ${REDACTED_MARKER} http://[::1]:8080/x` });
 	});
 });

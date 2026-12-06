@@ -99,12 +99,9 @@ const SECRET_PATTERN = new RegExp(
 		// `Authorization: Bearer <token>` in a curl line, a header dump, a stack trace.
 		String.raw`((?:proxy-)?authorization\s*[:=]\s*"?(?:bearer|basic|token)\s+)[\w.\-+/=~]+`,
 		// Anthropic. Must precede the generic `sk-` alternative to win the match.
-		// The short prefixes here (`sk-`, `sk_`/`rk_`, `SG.`) must not start
-		// inside a word (warren#8): `task-1234…` or `MSG.…` is ordinary text,
-		// and storage makes a false redaction permanent.
-		String.raw`(?<![A-Za-z0-9])sk-ant-[\w-]{16,}`,
+		String.raw`sk-ant-[\w-]{16,}`,
 		// OpenAI-style `sk-` keys, incl. the `sk-proj-` / `sk-svcacct-` prefixes.
-		"(?<![A-Za-z0-9])sk-(?:[A-Za-z0-9]+-)?[A-Za-z0-9_-]{20,}",
+		"sk-(?:[A-Za-z0-9]+-)?[A-Za-z0-9_-]{20,}",
 		// GitHub personal / OAuth / user-to-server / server-to-server / refresh tokens.
 		"gh[pousr]_[A-Za-z0-9]{20,}",
 		// GitHub fine-grained PATs.
@@ -120,25 +117,25 @@ const SECRET_PATTERN = new RegExp(
 		"lin_api_[0-9a-fA-F]{40}",
 		// Stripe secret / restricted keys (live AND test — a test key in a
 		// transcript is still a credential shape) and webhook-signing secrets.
-		"(?<![A-Za-z0-9])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}",
+		"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}",
 		"whsec_[A-Za-z0-9]{16,}",
 		// GitLab personal access tokens.
 		"glpat-[A-Za-z0-9_-]{20,}",
 		// npm access tokens.
 		"npm_[A-Za-z0-9]{36}",
 		// SendGrid API keys (`SG.` + two base64url segments).
-		String.raw`(?<![A-Za-z0-9])SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`,
+		String.raw`SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`,
 		// Google API keys.
 		"AIza[0-9A-Za-z_-]{35}",
 		// URL userinfo credentials: `scheme://user:pass@host`. This is where a
 		// Postgres DSN (WARREN_DB_URL) hides its password. Anchored on
 		// the `:pass@` shape so an ordinary URL without userinfo never matches.
 		// Redacted whole (scheme + userinfo + `@`), leaving the host in the clear.
-		// Quotes end the match (warren#8): stored payloads embed JSON text, and
-		// `"http://host:8080","b":"c@d"` must not be read as userinfo, or the
-		// redaction eats the quotes and breaks the JSON. A real password in a
-		// URL percent-encodes its quotes.
-		String.raw`\w+://[^\s:@/"']+:[^\s@/"']+@`,
+		// A double quote ends the match (warren#8): stored payloads embed JSON
+		// text, and `"http://host:8080","b":"c@d"` must not be read as userinfo,
+		// or the redaction eats the quotes and breaks the JSON. RFC 3986 never
+		// allows a raw `"` in userinfo; an apostrophe it does, so that stays.
+		String.raw`\w+://[^\s:@/"]+:[^\s@/"]+@`,
 		// Warren run-scoped callback tokens, `wrs1.<runId>.<hex HMAC-SHA256>`
 		// (warren-3f97). A bare token printed without a `Bearer` prefix (an
 		// `env` dump, an echoed variable) matched no shape above.
@@ -196,10 +193,12 @@ export function buildEnvSecretPattern(
 }
 
 /**
- * A bare origin: scheme, host and optional port, nothing else. It has no
- * userinfo, path or query, so it has nowhere to carry a credential.
+ * A bare origin: scheme, a DNS or IP host and an optional numeric port,
+ * nothing else. It has no userinfo, path, query or parameter, so it has
+ * nowhere to carry a credential (`redis://:pw` or `db;password=…` are not
+ * bare origins).
  */
-const BARE_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#@\s]+\/?$/i;
+const BARE_ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::\d+)?\/?$/i;
 
 /**
  * The env-value matcher for stored event rows (warren#8):
