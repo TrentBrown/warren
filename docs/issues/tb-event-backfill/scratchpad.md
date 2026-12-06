@@ -39,3 +39,22 @@ The command resolves the database like `withCliDb`: `WARREN_DB_URL`, else `WARRE
 
 **Alternatives considered:**
 Default to `~/.warren/data` like `warren up` (diverges from `withCliDb` and the container layout); leave it (a silent no-op pass on the wrong file)
+
+## [3] A 30 s per-case timeout for the Postgres backfill suite
+
+[ ] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** MEDIUM
+
+**Reversibility:** Reversible; one constant in `scrub-stored-credentials.test.ts`
+
+**Blast Radius:** the Postgres cases of that test file only
+
+GateReeve Verification round 3 failed one Postgres case ("reads each table's ceiling") at bun's 5 s default timeout while the host load average was 12 to 18; the same file then passed 3 of 3 direct runs. Each Postgres case creates and migrates its own schema through `withDb` before it runs (1 to 4 s per case under that load), so the 5 s budget measured the substrate, not the pass. The Postgres cases now get 30 s; SQLite cases keep the default. This is a test-harness budget, not a product timeout, and not part of the warren#19 fix.
+
+**Triggered by:** Verification round 3 receipt for `bun run test:pg src/db/maintenance/`
+
+**Alternatives considered:**
+Leave the default (flakes on a loaded host); run that case on SQLite only (loses Postgres coverage of per-table ceilings)
