@@ -18,6 +18,8 @@ import { PlanRunDetailPage } from "@/pages/plan-run-detail.tsx";
 import { PlanRunsPage } from "@/pages/plan-runs.tsx";
 import { ProjectDetailPage } from "@/pages/project-detail.tsx";
 import { ProjectsPage } from "@/pages/projects.tsx";
+import { QuestionDetailPage } from "@/pages/question-detail.tsx";
+import { QuestionsPage } from "@/pages/questions.tsx";
 import { RunDetailPage } from "@/pages/run-detail/index.tsx";
 import { RunsPage } from "@/pages/runs.tsx";
 import { SetupLandingRoute, SetupPage } from "@/pages/setup.tsx";
@@ -184,6 +186,24 @@ export function App() {
 								{/* Footer + coming pages. */}
 								<Route path="/events" element={<EventExplorerPage />} />
 								<Route path="/instance" element={<InstancePage />} />
+								{/* Questions inbox (docs/design/questions-inbox.md): every read
+								    is readOperator, so a spectator never reaches these pages. */}
+								<Route
+									path="/questions"
+									element={
+										<OperatorRoute capability="readOperator">
+											<QuestionsPage />
+										</OperatorRoute>
+									}
+								/>
+								<Route
+									path="/questions/:id"
+									element={
+										<OperatorRoute capability="readOperator">
+											<QuestionDetailPage />
+										</OperatorRoute>
+									}
+								/>
 							</Route>
 							<Route path="*" element={<Navigate to="/operations" replace />} />
 						</Routes>

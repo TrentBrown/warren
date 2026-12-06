@@ -29,6 +29,7 @@ const IDS = {
 		prOpen: "run_fx0000000106",
 	},
 	planRun: { id: "plnr_fx0000000001", planId: "pl-fx01", children: [] },
+	questions: { open: "qst_fx0000000001", answered: "qst_fx0000000002" },
 } as unknown as FixtureIds;
 
 const APP_TSX = join(import.meta.dir, "..", "..", "src", "ui", "src", "app.tsx");
@@ -49,6 +50,7 @@ describe("PAGES", () => {
 		expect(byId.get("run-detail")).toBe("/runs/run_fx0000000102");
 		expect(byId.get("plan-run-detail")).toBe("/plan-runs/plnr_fx0000000001");
 		expect(byId.get("project-detail")).toBe("/projects/prj_fx0000000001");
+		expect(byId.get("question-detail")).toBe("/questions/qst_fx0000000001");
 	});
 
 	test("visits login anonymously and every other page with the token", () => {

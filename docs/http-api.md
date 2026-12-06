@@ -7,7 +7,7 @@ This page enumerates every HTTP route registered by warren's `Bun.serve` router.
 
 To refresh: `bun run gen:docs`. To check (CI mode): `bun run gen:docs:check`.
 
-Total routes: **57**.
+Total routes: **63**.
 
 ## /agents
 
@@ -116,6 +116,17 @@ Total routes: **57**.
 | `POST` | `/projects/:id/init` | `initProjectHandler` | warren-166d: server-side `.warren/` writes into the host clone, so a remote CLI can scaffold or migrate a project it cannot see on disk. `admin` matches refresh — an operator-gated mutation. |
 | `POST` | `/projects/:id/config-migrate` | `configMigrateProjectHandler` |  |
 | `DELETE` | `/projects/:id` | `deleteProjectHandler` |  |
+
+## /questions
+
+| Method | Pattern | Handler | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/questions` | `questions` | Questions inbox (docs/design/questions-inbox.md): operator reads, dispatch mutations, never public. |
+| `POST` | `/questions` | `questions` |  |
+| `GET` | `/questions/:id` | `questions` |  |
+| `POST` | `/questions/:id/answer` | `questions` |  |
+| `POST` | `/questions/:id/withdraw` | `questions` |  |
+| `POST` | `/questions/:id/outcome` | `questions` |  |
 
 ## /readyz
 

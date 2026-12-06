@@ -50,6 +50,7 @@ import {
 	runProjectTriggerHandler,
 } from "./projects.ts";
 import { getProjectWarrenConfigHandler } from "./projects.warren-config.ts";
+import { QUESTION_HANDLERS as questions } from "./questions.ts";
 import {
 	authorizeDeliveryHandler,
 	cancelRunHandler,
@@ -396,6 +397,23 @@ const ROUTE_TABLE: readonly RouteEntry[] = [
 		pattern: "/plan-runs/:id/events",
 		policy: "readPublic",
 		build: streamPlanRunEventsHandler,
+	},
+	// Questions inbox (docs/design/questions-inbox.md): operator reads, dispatch mutations, never public.
+	{ method: "GET", pattern: "/questions", policy: "readOperator", build: questions.list },
+	{ method: "POST", pattern: "/questions", policy: "dispatch", build: questions.create },
+	{ method: "GET", pattern: "/questions/:id", policy: "readOperator", build: questions.get },
+	{ method: "POST", pattern: "/questions/:id/answer", policy: "dispatch", build: questions.answer },
+	{
+		method: "POST",
+		pattern: "/questions/:id/withdraw",
+		policy: "dispatch",
+		build: questions.withdraw,
+	},
+	{
+		method: "POST",
+		pattern: "/questions/:id/outcome",
+		policy: "dispatch",
+		build: questions.outcome,
 	},
 ];
 

@@ -41,6 +41,7 @@ This table is the complete inventory. `Approved` means a design is coherent enou
 | [Agent composition and Pi runtime](./agent-composition.md) | `contract` | `approved` | `shipped` | 2026-08-01 |
 | [Automatic run admission](./automatic-run-admission.md) | `contract` | `proposed` | `unscheduled` | 2026-10-02 |
 | [Governed delivery and workspace hygiene](./governed-delivery.md) | `contract` | `approved` | `unscheduled` | 2026-12-02 |
+| [Questions inbox](./questions-inbox.md) | `contract` | `approved` | `unscheduled` | 2026-12-04 |
 | [UI design review rubric](./ui-design-review.md) | `contract` | `approved` | `mixed` | 2026-10-08 |
 | [UI visual gate and baseline approval](./ui-visual-gate.md) | `contract` | `approved` | `mixed` | 2026-10-08 |
 | [Forge contract](./forge-contract.md) | `contract` | `approved` | `shipped` | 2026-08-11 |

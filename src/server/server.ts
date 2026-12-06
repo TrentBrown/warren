@@ -31,6 +31,7 @@ import { NO_AUTH, policyAllows } from "./auth.ts";
 import { errorLogFields, forbidden, methodNotAllowed, notFound, renderError } from "./errors.ts";
 import { applyForwardedProto } from "./forwarded-proto.ts";
 import { buildApiRoutes, isApiPath, isAuthExempt } from "./handlers/index.ts";
+import { questionPageRedirect } from "./handlers/question-page.ts";
 import { bindRequestIdLogger, extractOrGenerateRequestId, stampRequestId } from "./request-id.ts";
 import { jsonResponse, withSecurityHeaders } from "./response.ts";
 import { matchRoute, pathExists } from "./router.ts";
@@ -258,6 +259,11 @@ async function handleRequest(
 			);
 		}
 	}
+
+	// A credential-less browser opening a question link gets the SPA hash
+	// route, never the JSON route's 401 (docs/design/questions-inbox.md §3).
+	const questionPage = questionPageRedirect(request, url);
+	if (questionPage !== null) return withSecurityHeaders(questionPage);
 
 	// The admitted caller, threaded onto the RouteContext below (warren-1ff0).
 	// Stays undefined on auth-exempt paths — the gate never ran there, so

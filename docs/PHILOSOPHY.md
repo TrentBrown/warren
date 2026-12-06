@@ -141,6 +141,19 @@ carries it.
    pay for the API it needs. Deletion is the honest form of
    subtraction. Pi's minimalism began with what it left out.
 
+## Ingest surfaces
+
+Core may own an ingest surface: a typed table plus a `POST` endpoint
+that an outside producer writes to.
+Core stores and shows the rows but reads no meaning into them.
+An absent producer leaves an empty table.
+Each ingest surface obeys these rules:
+
+- Core names no producer and carries no producer-specific field.
+- The shape is a versioned wire contract with a design record.
+- Every route sits behind an existing route policy.
+- Each new surface is a conscious amendment that its design record states.
+
 ## Anti-goals
 
 Things warren does not build into core, each with its escape hatch:

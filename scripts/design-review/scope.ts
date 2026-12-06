@@ -40,6 +40,8 @@ export const PAGE_SOURCES: readonly (readonly [stem: string, pages: readonly str
 	["operations", ["operations"]],
 	["agents", ["agents"]],
 	["event-explorer", ["events"]],
+	["question-detail", ["question-detail"]],
+	["questions", ["questions", "question-detail"]],
 	["instance", ["instance"]],
 	["setup", ["setup"]],
 	["login", ["login"]],
