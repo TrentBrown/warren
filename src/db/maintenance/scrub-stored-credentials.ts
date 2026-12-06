@@ -1,39 +1,21 @@
 /**
- * Credential backfill for rows stored before warren#8 (warren#18).
+ * Credential backfill for rows stored before warren#8 (warren#18). Since
+ * warren#8, `EventsRepo.append` stores `scrubPersistedPayload(payload)` and the
+ * `tool_calls` rollup is extracted from that row. This pass rewrites older
+ * rows the same way: `events.payload_json`, and `tool_calls.command` and
+ * `file_paths` (see `scrub-table-access.ts`).
  *
- * Since warren#8, `EventsRepo.append` scrubs every event payload with
- * {@link scrubPersistedPayload} before the insert, and the `tool_calls`
- * rollup is extracted from that scrubbed row. Rows written earlier are still
- * raw. This pass rewrites them through the same scrub, so stored history
- * matches what a new event gets:
+ * Safe while warren serves: keyset batches by `id`, each table bounded by its
+ * highest id when its pass begins (later rows were scrubbed on insert). A
+ * batch reads outside a transaction, writes only its changed rows in one
+ * short transaction, then sleeps `pauseMs`, so no lock spans batches. Events
+ * are append-only, and the only concurrent `tool_calls` write sets columns
+ * this pass does not touch.
  *
- *   - `events.payload_json`, scrubbed as `append` scrubs it;
- *   - `tool_calls.command` and `tool_calls.file_paths`, the strings the
- *     rollup copied out of a raw payload, scrubbed the same way.
- *
- * ## Safe while warren is serving
- *
- * - Keyset batches by `id`, bounded by the table's highest id when the pass
- *   starts. Rows appended after that were scrubbed on the way in.
- * - Each batch reads outside a transaction, then writes only the changed
- *   rows in one short transaction, then sleeps `pauseMs`, so the server's
- *   own writers get the database between batches. No lock is held across
- *   batches.
- * - Events are append-only, so a row read here is never rewritten by the
- *   server meanwhile. The only concurrent `tool_calls` write sets
- *   `is_error` / `result_bytes`, which this pass does not touch.
- *
- * ## Idempotent and resumable
- *
- * The scrub is idempotent (`[redacted]` matches no shape), so a row scrubbed
- * once is unchanged on the next pass and costs no write. A pass stopped at
- * any point is resumed by running it again; `afterId` skips the rows a
- * reported batch already covered.
- *
- * ## Dry run
- *
- * `dryRun` reads and scrubs in memory and writes nothing. The report holds
- * counts, event kinds and ids only, never a payload value.
+ * Idempotent: `[redacted]` matches no shape, so a scrubbed row is unchanged
+ * next time and costs no write. Resume by rerunning, or with `afterId` from a
+ * reported batch. `dryRun` writes nothing; reports hold counts, kinds and ids,
+ * never a value.
  */
 
 import type { AnyWarrenDb } from "../client.ts";
