@@ -211,4 +211,18 @@ describe("scrubPersistedPayload (warren#8)", () => {
 			text: `${REDACTED_MARKER}/o/r`,
 		});
 	});
+
+	test("URL userinfo redaction stops at quotes, so embedded JSON text stays valid", () => {
+		const json = JSON.stringify({
+			a: "http://host:8080",
+			b: "c@d",
+			url: `https://u:${UNKNOWN_SHAPE}@h`,
+		});
+		const out = scrubPersistedPayload({ text: json }, null) as { text: string };
+		expect(JSON.parse(out.text)).toEqual({
+			a: "http://host:8080",
+			b: "c@d",
+			url: `${REDACTED_MARKER}h`,
+		});
+	});
 });

@@ -58,3 +58,22 @@ Failure inference and spawn-exec detection read rows through `repos`, so the raw
 
 **Alternatives considered:**
 Assert only the expected stored value (the reviewer found that insufficient)
+
+## [4] URL-userinfo shape stops at quotes
+
+[x] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible; one character class
+
+**Blast Radius:** src/observability/event-scrub.ts (shared by storage and the projection)
+
+The URL-userinfo alternative of `SECRET_PATTERN` could match across JSON quotes (`"http://host:8080","b":"c@d"`), which broke an embedded upstream JSON body in a stored provider-error message, so the stored-row classifier lost `upstreamBody` that the raw classification kept. Quotes now end the match. Real URL credentials percent-encode quotes, so only false matches narrow; the projection's corpus tests are unchanged and pass. New tests fail on the old pattern.
+
+**Triggered by:** Boundary review round 1, codex/F1 (classification of structured provider diagnostics after redaction)
+
+**Alternatives considered:**
+Classify provider errors before storage (the classifier runs at reap, long after append); a persistence-only copy of the pattern (two patterns to keep in step)

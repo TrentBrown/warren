@@ -117,6 +117,44 @@ describe("stored-event classification after persistence scrubbing (warren#8)", (
 		expect(stored).not.toContain(UNKNOWN_SHAPE);
 	});
 
+	test("an upstream JSON body is extracted from stored events as it is from raw ones", async () => {
+		// The body carries a credential shape and a `host:port` URL followed by
+		// an `@` later in the JSON; neither may break the stored JSON text.
+		const body = JSON.stringify({
+			type: "error",
+			error: {
+				type: "invalid_request_error",
+				message: `key ${SHAPED_TOKEN} rejected`,
+				endpoint: "http://gateway.internal:8080",
+				contact: "ops@example.invalid",
+			},
+		});
+		const raw: Event[] = [
+			{
+				kind: "state_change",
+				stream: "system",
+				payload: {
+					type: "turn_end",
+					message: { stopReason: "error", errorMessage: `429 ${body}` },
+				},
+			},
+		];
+		await store(raw);
+		const fromStored = await detectTerminalProviderError(ctx.repos, ctx.runId, {
+			envPattern: null,
+		});
+		const fromRaw = classifyTerminalProviderError(
+			raw.map((e) => ({ kind: e.kind, stream: e.stream ?? null, payload: e.payload })),
+			{ envPattern: null },
+		);
+		expect(fromStored).toEqual(fromRaw);
+		expect(fromStored?.httpStatus).toBe(429);
+		expect(fromStored?.upstreamBody).not.toBeNull();
+		expect(fromStored?.upstreamBody).toContain("http://gateway.internal:8080");
+		expect(fromStored?.message).toContain("rejected");
+		expect(await storedText()).not.toContain(SHAPED_TOKEN);
+	});
+
 	test("failure-reason inference still finds a sandbox error line that carried a credential", async () => {
 		const raw: Event[] = [
 			{

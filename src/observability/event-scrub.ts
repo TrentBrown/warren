@@ -131,7 +131,11 @@ const SECRET_PATTERN = new RegExp(
 		// Postgres DSN (WARREN_DB_URL) hides its password. Anchored on
 		// the `:pass@` shape so an ordinary URL without userinfo never matches.
 		// Redacted whole (scheme + userinfo + `@`), leaving the host in the clear.
-		String.raw`\w+://[^\s:@/]+:[^\s@/]+@`,
+		// Quotes end the match (warren#8): stored payloads embed JSON text, and
+		// `"http://host:8080","b":"c@d"` must not be read as userinfo, or the
+		// redaction eats the quotes and breaks the JSON. A real password in a
+		// URL percent-encodes its quotes.
+		String.raw`\w+://[^\s:@/"']+:[^\s@/"']+@`,
 		// Warren run-scoped callback tokens, `wrs1.<runId>.<hex HMAC-SHA256>`
 		// (warren-3f97). A bare token printed without a `Bearer` prefix (an
 		// `env` dump, an echoed variable) matched no shape above.
