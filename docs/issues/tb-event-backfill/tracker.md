@@ -28,7 +28,11 @@
 ## Delivery records
 
 - PR: https://github.com/TrentBrown/warren/pull/20 (base `main`).
-- Comments: see the PR conversation; URLs are added here when posted.
+- PR marked ready for review on 2026-12-06 (not merged).
+- Comments (R13), posted 2026-12-06 at head `3d5acd21`:
+  - warren#18: https://github.com/TrentBrown/warren/issues/18#issuecomment-7461488951
+  - warren#19: https://github.com/TrentBrown/warren/issues/19#issuecomment-7461489882
+  - gatereeve#219 (status): https://github.com/TrentBrown/gatereeve/issues/219#issuecomment-7461491681
 
 ## Pending manual verification
 
