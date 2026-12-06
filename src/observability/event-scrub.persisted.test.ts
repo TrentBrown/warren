@@ -225,4 +225,13 @@ describe("scrubPersistedPayload (warren#8)", () => {
 			url: `${REDACTED_MARKER}h`,
 		});
 	});
+
+	test("short key prefixes inside ordinary words are not credentials", () => {
+		const text = `task-${"a".repeat(24)} desk_test_${"b".repeat(12)} MSG.${"c".repeat(16)}.${"d".repeat(16)}`;
+		expect(scrubPersistedPayload({ text }, null)).toEqual({ text });
+		const key = `sk-proj-${"e".repeat(24)}`;
+		expect(scrubPersistedPayload({ text: `OPENAI_API_KEY=${key} "${key}"` }, null)).toEqual({
+			text: `OPENAI_API_KEY=${REDACTED_MARKER} "${REDACTED_MARKER}"`,
+		});
+	});
 });

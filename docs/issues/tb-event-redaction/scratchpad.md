@@ -77,3 +77,22 @@ The URL-userinfo alternative of `SECRET_PATTERN` could match across JSON quotes 
 
 **Alternatives considered:**
 Classify provider errors before storage (the classifier runs at reap, long after append); a persistence-only copy of the pattern (two patterns to keep in step)
+
+## [5] Fix both round-1 low findings in this PR
+
+[x] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible
+
+**Blast Radius:** src/db/repos/events.ts (payloadKeyHistory), src/observability/event-scrub.ts (four shape prefixes)
+
+claude-code/F2: `payloadKeyHistory` compared a raw caller value with stored, now-scrubbed payloads, so the healer's retry bound could under-count a credential-bearing alert fingerprint; it now scrubs the lookup value the same way. claude-code/F1: the `sk-`, `sk-ant-`, `sk_/rk_(live|test)_` and `SG.` shapes could start inside a word (`task-…`, `MSG.…`), and storage makes that false redaction permanent; they now need a non-alphanumeric boundary. Both have tests; the lookup test fails without the fix.
+
+**Triggered by:** Boundary review round 1, claude-code/F1 and F2 (both low)
+
+**Alternatives considered:**
+Accept both as low risk under the policy defaults (F2 is a regression this PR introduces in a fail-open retry bound, so fixing it is cheap and safer)

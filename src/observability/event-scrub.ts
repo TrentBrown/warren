@@ -99,9 +99,12 @@ const SECRET_PATTERN = new RegExp(
 		// `Authorization: Bearer <token>` in a curl line, a header dump, a stack trace.
 		String.raw`((?:proxy-)?authorization\s*[:=]\s*"?(?:bearer|basic|token)\s+)[\w.\-+/=~]+`,
 		// Anthropic. Must precede the generic `sk-` alternative to win the match.
-		String.raw`sk-ant-[\w-]{16,}`,
+		// The short prefixes here (`sk-`, `sk_`/`rk_`, `SG.`) must not start
+		// inside a word (warren#8): `task-1234…` or `MSG.…` is ordinary text,
+		// and storage makes a false redaction permanent.
+		String.raw`(?<![A-Za-z0-9])sk-ant-[\w-]{16,}`,
 		// OpenAI-style `sk-` keys, incl. the `sk-proj-` / `sk-svcacct-` prefixes.
-		"sk-(?:[A-Za-z0-9]+-)?[A-Za-z0-9_-]{20,}",
+		"(?<![A-Za-z0-9])sk-(?:[A-Za-z0-9]+-)?[A-Za-z0-9_-]{20,}",
 		// GitHub personal / OAuth / user-to-server / server-to-server / refresh tokens.
 		"gh[pousr]_[A-Za-z0-9]{20,}",
 		// GitHub fine-grained PATs.
@@ -117,14 +120,14 @@ const SECRET_PATTERN = new RegExp(
 		"lin_api_[0-9a-fA-F]{40}",
 		// Stripe secret / restricted keys (live AND test — a test key in a
 		// transcript is still a credential shape) and webhook-signing secrets.
-		"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}",
+		"(?<![A-Za-z0-9])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}",
 		"whsec_[A-Za-z0-9]{16,}",
 		// GitLab personal access tokens.
 		"glpat-[A-Za-z0-9_-]{20,}",
 		// npm access tokens.
 		"npm_[A-Za-z0-9]{36}",
 		// SendGrid API keys (`SG.` + two base64url segments).
-		String.raw`SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`,
+		String.raw`(?<![A-Za-z0-9])SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`,
 		// Google API keys.
 		"AIza[0-9A-Za-z_-]{35}",
 		// URL userinfo credentials: `scheme://user:pass@host`. This is where a

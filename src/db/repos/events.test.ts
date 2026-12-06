@@ -130,6 +130,29 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			}
 		});
 
+		test("payloadKeyHistory finds a row whose stored value was scrubbed (warren#8)", async () => {
+			const { handle, events, runId } = await open();
+			try {
+				const fingerprint = `sentry:auth failed for ${SHAPED_TOKEN}`;
+				await events.append({
+					runId,
+					sandboxEventSeq: 1,
+					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
+					kind: "heal.dispatched",
+					stream: "system",
+					payload: { fingerprint },
+				});
+				const history = await events.payloadKeyHistory(
+					"heal.dispatched",
+					"fingerprint",
+					fingerprint,
+				);
+				expect(history.count).toBe(1);
+			} finally {
+				await handle.close();
+			}
+		});
+
 		test("append keeps a delivery.authorized record intact (warren#8)", async () => {
 			const { handle, events, runId } = await open();
 			try {

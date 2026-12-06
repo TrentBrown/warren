@@ -331,6 +331,14 @@ export class EventsRepo {
 		key: string,
 		value: string,
 	): Promise<{ count: number; lastTs: string | null }> {
+		// Stored payloads are scrubbed on append (warren#8), so match against the
+		// value as it was stored, not the raw caller value.
+		const storedValue = (
+			scrubPersistedPayload(sanitizeNulBytes({ [key]: value }), this.envSecretPattern()) as Record<
+				string,
+				unknown
+			>
+		)[key];
 		const column = this.events.payloadJson;
 		const extracted =
 			this.adapter.dialect === "postgres"
@@ -343,7 +351,7 @@ export class EventsRepo {
 					last: sql<string | null>`max(${this.events.ts})`,
 				})
 				.from(this.events)
-				.where(and(eq(this.events.kind, kind), eq(extracted, value))),
+				.where(and(eq(this.events.kind, kind), eq(extracted, storedValue))),
 		);
 		return { count: Number(row?.n ?? 0), lastTs: row?.last ?? null };
 	}
