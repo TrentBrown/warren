@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { SqliteDrizzleDb } from "../../db/client.ts";
 import { DrizzleAdapter } from "../../db/repos/drizzle-adapter.ts";
 import type { AppendEventInput } from "../../db/repos/events.ts";
+import {
+	buildEnvSecretPattern,
+	buildPersistedEnvSecretPattern,
+	scrubPersistedPayload,
+} from "../../observability/event-scrub.ts";
 import { detectRuntimeTerminal } from "../stream/terminal-detect.ts";
 import { classifyTerminalProviderError, detectTerminalProviderError } from "./provider-error.ts";
 import { detectSpawnExecFailure, inferFailureReason } from "./state.ts";
@@ -153,6 +158,33 @@ describe("stored-event classification after persistence scrubbing (warren#8)", (
 		expect(fromStored?.upstreamBody).toContain("http://gateway.internal:8080");
 		expect(fromStored?.message).toContain("rejected");
 		expect(await storedText()).not.toContain(SHAPED_TOKEN);
+	});
+
+	test("a redacted endpoint URL's port is never read as the HTTP status", () => {
+		// The env holds a non-bare endpoint URL (so storage redacts it) whose
+		// port is a 4xx number that precedes the real status in the text.
+		const env = { ANTHROPIC_BASE_URL: "https://gw.example.invalid:443/v1" };
+		const raw = [
+			{
+				kind: "state_change",
+				stream: "system",
+				payload: {
+					type: "turn_end",
+					message: {
+						stopReason: "error",
+						errorMessage: `POST ${env.ANTHROPIC_BASE_URL}/messages failed: 529 overloaded`,
+					},
+				},
+			},
+		];
+		const stored = raw.map((e) => ({
+			...e,
+			payload: scrubPersistedPayload(e.payload, buildPersistedEnvSecretPattern(env)),
+		}));
+		const options = { envPattern: buildEnvSecretPattern(env) };
+		const fromRaw = classifyTerminalProviderError(raw, options);
+		expect(fromRaw?.httpStatus).toBe(529);
+		expect(classifyTerminalProviderError(stored, options)).toEqual(fromRaw);
 	});
 
 	test("failure-reason inference still finds a sandbox error line that carried a credential", async () => {

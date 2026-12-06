@@ -119,3 +119,22 @@ Accept both as low risk under the policy defaults (F2 is a regression this PR in
 
 **Alternatives considered:**
 Keep the anchors and accept the false negatives (security first: no)
+
+## [7] The provider-error classifier parses redacted text
+
+[x] **Promote**
+
+**Answered by:** agent
+
+**Confidence:** HIGH
+
+**Reversibility:** Reversible
+
+**Blast Radius:** src/runs/reap/provider-error.ts (enrichProviderError)
+
+`enrichProviderError` parsed the HTTP status and the upstream JSON body from the raw message and redacted only its output. Stored events are now redacted on append, so a raw-event read and a stored-row read could parse different text: a redacted endpoint URL's port (`:443`) preceding the real status was read as the status from raw text only. The classifier now redacts first, then parses, so both paths parse the same text (the scrub is idempotent) and a secret or redacted port can never be read as the status. Regression test fails without the change.
+
+**Triggered by:** Boundary review round 3, codex/F1 (FM3 ordering dependency)
+
+**Alternatives considered:**
+Classify before append and store the verdict (classification runs at reap, long after append); leave raw-first parsing (keeps the divergence)
