@@ -72,11 +72,16 @@ describe("selective restore after a pass (sqlite file)", () => {
 				ts: "2026-11-01T00:00:01.000Z",
 				toolName: "Bash",
 				command: `git push https://x:${SHAPED_TOKEN}@github.com/x/y`,
-				filePaths: [],
+				filePaths: [`/tmp/${SHAPED_TOKEN}/push.log`],
 				toolUseId: "tu_1",
 			});
 			const before = server.raw
 				.query<StoredRow, []>("SELECT id, payload_json AS payload FROM events ORDER BY id")
+				.all();
+			const toolCallsBefore = server.raw
+				.query<{ command: string; paths: string }, []>(
+					"SELECT command, file_paths AS paths FROM tool_calls ORDER BY id",
+				)
 				.all();
 			server.raw.exec(`VACUUM INTO '${backupPath}'`);
 			// Written after the backup and before the pass: inside each table's
@@ -145,6 +150,7 @@ describe("selective restore after a pass (sqlite file)", () => {
 					"SELECT command, file_paths AS paths FROM tool_calls ORDER BY id",
 				)
 				.all();
+			expect(toolCallRows[0]).toEqual(toolCallsBefore[0]);
 			expect(toolCallRows[0]?.command).toContain(SHAPED_TOKEN);
 			expect(toolCallRows[1]).toEqual({
 				command: "echo between backup and pass",

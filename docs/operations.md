@@ -74,6 +74,8 @@ The command is safe to run while warren is serving. It works in batches of 200 r
    warren db scrub-events
    ```
 
+   If the second dry run still reports changes, run the pass again. A raw row can still arrive above a table's starting id during the pass, for example when a server that just booted copies an older tool call into the rollup from an event it read before the pass scrubbed it.
+
 Each `batch` line names its `table` and `lastId`. To resume an interrupted pass from there, run `warren db scrub-events --table <table> --after-id <lastId>`, then the other table. Running the whole pass again also works, because rows already scrubbed cost no write. An interrupted pass needs no rollback: each batch commits whole, so every row is either still raw or fully scrubbed.
 
 To revert a completed pass, never restore the whole backup: that would drop everything the server wrote since it was taken. Copy back only the columns the pass rewrote, by id, for ids at or below the `throughId` each table reported in the `done` line. The restore is one transaction over every rewritten row, so stop warren first and start it again afterwards: on a large history it would hold the write lock longer than the server waits. On SQLite, with the three placeholders filled in:

@@ -9,23 +9,28 @@
 
 | # | Criterion (short) | Status | Review | Notes |
 |---|-------------------|--------|----|-------|
-| R1 | matches append | IN PROGRESS | - | `scrub-stored-credentials.test.ts`; I-2 |
-| R2 | tool calls | IN PROGRESS | - | `scrub-stored-credentials.test.ts`; I-2 |
-| R3 | idempotent | IN PROGRESS | - | domain and CLI tests; I-2 |
-| R4 | resume and bound | IN PROGRESS | - | `scrub-stored-credentials.test.ts`; I-2 |
-| R5 | dry run prints no value | IN PROGRESS | - | domain and CLI tests; I-2 |
-| R6 | short transactions, live writer | IN PROGRESS | - | live-writer test; I-2 |
-| R7 | warning and usage errors | IN PROGRESS | - | `db-scrub-events.test.ts`; I-2 |
-| R8 | close completes | IN PROGRESS | - | `client.close.test.ts`; red on old code; I-1 |
-| R9 | open waits | IN PROGRESS | - | `client.close.test.ts`; red on old pragma order; I-1 |
-| R10 | race gone | IN PROGRESS | - | harness 20/200 old, 0/200 fixed; loops pending; I-1 |
-| R11 | gates and hosted CI | NOT STARTED | - | I-2 |
-| R12 | Playpen procedure | NOT STARTED | - | PR body; I-2 |
-| R13 | issue comments | NOT STARTED | - | I-2 |
-| R14 | PR open, ready, base main, unmerged | NOT STARTED | - | I-2 |
-| R15 | selective restore keeps writes | IN PROGRESS | - | `scrub-stored-credentials.restore.test.ts`; I-2 |
+| R1 | matches append | IN REVIEW | PR #20 | `scrub-stored-credentials.test.ts`; I-2 |
+| R2 | tool calls | IN REVIEW | PR #20 | `scrub-stored-credentials.test.ts`; I-2 |
+| R3 | idempotent | IN REVIEW | PR #20 | domain, `.sqlite` and CLI tests; I-2 |
+| R4 | resume, mid-batch failure, bound | IN REVIEW | PR #20 | `scrub-stored-credentials.test.ts`, `.sqlite.test.ts`; I-2 |
+| R5 | dry run writes nothing, prints no value | IN REVIEW | PR #20 | domain and CLI tests, 4 secrets each; I-2 |
+| R6 | short transactions, live writer, both dialects | IN REVIEW | PR #20 | `.sqlite.test.ts` contention tests; Postgres row-lock test; `test:pg` receipt; I-2 |
+| R7 | warning and usage errors | IN REVIEW | PR #20 | `db-scrub-events.test.ts`; I-2 |
+| R8 | close completes | IN REVIEW | PR #20 | `client.close.test.ts`; red runs in `evidence/red-runs.sh` receipt; I-1 |
+| R9 | open waits | IN REVIEW | PR #20 | `client.close.test.ts`; red run in `evidence/red-runs.sh` receipt; I-1 |
+| R10 | race gone | IN REVIEW | PR #20 | `evidence/red-runs.sh` (old, at least 10 of 200) and `evidence/final-runs.sh` (0 of 200, 20 cycles, 10 test runs) receipts; `verification.md`; I-1 |
+| R11 | gates and hosted CI | IN REVIEW | PR #20 | pre-commit `check:all` 12/12 per commit; hosted CI bound by the final `ci` Verification; I-2 |
+| R12 | procedure | IN REVIEW | PR #20 | PR body and `verification.md` (same text), `docs/operations.md`; I-2 |
+| R13 | issue comments | IN REVIEW | PR #20 | URLs below; I-2 |
+| R14 | PR open, ready, base main, unmerged | IN REVIEW | PR #20 | https://github.com/TrentBrown/warren/pull/20; I-2 |
+| R15 | selective restore keeps writes | IN REVIEW | PR #20 | `scrub-stored-credentials.restore.test.ts`; I-2 |
+
+## Delivery records
+
+- PR: https://github.com/TrentBrown/warren/pull/20 (base `main`).
+- Comments: see the PR conversation; URLs are added here when posted.
 
 ## Pending manual verification
 
 After merge and deploy, with Trent's go-ahead: the Playpen dry run and pass
-(PR description).
+(`verification.md`, PR description).

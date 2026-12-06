@@ -10,6 +10,10 @@ import { parseScrubEventsFlags, runScrubEvents } from "./db-scrub-events.ts";
 // Fabricated values. None is a real credential.
 const SHAPED_TOKEN = `ghp_${"B".repeat(36)}`;
 const ENV_SECRET = "server-token-0123456789abcdef";
+const KEY_SECRET = "opaque-header-value";
+const USERINFO_SECRET = "hunter2hunter2cli";
+/** The 4 distinct fabricated secrets the seeded rows carry, one per credential form. */
+const SECRETS = [SHAPED_TOKEN, ENV_SECRET, KEY_SECRET, USERINFO_SECRET];
 
 function capture(env: EnvLike): { context: CliContext; out: string[]; err: string[] } {
 	const out: string[] = [];
@@ -84,7 +88,7 @@ function writeCountingOpen() {
 	return { open, writes: () => writes };
 }
 
-/** A file database holding one run with three raw (pre-warren#8) event rows. */
+/** A file database holding one run with five raw (pre-warren#8) event rows, 4 of them carrying a secret. */
 async function seedDb(path: string): Promise<void> {
 	const db = await openDatabase({ path });
 	try {
@@ -105,6 +109,8 @@ async function seedDb(path: string): Promise<void> {
 		const payloads = [
 			{ text: `pushed with ${SHAPED_TOKEN}` },
 			{ text: `env ${ENV_SECRET}` },
+			{ headers: { authorization: KEY_SECRET } },
+			{ text: `clone https://x:${USERINFO_SECRET}@github.com/a/b` },
 			{ text: "clean" },
 		];
 		for (const [i, payloadJson] of payloads.entries()) {
@@ -150,16 +156,15 @@ describe("runScrubEvents", () => {
 			const done = output.at(-1);
 			expect(done).toMatchObject({ event: "done", ok: true, dryRun: true });
 			expect(done?.tables).toMatchObject([
-				{ table: "events", scanned: 3, changed: 2, runs: 1, byKind: { stdout: 2 } },
+				{ table: "events", scanned: 5, changed: 4, runs: 1, byKind: { stdout: 4 } },
 				{ table: "tool_calls", scanned: 0, changed: 0 },
 			]);
-			expect(out.join("")).not.toContain(SHAPED_TOKEN);
-			expect(out.join("")).not.toContain(ENV_SECRET);
+			for (const secret of SECRETS) expect(out.join("")).not.toContain(secret);
 
-			// Nothing was written: a real pass still finds both rows.
+			// Nothing was written: a real pass still finds the 4 rows.
 			const again = capture(env);
 			await runScrubEvents(again.context, { table: "events" }, { sleep: async () => {} });
-			expect(lines(again.out).at(-1)?.tables).toMatchObject([{ changed: 2 }]);
+			expect(lines(again.out).at(-1)?.tables).toMatchObject([{ changed: 4 }]);
 		});
 	});
 
@@ -186,12 +191,14 @@ describe("runScrubEvents", () => {
 				["events", 1],
 				["events", 1],
 				["events", 1],
+				["events", 1],
+				["events", 1],
 			]);
 
 			const second = capture(env);
 			await runScrubEvents(second.context, {}, { sleep: async () => {} });
 			expect(lines(second.out).at(-1)?.tables).toMatchObject([
-				{ table: "events", scanned: 3, changed: 0 },
+				{ table: "events", scanned: 5, changed: 0 },
 				{ table: "tool_calls", changed: 0 },
 			]);
 
@@ -204,6 +211,8 @@ describe("runScrubEvents", () => {
 				expect(stored).toEqual([
 					{ text: "pushed with [redacted]" },
 					{ text: "env [redacted]" },
+					{ headers: { authorization: "[redacted]" } },
+					{ text: "clone [redacted]github.com/a/b" },
 					{ text: "clean" },
 				]);
 			} finally {
