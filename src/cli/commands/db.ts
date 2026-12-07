@@ -66,7 +66,7 @@ import type { PostgresWarrenDb, SqliteWarrenDb } from "../../db/client.ts";
 import * as pgSchema from "../../db/schema/postgres.ts";
 import * as sqliteSchema from "../../db/schema/sqlite.ts";
 import type { CliContext } from "../output.ts";
-import { writeJsonLine } from "../output.ts";
+import { writeResult } from "../output.ts";
 
 /**
  * Default chunk size for pg insert batches. node-postgres binds one
@@ -227,6 +227,6 @@ export async function runMigrateToPostgres(
 		);
 	}
 
-	writeJsonLine(context.stdio.stdout, { ok: true, tables });
+	writeResult(context, { ok: true, tables });
 	return { exitCode: 0, tables };
 }

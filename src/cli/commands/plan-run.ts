@@ -26,11 +26,11 @@ import type { CliContext } from "../output.ts";
 import {
 	commandFailure,
 	EXIT_SERVER_UNREACHABLE,
-	EXIT_USAGE,
-	exitCodeForError,
-	formatError,
+	isJsonMode,
+	usageFailure,
+	writeResult,
 } from "../output.ts";
-import { createRenderer, type PlanRunOutput, type PlanRunRenderer } from "../plan-run-renderer.ts";
+import { type PlanRunOutput, type PlanRunRenderer, rendererFor } from "../plan-run-renderer.ts";
 import { guardRemotePlanRun, probeOrReport } from "./probe.ts";
 import { type RemoteTailDeps, tailOutcomeExit, tailWithDetach } from "./remote-tail.ts";
 
@@ -110,14 +110,14 @@ export async function runPlanRun(
 ): Promise<PlanRunResult> {
 	const usage = validatePlanRunArgs(args);
 	if (usage !== undefined) {
-		context.stdio.stderr.write(`warren: ${usage}\n`);
-		return { exitCode: EXIT_USAGE };
+		return { exitCode: usageFailure(context, usage) };
 	}
 	if (!(await probeOrReport(context, deps.client, deps.probeTimeoutMs))) {
 		return { exitCode: EXIT_SERVER_UNREACHABLE };
 	}
 
-	const renderer = createRenderer(args.output ?? "ndjson", context.stdio.stdout);
+	const output = args.output ?? "ndjson";
+	const renderer = rendererFor(output, context);
 
 	let planRunId: string;
 	try {
@@ -132,10 +132,14 @@ export async function runPlanRun(
 			...(args.maxCostUsd !== undefined ? { maxCostUsd: args.maxCostUsd } : {}),
 		});
 		planRunId = created.planRun.id;
-		renderer.dispatched(created.planRun, created.children);
+		if (output === "json" && !args.follow) {
+			// --no-follow: the dispatch is the whole job, so it is the result.
+			writeResult(context, { planRun: created.planRun, children: created.children });
+		} else {
+			renderer.dispatched(created.planRun, created.children);
+		}
 	} catch (err) {
-		context.stdio.stderr.write(`warren: ${formatError(err)}\n`);
-		return { exitCode: exitCodeForError(err) };
+		return { exitCode: commandFailure(context, err).exitCode };
 	}
 
 	if (!args.follow) {
@@ -167,6 +171,9 @@ async function tailUntilTerminal(
 		exit: deps.exit,
 	});
 
+	if (outcome.kind === "detached" && isJsonMode(context)) {
+		writeResult(context, { planRunId, detached: true });
+	}
 	if (outcome.kind !== "completed") {
 		return { exitCode: tailOutcomeExit(context, outcome), planRunId };
 	}
@@ -187,8 +194,8 @@ async function resolveTerminal(
 		renderer.terminal(planRunId, state);
 		return { exitCode: state === "succeeded" ? 0 : 1, planRunId, state };
 	} catch (err) {
-		context.stdio.stderr.write(`warren: failed to read plan-run state: ${formatError(err)}\n`);
-		return { exitCode: exitCodeForError(err), planRunId };
+		const prefix = "warren: failed to read plan-run state: ";
+		return { exitCode: commandFailure(context, err, { prefix }).exitCode, planRunId };
 	}
 }
 
@@ -202,7 +209,7 @@ export async function runPlanCancel(
 
 	try {
 		const result = await deps.client.cancelPlanRun(args.planRunId);
-		const renderer = createRenderer(args.output ?? "ndjson", context.stdio.stdout);
+		const renderer = rendererFor(args.output ?? "ndjson", context);
 		renderer.cancelled(result);
 		return { exitCode: 0, planRunId: args.planRunId };
 	} catch (err) {

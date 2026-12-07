@@ -41,7 +41,7 @@ import { doctorLocalRuntimeCheck } from "../../runtime/local/diagnostics/local-r
 import { resolveRuntimeKind } from "../../runtime/registry.ts";
 import type { SandboxGitPreflightResult } from "../../sandbox/git-preflight.ts";
 import type { CliContext, EnvLike } from "../output.ts";
-import { writeJsonLine } from "../output.ts";
+import { isJsonMode, writeJsonLine, writeResult } from "../output.ts";
 
 export type DoctorCheck = DiagnosticCheck;
 
@@ -186,11 +186,17 @@ export function emitDoctorReport(
 	context: CliContext,
 	checks: readonly DoctorCheck[],
 ): { readonly exitCode: number; readonly checks: readonly DoctorCheck[] } {
-	for (const check of checks) {
-		writeJsonLine(context.stdio.stdout, check);
+	const allOk = checks.every((c) => c.ok);
+	if (isJsonMode(context)) {
+		// warren#22: one `result` record; a failed check is a reported state,
+		// not a command failure, so it stays a result with exit 1.
+		writeResult(context, { ok: allOk, checks });
+	} else {
+		for (const check of checks) {
+			writeJsonLine(context.stdio.stdout, check);
+		}
 	}
 
-	const allOk = checks.every((c) => c.ok);
 	if (!allOk) {
 		context.stdio.stderr.write("warren: one or more checks failed\n");
 	}

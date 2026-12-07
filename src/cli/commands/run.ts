@@ -34,18 +34,25 @@ import { WarrenClientError } from "../../client/errors.ts";
 import type { WaitForRunOptions } from "../../client/index.ts";
 import type { RunRow } from "../../client/types.ts";
 import { isTerminalRunState, type RunTerminalState } from "../../core/wire.ts";
+import { errorBody, errorRecord } from "../json-contract.ts";
 import type { CliContext } from "../output.ts";
 import {
+	commandFailure,
 	EXIT_RUN_FAILED,
 	EXIT_SERVER_UNREACHABLE,
 	EXIT_SUCCESS,
-	EXIT_USAGE,
-	exitCodeForError,
+	emitEvent,
+	emitProgress,
 	formatError,
 	outputMode,
+	recordCommand,
+	usageFailure,
 	writeJsonLine,
+	writeRecord,
+	writeResult,
 } from "../output.ts";
 import { renderEventLine, terminalGlyph } from "../plan-run-renderer.ts";
+import { advanceCursor, formatCursor, type TailCursor } from "../tail-cursor.ts";
 import { probeOrReport } from "./probe.ts";
 import { type RemoteTailDeps, tailOutcomeExit, tailWithDetach } from "./remote-tail.ts";
 
@@ -122,8 +129,7 @@ export async function runRun(
 		args.rescueFrom === undefined &&
 		(args.agent === "" || args.project === "" || args.prompt === "")
 	) {
-		context.stdio.stderr.write("warren: agent, project, and --prompt are all required\n");
-		return { exitCode: EXIT_USAGE };
+		return { exitCode: usageFailure(context, "agent, project, and --prompt are all required") };
 	}
 
 	if (!(await probeOrReport(context, deps.client, deps.probeTimeoutMs))) {
@@ -162,11 +168,16 @@ export async function runRun(
 			context.stdio.stdout.write(
 				`▶ run ${runId} dispatched — agent ${spawned.run.agentName}, project ${spawned.run.projectId}\n`,
 			);
+		} else {
+			emitProgress(context, "spawned", {
+				runId,
+				agent: spawned.run.agentName,
+				project: spawned.run.projectId,
+				sandboxId: spawned.sandbox.id,
+			});
 		}
-		// json mode stays silent until the single final document.
 	} catch (err) {
-		context.stdio.stderr.write(`warren: ${formatError(err)}\n`);
-		return { exitCode: exitCodeForError(err) };
+		return { exitCode: commandFailure(context, err).exitCode };
 	}
 
 	return tailUntilTerminal(context, deps, runId);
@@ -182,6 +193,9 @@ async function tailUntilTerminal(
 	deps: RunDeps,
 	runId: string,
 ): Promise<RunResult> {
+	// Position of the last event, so json-mode event records carry a cursor
+	// `warren tail --after` accepts (warren#22).
+	let cursor: TailCursor | null = null;
 	const outcome = await tailWithDetach({
 		context,
 		detachHint:
@@ -194,7 +208,11 @@ async function tailUntilTerminal(
 				context.stdio.stdout.write(`${renderEventLine(event)}\n`);
 				return;
 			}
-			if (mode === "json") return; // stream suppressed; one final document
+			if (mode === "json") {
+				cursor = advanceCursor(cursor, event);
+				emitEvent(context, runId, formatCursor(cursor), event);
+				return;
+			}
 			writeJsonLine(context.stdio.stdout, {
 				event: "run.event",
 				runId,
@@ -210,6 +228,13 @@ async function tailUntilTerminal(
 	});
 
 	if (outcome.kind === "detached") {
+		if (outputMode(context) === "json") {
+			writeResult(context, {
+				runId,
+				detached: true,
+				cursor: cursor === null ? null : formatCursor(cursor),
+			});
+		}
 		return { exitCode: tailOutcomeExit(context, outcome), runId };
 	}
 	if (outcome.kind === "error") {
@@ -250,8 +275,8 @@ async function resolveTerminal(
 		if (isWaitTimeout(err)) {
 			return emitStreamEnded(context, deps, runId, err, reason);
 		}
-		context.stdio.stderr.write(`warren: failed to read run state: ${formatError(err)}\n`);
-		return { exitCode: exitCodeForError(err), runId };
+		const failed = commandFailure(context, err, { prefix: "warren: failed to read run state: " });
+		return { exitCode: failed.exitCode, runId };
 	}
 }
 
@@ -273,7 +298,8 @@ function emitTerminal(context: CliContext, runId: string, run: RunRow): RunResul
 		const pr = run.prUrl !== null && run.prUrl !== "" ? ` — ${run.prUrl}` : "";
 		context.stdio.stdout.write(`${terminalGlyph(state)} run ${runId} ${state}${pr}\n`);
 	} else if (mode === "json") {
-		context.stdio.stdout.write(`${JSON.stringify(final, null, 2)}\n`);
+		const { event: _tag, ...data } = final;
+		writeResult(context, data);
 	} else {
 		writeJsonLine(context.stdio.stdout, final);
 	}
@@ -318,8 +344,17 @@ async function emitStreamEnded(
 		);
 		context.stdio.stderr.write(`warren: ${err.message}\n`);
 	} else if (mode === "json") {
-		context.stdio.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+		// Not terminal in time: the command could not report a terminal
+		// state, so the contract's terminal record is an `error`.
 		context.stdio.stderr.write(`warren: ${err.message}\n`);
+		const stateBit = lastState !== null ? ` (last state: ${lastState})` : "";
+		writeRecord(
+			context,
+			errorRecord(recordCommand(context), EXIT_RUN_FAILED, {
+				...errorBody(err, false),
+				message: `run ${runId} is not terminal yet${stateBit}: ${err.message}`,
+			}),
+		);
 	} else {
 		writeJsonLine(context.stdio.stdout, payload);
 		context.stdio.stderr.write(`warren: ${err.message}\n`);

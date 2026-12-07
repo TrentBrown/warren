@@ -19,11 +19,15 @@ import type {
 	PlanRunState,
 	RunEvent,
 } from "../client/types.ts";
-import type { WriteSink } from "./output.ts";
-import { formatDurationMs, writeJsonLine } from "./output.ts";
+import type { CliContext, WriteSink } from "./output.ts";
+import { emitEvent, emitProgress, formatDurationMs, writeJsonLine, writeResult } from "./output.ts";
+import { advanceCursor, formatCursor, type TailCursor } from "./tail-cursor.ts";
 
-/** Output mode for the `plan` command family. Default is `ndjson`. */
-export type PlanRunOutput = "ndjson" | "pretty";
+/**
+ * Output mode for the `plan` command family. Default is `ndjson`; `json` is
+ * the warren.cli/v1 contract (the same as the global `--json`, warren#22).
+ */
+export type PlanRunOutput = "ndjson" | "json" | "pretty";
 
 /**
  * The surface the `plan` commands render through. Both the NDJSON and pretty
@@ -36,9 +40,49 @@ export interface PlanRunRenderer {
 	cancelled(result: CancelPlanRunResponse): void;
 }
 
-/** Resolve a renderer for the requested output mode. */
-export function createRenderer(output: PlanRunOutput, sink: WriteSink): PlanRunRenderer {
+/** Resolve a renderer for a stream output mode (json goes through {@link rendererFor}). */
+export function createRenderer(
+	output: Exclude<PlanRunOutput, "json">,
+	sink: WriteSink,
+): PlanRunRenderer {
 	return output === "pretty" ? createPrettyRenderer(sink) : createNdjsonRenderer(sink);
+}
+
+/** Resolve the renderer for any `plan` output mode, json included. */
+export function rendererFor(output: PlanRunOutput, context: CliContext): PlanRunRenderer {
+	return output === "json"
+		? createJsonRenderer(context)
+		: createRenderer(output, context.stdio.stdout);
+}
+
+/**
+ * warren.cli/v1 renderer (warren#22): `dispatched` is a `progress` record,
+ * each child event an `event` record with a cursor for that child run (a
+ * valid `warren tail <runId> --after` value), and the terminal state or the
+ * cancellation a `result` record.
+ */
+export function createJsonRenderer(context: CliContext): PlanRunRenderer {
+	const cursors = new Map<string, TailCursor>();
+	return {
+		dispatched(planRun, children) {
+			emitProgress(context, "dispatched", { planRun, children });
+		},
+		event(event) {
+			const cursor = advanceCursor(cursors.get(event.runId) ?? null, event);
+			cursors.set(event.runId, cursor);
+			emitEvent(context, event.runId, formatCursor(cursor), event);
+		},
+		terminal(planRunId, state) {
+			writeResult(context, { planRunId, state });
+		},
+		cancelled(result) {
+			writeResult(context, {
+				planRun: result.planRun,
+				cancelledChild: result.cancelledChild,
+				alreadyTerminal: result.alreadyTerminal,
+			});
+		},
+	};
 }
 
 /** NDJSON renderer: one JSON object per line (pipeline parity). */

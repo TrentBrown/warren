@@ -220,6 +220,13 @@ export interface StreamRunEventsOptions {
 	follow?: boolean;
 	/** Replay starting just after this `sandboxEventSeq`. */
 	sinceSeq?: number;
+	/**
+	 * Bounded, non-streaming read (`?limit=N`, warren-17c1): at most `limit`
+	 * events with `seq > sinceSeq`, every stored row including events that
+	 * share a `seq`, then the response closes. The server ignores `follow`
+	 * when `limit` is set. `warren tail` pages with it (warren#22).
+	 */
+	limit?: number;
 	/** External abort signal — closes the underlying HTTP body. */
 	signal?: AbortSignal;
 }

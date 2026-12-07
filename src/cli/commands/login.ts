@@ -23,7 +23,7 @@
 
 import { saveWarrenClientConfigToFile } from "../../client/config-file.ts";
 import type { WarrenClient, WarrenClientConfig } from "../../client/index.ts";
-import { type CliContext, commandFailure, writeResult } from "../output.ts";
+import { type CliContext, commandFailure, usageFailure, writeResult } from "../output.ts";
 
 export interface LoginArgs {
 	/** Base URL override; falls through env → config file → default. */
@@ -56,10 +56,8 @@ export async function runLogin(
 		const base = deps.resolveConfig({ url: args.url, token: args.token });
 		const token = await resolveToken(context, deps, args);
 		if (token === undefined) {
-			context.stdio.stderr.write(
-				"warren: no token supplied — pass --token, set WARREN_API_TOKEN, or pipe it on stdin\n",
-			);
-			return { exitCode: 2 };
+			const msg = "no token supplied — pass --token, set WARREN_API_TOKEN, or pipe it on stdin";
+			return { exitCode: usageFailure(context, msg) };
 		}
 		const config: WarrenClientConfig = { baseUrl: base.baseUrl, token };
 

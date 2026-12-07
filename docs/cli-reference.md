@@ -15,6 +15,7 @@ Total commands: **23**.
 | --- | --- |
 | `-V, --version` | output the version number |
 | `--output <mode>` | global output mode: ndjson\|json\|pretty (default ndjson; agents script against ndjson/json, pretty is the human opt-in) |
+| `--json` | print warren.cli/v1 JSON records, one per line (same as --output json). Each stdout line is one JSON object `{schema: "warren.cli/v1", type, command, ...}`, where `command` is the full command path. `type` is `result` (`data`), `error` (`exitCode`, `error: {code, message, hint?}`), `event` (`runId`, `cursor`, `data`: the run event unchanged) or `progress` (`stage`, `data`). A one-shot command prints exactly 1 `result` or `error` record; a streaming command prints `progress` and `event` records, then exactly 1 `result` or `error` (none only when the process is killed). `result` means the command did its job; it can still exit non-zero (`wait` on a failed run, `doctor` with a failed check). `error.exitCode` equals the process exit code, and exit codes are unchanged (see Exit codes). `error.code` is the error's own code where it has one (server envelope codes, `warren_unreachable`, `wait_timeout`, `validation_error`), otherwise `usage_error` (exit 2) or `command_failed`. Commander parse errors also print an `error` record when `--json` or `--output json` is on the command line; `--help` and `--version` print text. v1 may add fields; existing fields keep their meaning. Each command's records are listed under it. Guide: [cli-json-output.md](cli-json-output.md). |
 | `-h, --help` | print command help (commander built-in) |
 
 Every remote-capable command also accepts `--url <url>` / `--token <token>`, listed per command below. Resolution precedence everywhere: flags > env > client config file > built-in default.
@@ -33,6 +34,8 @@ Every remote-capable command also accepts `--url <url>` / `--token <token>`, lis
 
 register a project on the warren server (POST /projects)
 
+**`--json`:** one `result` record; `data`: `{ok, project: {id, gitUrl, localPath, defaultBranch, addedAt}}`. Failures end with an `error` record.
+
 ```bash
 warren add-project [options] <git-url>
 ```
@@ -50,6 +53,8 @@ warren add-project [options] <git-url>
 ### `warren run`
 
 dispatch a one-shot run against the warren server, tail events as NDJSON, and exit
+
+**`--json`:** `progress` records (`stage`: `spawned`), `event` records with `cursor`, then one `result` record; `data`: `{runId, state, failureReason, prUrl}; after a SIGINT detach: {runId, detached, cursor}`. Failures end with an `error` record. Exit 1 unless the run succeeded. A run that is not terminal in time ends with an `error` record (`wait_timeout`). Each `event` record's `cursor` is a valid `warren tail <runId> --after` value.
 
 ```bash
 warren run [options] [agent] [project]
@@ -78,6 +83,8 @@ warren run [options] [agent] [project]
 
 scaffold a .warren/ directory (triggers.yaml + config.yaml) in a project repo
 
+**`--json`:** one `result` record; `data`: `{ok, scaffolded: {project | root, files, defaultRole}}`. Failures end with an `error` record.
+
 ```bash
 warren init [options]
 ```
@@ -104,6 +111,8 @@ warren config [options] [command]
 
 convert legacy .warren/defaults.json into the warren-5840 YAML layout (config.yaml + preview.yaml)
 
+**`--json`:** one `result` record; `data`: `{ok, migrated: {project | root, removed, written, previewHoisted}}`. Failures end with an `error` record.
+
 ```bash
 warren config migrate [options]
 ```
@@ -118,6 +127,8 @@ warren config migrate [options]
 ### `warren doctor`
 
 check the client's view of a warren server (reachable? auth valid? version match?)
+
+**`--json`:** one `result` record; `data`: `{ok, checks: [{name, ok, message, hint?}]}`. Failures end with an `error` record.
 
 ```bash
 warren doctor [options]
@@ -145,6 +156,8 @@ warren db [options] [command]
 
 one-shot copy of a SQLite warren.db into a Postgres database
 
+**`--json`:** one `result` record; `data`: `{ok, tables}`. Failures end with an `error` record.
+
 ```bash
 warren db migrate-to-postgres [options]
 ```
@@ -157,6 +170,8 @@ warren db migrate-to-postgres [options]
 ### `warren db scrub-events`
 
 scrub credentials from event rows stored before warren#8 (run with the server's env)
+
+**`--json`:** `progress` records (`stage`: `start`, `batch`), then one `result` record; `data`: `{ok, dryRun, tables}`. Failures end with an `error` record.
 
 ```bash
 warren db scrub-events [options]
@@ -184,6 +199,8 @@ warren plan [options] [command]
 
 dispatch a serial plan-run against a remote warren and tail events as NDJSON
 
+**`--json`:** `progress` records (`stage`: `dispatched`), `event` records with `cursor`, then one `result` record; `data`: `{planRunId, state}; with --no-follow: {planRun, children}; after a SIGINT detach: {planRunId, detached}`. Failures end with an `error` record. Each `event` record's `cursor` belongs to that child run (`runId`) and is a valid `warren tail <runId> --after` value.
+
 ```bash
 warren plan run [options] [plan-id]
 ```
@@ -203,13 +220,15 @@ warren plan run [options] [plan-id]
 | `--model <name>` |  |  | per-run override of agent frontmatter.model |
 | `--max-cost-usd <usd>` |  |  | per-child USD spend cap applied to every child dispatch |
 | `--no-follow` |  |  | dispatch and exit without tailing events |
-| `--output <mode>` |  | `"ndjson"` | output mode: ndjson (default) or pretty |
+| `--output <mode>` |  | `"ndjson"` | output mode: ndjson (default), json or pretty |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
 
 ### `warren plan cancel`
 
 cancel a remote plan-run and its in-flight child run
+
+**`--json`:** one `result` record; `data`: `{planRun, cancelledChild, alreadyTerminal}`. Failures end with an `error` record.
 
 ```bash
 warren plan cancel [options] <plan-run-id>
@@ -221,13 +240,15 @@ warren plan cancel [options] <plan-run-id>
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
-| `--output <mode>` |  | `"ndjson"` | output mode: ndjson (default) or pretty |
+| `--output <mode>` |  | `"ndjson"` | output mode: ndjson (default), json or pretty |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
 
 ### `warren plan status`
 
 render a plan-run's child-state table with per-child cost + duration
+
+**`--json`:** one `result` record; `data`: `{planRun, children, runs}`. Failures end with an `error` record.
 
 ```bash
 warren plan status [options] <plan-run-id>
@@ -239,13 +260,15 @@ warren plan status [options] <plan-run-id>
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
-| `--output <mode>` |  | `"ndjson"` | output mode: ndjson (default) or pretty |
+| `--output <mode>` |  | `"ndjson"` | output mode: ndjson (default), json or pretty |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
 
 ### `warren plan list`
 
 list plan-runs, optionally filtered by project / state
+
+**`--json`:** one `result` record; `data`: `{planRuns: [...]}`. Failures end with an `error` record.
 
 ```bash
 warren plan list [options]
@@ -255,13 +278,15 @@ warren plan list [options]
 | --- | --- | --- | --- |
 | `--project <id>` |  |  | only plan-runs for this project (prj_xxx) |
 | `--state <state>` |  |  | only plan-runs in this state (queued\|running\|succeeded\|failed\|cancelled) |
-| `--output <mode>` |  | `"ndjson"` | output mode: ndjson (default) or pretty |
+| `--output <mode>` |  | `"ndjson"` | output mode: ndjson (default), json or pretty |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
 
 ### `warren projects`
 
 list the projects registered on the warren server (GET /projects)
+
+**`--json`:** one `result` record; `data`: `{projects: [{id, gitUrl, defaultBranch}]}`. Failures end with an `error` record.
 
 ```bash
 warren projects [options]
@@ -275,6 +300,8 @@ warren projects [options]
 ### `warren show`
 
 render a run's detail (GET /runs/:id; json mode is the raw run document)
+
+**`--json`:** one `result` record; `data`: `the run document (--summary: the run summary)`. Failures end with an `error` record.
 
 ```bash
 warren show [options] <run-id>
@@ -293,6 +320,8 @@ warren show [options] <run-id>
 ### `warren wait`
 
 poll a run to its terminal state (SDK waitForRun; exit 0 on succeeded)
+
+**`--json`:** one `result` record; `data`: `the terminal run document (--summary: the run summary); exit 1 unless succeeded`. Failures end with an `error` record.
 
 ```bash
 warren wait [options] <run-id>
@@ -313,6 +342,8 @@ warren wait [options] <run-id>
 
 stream a run's events (GET /runs/:id/events; SIGINT detaches, exit 130)
 
+**`--json`:** `event` records with `cursor`, then one `result` record; `data`: `{runId, cursor, events, follow, detached}`. Failures end with an `error` record. Reads bounded pages (`GET /runs/:id/events?since=&limit=`) in every output mode, polling about once a second until the run is terminal plus one more interval. `cursor` is an opaque string (usually `<seq>:<id>`): pass it to `--after` to resume (a bare `<seq>` also works, like `--from-seq`). Resuming emits each event once, including events that share a `seq` and events stored late, except an event stored after 17 or more newer events of the run (the accepted bound). The terminal record carries `cursor`: the last emitted, else the `--after` value, else `null`. A SIGINT detach ends with a `result` (`detached: true`, exit 130); a read failure with an `error` record that carries `cursor`.
+
 ```bash
 warren tail [options] <run-id>
 ```
@@ -325,12 +356,15 @@ warren tail [options] <run-id>
 | --- | --- | --- | --- |
 | `--no-follow` |  |  | drain the current backlog and exit instead of following |
 | `--from-seq <n>` |  |  | replay only events after this seq |
+| `--after <cursor>` |  |  | resume after a cursor a --json record reported (or a seq) |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
 
 ### `warren cancel`
 
 cancel a non-terminal run (POST /runs/:id/cancel; idempotent)
+
+**`--json`:** one `result` record; `data`: `{state, alreadyTerminal, sandboxRun}`. Failures end with an `error` record.
 
 ```bash
 warren cancel [options] <run-id>
@@ -350,6 +384,8 @@ warren cancel [options] <run-id>
 
 verify a base URL + token against the server and persist them to the client config
 
+**`--json`:** one `result` record; `data`: `{command, ok, baseUrl, identity, capabilities, configPath, tokenLength}`. Failures end with an `error` record.
+
 ```bash
 warren login [options]
 ```
@@ -363,6 +399,8 @@ warren login [options]
 
 emit agent session context: command reference, env contract, exit codes, workflows
 
+**`--json`:** one `result` record; `data`: `{command, version, commands, env, exitCodes, workflows, jsonContract}`. Failures end with an `error` record.
+
 ```bash
 warren prime [options]
 ```
@@ -370,6 +408,8 @@ warren prime [options]
 ### `warren serve`
 
 start the HTTP server (default in docker entrypoint)
+
+**`--json`:** `progress` records (`stage`: `listening`), then one `result` record; `data`: `{url} after shutdown`. Failures end with an `error` record. json mode boots the in-process server with `WARREN_LOG_LEVEL=silent` (its logger writes to stdout); a different explicit `WARREN_LOG_LEVEL` exits 2 before boot.
 
 ```bash
 warren serve [options]
@@ -382,6 +422,8 @@ warren serve [options]
 ### `warren up`
 
 boot warren for a fresh machine: detect the runtime, default the data dir, serve, and log the operator in
+
+**`--json`:** `progress` records (`stage`: `runtime`, `listening`, `logged-in`, `ui`), then one `result` record; `data`: `{url} after shutdown; docker guidance path: {guidance}`. Failures end with an `error` record. json mode boots the in-process server with `WARREN_LOG_LEVEL=silent` (its logger writes to stdout); a different explicit `WARREN_LOG_LEVEL` exits 2 before boot. `up --json` skips the credential wizard and the browser.
 
 ```bash
 warren up [options]

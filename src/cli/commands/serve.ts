@@ -9,6 +9,12 @@
  * `--no-auth` plumbs through to the boot config: the loopback dev-loop
  * escape hatch (SECURITY.md). The bind/data env vars are read by
  * `bootServer` itself; nothing to surface here.
+ *
+ * Under `--json` (warren#22) stdout carries only warren.cli/v1 records: a
+ * `listening` progress record, then a `result` after shutdown. The server's
+ * pino logger writes to stdout, so json mode boots it with
+ * `WARREN_LOG_LEVEL=silent`, and refuses (exit 2, before boot) when the
+ * operator set another level rather than override it silently.
  */
 
 import {
@@ -17,7 +23,14 @@ import {
 	type WarrenServerHandle,
 } from "../../server/main/index.ts";
 import type { CliContext } from "../output.ts";
-import { formatError } from "../output.ts";
+import {
+	commandFailure,
+	emitProgress,
+	formatError,
+	isJsonMode,
+	usageFailure,
+	writeResult,
+} from "../output.ts";
 
 export interface ServeArgs {
 	readonly noAuth?: boolean;
@@ -58,34 +71,52 @@ export async function runServe(
 ): Promise<ServeResult> {
 	const boot = deps.boot ?? bootServer;
 	const waitForShutdown = deps.waitForShutdown ?? defaultWaitForShutdown;
+	const env = bootEnv(context);
+	if (typeof env === "number") return { exitCode: env };
 
 	let handle: WarrenServerHandle;
 	try {
 		const opts: BootServerOptions = {
-			env: context.env,
+			env,
 			...(args.noAuth === true ? { noAuth: true } : {}),
 			...(args.setupHandoff === true ? { setupHandoff: true } : {}),
 			...(context.now !== undefined ? { now: context.now } : {}),
 		};
 		handle = await boot(opts);
 	} catch (err) {
-		context.stdio.stderr.write(`warren: ${formatError(err)}\n`);
-		return { exitCode: 1 };
+		return { exitCode: commandFailure(context, err, { exitCode: 1 }).exitCode };
 	}
 
-	context.stdio.stdout.write(`warren listening at ${handle.url}\n`);
+	if (isJsonMode(context)) {
+		emitProgress(context, "listening", { url: handle.url });
+	} else {
+		context.stdio.stdout.write(`warren listening at ${handle.url}\n`);
+	}
+	return serveUntilShutdown(context, deps, handle, waitForShutdown);
+}
+
+/** Run the post-boot hook, wait for the shutdown signal, then stop the server. */
+async function serveUntilShutdown(
+	context: CliContext,
+	deps: ServeDeps,
+	handle: WarrenServerHandle,
+	waitForShutdown: () => Promise<void>,
+): Promise<ServeResult> {
+	const fail = (err: unknown, prefix: string): ServeResult => ({
+		exitCode: commandFailure(context, err, { exitCode: 1, prefix }).exitCode,
+		url: handle.url,
+	});
 
 	if (deps.onBooted !== undefined) {
 		try {
 			await deps.onBooted(handle);
 		} catch (err) {
-			context.stdio.stderr.write(`warren: post-boot step failed: ${formatError(err)}\n`);
 			try {
 				await handle.stop();
 			} catch (stopErr) {
 				context.stdio.stderr.write(`warren: shutdown error: ${formatError(stopErr)}\n`);
 			}
-			return { exitCode: 1, url: handle.url };
+			return fail(err, "warren: post-boot step failed: ");
 		}
 	}
 
@@ -99,10 +130,10 @@ export async function runServe(
 	try {
 		await handle.stop();
 	} catch (err) {
-		context.stdio.stderr.write(`warren: shutdown error: ${formatError(err)}\n`);
-		return { exitCode: 1, url: handle.url };
+		return fail(err, "warren: shutdown error: ");
 	}
 
+	if (isJsonMode(context)) writeResult(context, { url: handle.url });
 	return { exitCode: 0, url: handle.url };
 }
 
@@ -125,4 +156,22 @@ function defaultWaitForShutdown(): Promise<void> {
 		process.on("SIGINT", handler);
 		process.on("SIGTERM", handler);
 	});
+}
+
+/**
+ * The env the server boots with. In json mode the server's stdout logger is
+ * silenced (`WARREN_LOG_LEVEL=silent`); an operator-set level other than
+ * `silent` is refused with a usage error, returned as its exit code.
+ */
+function bootEnv(context: CliContext): CliContext["env"] | number {
+	if (!isJsonMode(context)) return context.env;
+	const level = context.env.WARREN_LOG_LEVEL;
+	if (level === undefined || level === "" || level === "silent") {
+		return { ...context.env, WARREN_LOG_LEVEL: "silent" };
+	}
+	return usageFailure(
+		context,
+		`--json needs the server log off stdout, but WARREN_LOG_LEVEL is ${JSON.stringify(level)}`,
+		"unset WARREN_LOG_LEVEL (json mode then boots with it silent) or run without --json",
+	);
 }

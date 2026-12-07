@@ -241,7 +241,7 @@
         },
         {
           "flags": "--output <mode>",
-          "description": "output mode: ndjson (default) or pretty"
+          "description": "output mode: ndjson (default), json or pretty"
         },
         {
           "flags": "--url <url>",
@@ -259,7 +259,7 @@
       "options": [
         {
           "flags": "--output <mode>",
-          "description": "output mode: ndjson (default) or pretty"
+          "description": "output mode: ndjson (default), json or pretty"
         },
         {
           "flags": "--url <url>",
@@ -277,7 +277,7 @@
       "options": [
         {
           "flags": "--output <mode>",
-          "description": "output mode: ndjson (default) or pretty"
+          "description": "output mode: ndjson (default), json or pretty"
         },
         {
           "flags": "--url <url>",
@@ -303,7 +303,7 @@
         },
         {
           "flags": "--output <mode>",
-          "description": "output mode: ndjson (default) or pretty"
+          "description": "output mode: ndjson (default), json or pretty"
         },
         {
           "flags": "--url <url>",
@@ -380,6 +380,10 @@
         {
           "flags": "--from-seq <n>",
           "description": "replay only events after this seq"
+        },
+        {
+          "flags": "--after <cursor>",
+          "description": "resume after a cursor a --json record reported (or a seq)"
         },
         {
           "flags": "--url <url>",
@@ -515,6 +519,14 @@
       ]
     },
     {
+      "name": "coordinate",
+      "steps": [
+        "warren run <agent> <project-id> -p \"<prompt>\" --json   # progress spawned -> runId, then event records, then one result",
+        "warren tail <run-id> --json --after <cursor>   # resume after the cursor the last event or result record reported",
+        "warren wait <run-id> --json   # one result record with the terminal run; exit 0 only when it succeeded"
+      ]
+    },
+    {
       "name": "plan-run",
       "steps": [
         "warren plan run <plan-id> --project <id> --agent <name>   # serial children, each gated on the previous PR merging",
@@ -522,5 +534,170 @@
         "warren plan cancel <plan-run-id>   # cancel the plan-run and its in-flight child"
       ]
     }
-  ]
+  ],
+  "jsonContract": {
+    "schema": "warren.cli/v1",
+    "rules": "Each stdout line is one JSON object `{schema: \"warren.cli/v1\", type, command, ...}`, where `command` is the full command path. `type` is `result` (`data`), `error` (`exitCode`, `error: {code, message, hint?}`), `event` (`runId`, `cursor`, `data`: the run event unchanged) or `progress` (`stage`, `data`). A one-shot command prints exactly 1 `result` or `error` record; a streaming command prints `progress` and `event` records, then exactly 1 `result` or `error` (none only when the process is killed). `result` means the command did its job; it can still exit non-zero (`wait` on a failed run, `doctor` with a failed check). `error.exitCode` equals the process exit code, and exit codes are unchanged (see Exit codes). `error.code` is the error's own code where it has one (server envelope codes, `warren_unreachable`, `wait_timeout`, `validation_error`), otherwise `usage_error` (exit 2) or `command_failed`. Commander parse errors also print an `error` record when `--json` or `--output json` is on the command line; `--help` and `--version` print text. v1 may add fields; existing fields keep their meaning. Each command's records are listed under it. Guide: [cli-json-output.md](cli-json-output.md).",
+    "commands": [
+      {
+        "command": "add-project",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{ok, project: {id, gitUrl, localPath, defaultBranch, addedAt}}"
+      },
+      {
+        "command": "run",
+        "kind": "streaming",
+        "progress": [
+          "spawned"
+        ],
+        "events": true,
+        "result": "{runId, state, failureReason, prUrl}; after a SIGINT detach: {runId, detached, cursor}",
+        "notes": "Exit 1 unless the run succeeded. A run that is not terminal in time ends with an `error` record (`wait_timeout`). Each `event` record's `cursor` is a valid `warren tail <runId> --after` value."
+      },
+      {
+        "command": "init",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{ok, scaffolded: {project | root, files, defaultRole}}"
+      },
+      {
+        "command": "config migrate",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{ok, migrated: {project | root, removed, written, previewHoisted}}"
+      },
+      {
+        "command": "doctor",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{ok, checks: [{name, ok, message, hint?}]}"
+      },
+      {
+        "command": "db migrate-to-postgres",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{ok, tables}"
+      },
+      {
+        "command": "db scrub-events",
+        "kind": "streaming",
+        "progress": [
+          "start",
+          "batch"
+        ],
+        "events": false,
+        "result": "{ok, dryRun, tables}"
+      },
+      {
+        "command": "plan run",
+        "kind": "streaming",
+        "progress": [
+          "dispatched"
+        ],
+        "events": true,
+        "result": "{planRunId, state}; with --no-follow: {planRun, children}; after a SIGINT detach: {planRunId, detached}",
+        "notes": "Each `event` record's `cursor` belongs to that child run (`runId`) and is a valid `warren tail <runId> --after` value."
+      },
+      {
+        "command": "plan cancel",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{planRun, cancelledChild, alreadyTerminal}"
+      },
+      {
+        "command": "plan status",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{planRun, children, runs}"
+      },
+      {
+        "command": "plan list",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{planRuns: [...]}"
+      },
+      {
+        "command": "projects",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{projects: [{id, gitUrl, defaultBranch}]}"
+      },
+      {
+        "command": "show",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "the run document (--summary: the run summary)"
+      },
+      {
+        "command": "wait",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "the terminal run document (--summary: the run summary); exit 1 unless succeeded"
+      },
+      {
+        "command": "tail",
+        "kind": "streaming",
+        "progress": [],
+        "events": true,
+        "result": "{runId, cursor, events, follow, detached}",
+        "notes": "Reads bounded pages (`GET /runs/:id/events?since=&limit=`) in every output mode, polling about once a second until the run is terminal plus one more interval. `cursor` is an opaque string (usually `<seq>:<id>`): pass it to `--after` to resume (a bare `<seq>` also works, like `--from-seq`). Resuming emits each event once, including events that share a `seq` and events stored late, except an event stored after 17 or more newer events of the run (the accepted bound). The terminal record carries `cursor`: the last emitted, else the `--after` value, else `null`. A SIGINT detach ends with a `result` (`detached: true`, exit 130); a read failure with an `error` record that carries `cursor`."
+      },
+      {
+        "command": "cancel",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{state, alreadyTerminal, sandboxRun}"
+      },
+      {
+        "command": "login",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{command, ok, baseUrl, identity, capabilities, configPath, tokenLength}"
+      },
+      {
+        "command": "prime",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{command, version, commands, env, exitCodes, workflows, jsonContract}"
+      },
+      {
+        "command": "serve",
+        "kind": "streaming",
+        "progress": [
+          "listening"
+        ],
+        "events": false,
+        "result": "{url} after shutdown",
+        "notes": "json mode boots the in-process server with `WARREN_LOG_LEVEL=silent` (its logger writes to stdout); a different explicit `WARREN_LOG_LEVEL` exits 2 before boot."
+      },
+      {
+        "command": "up",
+        "kind": "streaming",
+        "progress": [
+          "runtime",
+          "listening",
+          "logged-in",
+          "ui"
+        ],
+        "events": false,
+        "result": "{url} after shutdown; docker guidance path: {guidance}",
+        "notes": "json mode boots the in-process server with `WARREN_LOG_LEVEL=silent` (its logger writes to stdout); a different explicit `WARREN_LOG_LEVEL` exits 2 before boot. `up --json` skips the credential wizard and the browser."
+      }
+    ]
+  }
 }

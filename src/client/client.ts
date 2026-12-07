@@ -1,5 +1,5 @@
 import { ValidationError } from "../core/errors.ts";
-import { pollUntilTerminal } from "./client-helpers.ts";
+import { pollUntilTerminal, withLimit } from "./client-helpers.ts";
 import { type EnvLike, loadWarrenClientConfigFromEnv, type WarrenClientConfig } from "./config.ts";
 import { WarrenClientError, WarrenUnreachableError } from "./errors.ts";
 import { errorFromResponse, readNdjsonStream } from "./ndjson.ts";
@@ -340,8 +340,9 @@ export class WarrenClient {
 	 * Async iterator over `GET /runs/:id/events` (NDJSON, not SSE), one
 	 * {@link RunEvent} per row. `follow` keeps the connection open; `sinceSeq`
 	 * replays rows with `sandboxEventSeq > sinceSeq` (the server's `?since=`);
-	 * `signal` aborts the fetch. Malformed lines are dropped (best-effort,
-	 * mirroring the UI consumer in `src/ui/src/api/client.ts`).
+	 * `signal` aborts the fetch. `limit` makes it a bounded page read
+	 * (warren#22). Malformed lines are dropped (best-effort, mirroring the UI
+	 * consumer in `src/ui/src/api/client.ts`).
 	 */
 	async *streamRunEvents(
 		runId: string,
@@ -353,7 +354,7 @@ export class WarrenClient {
 		const qs = params.toString();
 		const path = `/runs/${encodeURIComponent(runId)}/events${qs.length > 0 ? `?${qs}` : ""}`;
 
-		yield* this.streamNdjson<RunEvent>(path, opts.signal);
+		yield* this.streamNdjson<RunEvent>(withLimit(path, opts.limit), opts.signal);
 	}
 
 	/**

@@ -11,7 +11,7 @@
  */
 
 import type { WarrenClient } from "../../client/index.ts";
-import { type CliContext, EXIT_SIGINT_DETACH, formatError } from "../output.ts";
+import { type CliContext, commandFailure, EXIT_RUN_FAILED, EXIT_SIGINT_DETACH } from "../output.ts";
 
 /** Exit code emitted when the operator detaches a live tail with SIGINT. */
 export const SIGINT_EXIT_CODE = EXIT_SIGINT_DETACH;
@@ -74,8 +74,7 @@ export function tailOutcomeExit(
 	if (outcome.kind === "detached") {
 		return SIGINT_EXIT_CODE;
 	}
-	context.stdio.stderr.write(`warren: ${formatError(outcome.err)}\n`);
-	return 1;
+	return commandFailure(context, outcome.err, { exitCode: EXIT_RUN_FAILED }).exitCode;
 }
 
 /**

@@ -15,6 +15,7 @@
  */
 
 import type { Argument, Command, Option } from "commander";
+import { contractEntry, contractLine, JSON_CONTRACT_RULES } from "./json-contract.ts";
 
 /** One positional argument of a command, in declared order. */
 export interface CommandArgument {
@@ -44,6 +45,11 @@ export interface CommandEntry {
 	readonly options: readonly CommandOption[];
 	/** True for pure grouping commands (`plan`, `config`, `db`). */
 	readonly isGroup: boolean;
+	/**
+	 * The command's own description as `--help` prints it. `description`
+	 * adds the `--json` contract line for the generated reference.
+	 */
+	readonly summary?: string;
 }
 
 /** Walk a commander program into the flat, full-path command reference. */
@@ -54,7 +60,8 @@ export function collectCommandReference(program: Command): CommandEntry[] {
 			const name = prefix === "" ? child.name() : `${prefix} ${child.name()}`;
 			out.push({
 				name,
-				description: child.description(),
+				description: withContract(name, child.description()),
+				summary: child.description(),
 				usage: child.usage(),
 				arguments: child.registeredArguments.map(toArgument),
 				options: child.options.map(toOption),
@@ -67,9 +74,29 @@ export function collectCommandReference(program: Command): CommandEntry[] {
 	return out;
 }
 
-/** The flags declared on the program itself (`--output`, `--version`). */
+/**
+ * The flags declared on the program itself (`--output`, `--json`,
+ * `--version`). The `--json` row carries the warren.cli/v1 rules (warren#22)
+ * so the generated reference states the contract; `--help` reads commander
+ * directly and keeps the short description.
+ */
 export function collectGlobalOptions(program: Command): CommandOption[] {
-	return program.options.map(toOption);
+	return program.options.map((opt) => {
+		const row = toOption(opt);
+		return opt.long === "--json"
+			? { ...row, description: `${row.description}. ${JSON_CONTRACT_RULES}` }
+			: row;
+	});
+}
+
+/**
+ * A command's description plus its `--json` contract line (warren#22), so
+ * the generated reference and `warren prime` carry each command's records.
+ * Group commands have no entry and keep their description.
+ */
+function withContract(name: string, description: string): string {
+	const entry = contractEntry(name);
+	return entry === undefined ? description : `${description}\n\n${contractLine(entry)}`;
 }
 
 function toArgument(arg: Argument): CommandArgument {

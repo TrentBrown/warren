@@ -442,3 +442,18 @@ documented 16-event bound, finish the CLI-only work, and file the server
 work in progress stay on the branch.
 **Decision:** the bound is accepted and stated in the mandate's goal; the
 server defect is follow-up work.
+
+## Q25. Continue past the round-6 hand-back? (after design review 6)
+
+**Question:** Design review 6 accepted the bounded CLI-only design under the
+amended goal and failed only on the mandate's rule to hand back at review
+round 6.
+**Answer:** The run handed back: it parked again behind PR #24 and asked
+Trent. Trent answered "Continue rounds (Recommended)": record a review-rounds
+continue for the design scope, re-review, approve the design, then spec,
+implementation and paired reviews, stopping at a ready, unmerged PR. Recorded
+as `run.continue` and `human.decide review-rounds continue` for
+`planning:design`.
+**Answered by:** human (Trent, at the second park)
+**Reversibility:** high.
+**Decision:** continue; later design rounds keep the round 4-5 band.

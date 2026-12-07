@@ -17,6 +17,14 @@ import {
 } from "../projects/clone.ts";
 import { authFailureHint } from "./auth-hints.ts";
 import type { ClientConfigSource } from "./client.ts";
+import {
+	errorBody,
+	errorRecord,
+	eventRecord,
+	type JsonRecord,
+	progressRecord,
+	resultRecord,
+} from "./json-contract.ts";
 
 export interface WriteSink {
 	write(chunk: string): void;
@@ -58,6 +66,12 @@ export interface CliContext {
 	 * `doctor --local`) resolve no client, and tests build contexts by hand.
 	 */
 	readonly tokenSource?: ClientConfigSource;
+	/**
+	 * The full path of the running command (`show`, `plan status`), stamped
+	 * on every `warren.cli/v1` record (warren#22). Production sets it from
+	 * commander's `preAction` hook; hand-built test contexts may omit it.
+	 */
+	readonly command?: string;
 }
 
 /** A stdout-shaped sink backed by Node's writable streams (for production). */
@@ -92,11 +106,13 @@ export function writeJsonLine(sink: WriteSink, value: unknown): void {
  * DEFAULT and human output is the opt-in:
  *
  *   ndjson  one JSON object per line, event-tagged (writeJsonLine) — default
- *   json    a single final JSON document for one-shot commands
+ *   json    `warren.cli/v1` records (`--json`, warren#22): one compact JSON
+ *           object per line, ending with exactly one `result` or `error`
+ *           record — see `json-contract.ts` and docs/cli-reference.md
  *   pretty  human-readable rendering (tables, glyphs, D6 durations)
  *
  * Errors always go to stderr as `[code] message` + optional hint
- * (formatError); stdout stays machine-parseable in ndjson/json modes.
+ * (formatError); json mode also writes them as an `error` record on stdout.
  * ------------------------------------------------------------------------- */
 
 /** The global `--output` flag values, in help-text order. */
@@ -121,9 +137,35 @@ export function outputMode(context: CliContext): OutputMode {
 	return context.output ?? DEFAULT_OUTPUT_MODE;
 }
 
+/** True when the context prints `warren.cli/v1` records (`--json`). */
+export function isJsonMode(context: CliContext): boolean {
+	return outputMode(context) === "json";
+}
+
+/** The command path stamped on records; `warren` when the context has none. */
+export function recordCommand(context: CliContext): string {
+	return context.command ?? "warren";
+}
+
+/** Write one `warren.cli/v1` record as a compact line. */
+export function writeRecord(context: CliContext, record: JsonRecord): void {
+	writeJsonLine(context.stdio.stdout, record);
+}
+
+/** json mode: write a `progress` record. Other modes: nothing. */
+export function emitProgress(context: CliContext, stage: string, data: unknown): void {
+	if (isJsonMode(context))
+		writeRecord(context, progressRecord(recordCommand(context), stage, data));
+}
+
+/** Write an `event` record for one run event (json mode only). */
+export function emitEvent(context: CliContext, runId: string, cursor: string, data: unknown): void {
+	writeRecord(context, eventRecord(recordCommand(context), runId, cursor, data));
+}
+
 /**
  * Emit a one-shot command result on stdout per the output contract:
- * ndjson → one compact line, json → one indented document, pretty → the
+ * ndjson → one compact line, json → one `result` record, pretty → the
  * supplied human line (falling back to the indented document when the
  * command has no prettier rendering).
  */
@@ -133,7 +175,11 @@ export function writeResult(context: CliContext, value: unknown, pretty?: string
 		writeJsonLine(context.stdio.stdout, value);
 		return;
 	}
-	if (mode === "pretty" && pretty !== undefined) {
+	if (mode === "json") {
+		writeRecord(context, resultRecord(recordCommand(context), value));
+		return;
+	}
+	if (pretty !== undefined) {
 		context.stdio.stdout.write(`${pretty}\n`);
 		return;
 	}
@@ -209,7 +255,7 @@ export function exitCodeForError(err: unknown): number {
 	if (err instanceof WarrenClientError && (err.status === 401 || err.status === 403)) {
 		return EXIT_AUTH_REJECTED;
 	}
-	if (err instanceof ValidationError) return EXIT_USAGE;
+	if (err instanceof ValidationError || err instanceof UsageError) return EXIT_USAGE;
 	return EXIT_RUN_FAILED;
 }
 
@@ -230,17 +276,66 @@ export function formatDurationMs(ms: number): string {
  * Extracted in warren-00df — `init` and `config-migrate` carried identical
  * copies grandfathered in the dups allowlist.
  */
-export function commandFailure(context: CliContext, err: unknown): { readonly exitCode: number } {
-	context.stdio.stderr.write(`warren: ${formatError(err)}\n`);
+export function commandFailure(
+	context: CliContext,
+	err: unknown,
+	extra: FailureExtra = {},
+): { readonly exitCode: number } {
+	const exitCode = extra.exitCode ?? exitCodeForError(err);
+	context.stdio.stderr.write(`${extra.prefix ?? "warren: "}${formatError(err)}\n`);
 	// warren-2d4c: name the slot the rejected credential came from. The
 	// source rides on the context (`resolveCommandClient` resolved it
 	// alongside the client), so a rejected `--token` is no longer blamed on
 	// a WARREN_API_TOKEN that merely happened to be set. `warren doctor`
 	// reads the same helper, so neither surface can word it differently.
-	if (exitCodeForError(err) === EXIT_AUTH_REJECTED) {
-		context.stdio.stderr.write(`  hint: ${authFailureHint(context.tokenSource, context.env)}\n`);
+	const authHint =
+		exitCode === EXIT_AUTH_REJECTED ? authFailureHint(context.tokenSource, context.env) : undefined;
+	if (authHint !== undefined) context.stdio.stderr.write(`  hint: ${authHint}\n`);
+	if (isJsonMode(context)) {
+		const body = errorBody(err, exitCode === EXIT_USAGE);
+		writeRecord(
+			context,
+			errorRecord(
+				recordCommand(context),
+				exitCode,
+				authHint !== undefined && body.hint === undefined ? { ...body, hint: authHint } : body,
+				extra.cursor,
+			),
+		);
 	}
-	return { exitCode: exitCodeForError(err) };
+	return { exitCode };
+}
+
+/** Optional overrides for {@link commandFailure}. */
+export interface FailureExtra {
+	/** Exit code to report instead of the {@link exitCodeForError} mapping. */
+	readonly exitCode?: number;
+	/** `tail`: the cursor to resume from, carried on the `error` record. */
+	readonly cursor?: string | null;
+	/** stderr prefix (default `warren: `). */
+	readonly prefix?: string;
+}
+
+/**
+ * Report a usage error raised inside a command action (bad flag combination,
+ * missing argument): the stderr line every mode prints, plus an `error`
+ * record (`usage_error`, exit 2) in json mode. Returns the exit code.
+ */
+export function usageFailure(context: CliContext, message: string, hint?: string): number {
+	const err = new UsageError(message, hint);
+	return commandFailure(context, err, { exitCode: EXIT_USAGE }).exitCode;
+}
+
+/** A usage error raised by a command action rather than by commander. */
+export class UsageError extends Error {
+	readonly code = "usage_error";
+	readonly recoveryHint?: string;
+
+	constructor(message: string, hint?: string) {
+		super(message);
+		this.name = "UsageError";
+		if (hint !== undefined) this.recoveryHint = hint;
+	}
 }
 
 /** Format a thrown error for human stderr output. */

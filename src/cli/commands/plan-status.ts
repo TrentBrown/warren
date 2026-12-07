@@ -24,10 +24,9 @@ import type { CliContext } from "../output.ts";
 import {
 	commandFailure,
 	EXIT_SERVER_UNREACHABLE,
-	exitCodeForError,
-	formatError,
 	type WriteSink,
 	writeJsonLine,
+	writeResult,
 } from "../output.ts";
 import type { PlanRunOutput } from "../plan-run-renderer.ts";
 import { runCost, runDuration } from "../run-renderer.ts";
@@ -72,8 +71,11 @@ export async function runPlanStatus(
 	if (guard !== null) return guard;
 	try {
 		const detail = await deps.client.getPlanRun(args.planRunId);
-		if ((args.output ?? "ndjson") === "pretty") {
+		const output = args.output ?? "ndjson";
+		if (output === "pretty") {
 			renderStatusPretty(context.stdio.stdout, detail);
+		} else if (output === "json") {
+			writeResult(context, detail);
 		} else {
 			writeJsonLine(context.stdio.stdout, detail);
 		}
@@ -97,8 +99,11 @@ export async function runPlanList(
 			...(args.state !== undefined ? { state: args.state } : {}),
 		};
 		const { planRuns } = await deps.client.listPlanRuns(filter);
-		if ((args.output ?? "ndjson") === "pretty") {
+		const output = args.output ?? "ndjson";
+		if (output === "pretty") {
 			renderListPretty(context.stdio.stdout, planRuns);
+		} else if (output === "json") {
+			writeResult(context, { planRuns });
 		} else {
 			for (const planRun of planRuns) {
 				writeJsonLine(context.stdio.stdout, planRun);
@@ -106,8 +111,7 @@ export async function runPlanList(
 		}
 		return { exitCode: 0, count: planRuns.length };
 	} catch (err) {
-		context.stdio.stderr.write(`warren: ${formatError(err)}\n`);
-		return { exitCode: exitCodeForError(err) };
+		return commandFailure(context, err);
 	}
 }
 

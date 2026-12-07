@@ -42,21 +42,19 @@ import { withCliDb } from "./context.ts";
 import {
 	parseIssueList,
 	parseMaxCostUsd,
-	parsePlanRunOutput,
 	parsePlanRunState,
 	resolveCliExitCode,
+	resolvePlanOutput,
 } from "./flags.ts";
 import {
 	type CliContext,
 	defaultSpawn,
-	EXIT_USAGE,
 	formatError,
 	formatExitCodeTable,
-	OUTPUT_MODES,
-	type OutputMode,
 	PROCESS_STDIO,
-	parseOutputMode,
+	usageFailure,
 } from "./output.ts";
+import { installOutputMode, reportProgramFailure } from "./output-mode.ts";
 import { registerRunCommands } from "./register-run-commands.ts";
 
 export function buildProgram(baseContext: CliContext): Command {
@@ -65,10 +63,6 @@ export function buildProgram(baseContext: CliContext): Command {
 		.name("warren")
 		.description("Control plane and UI for cloud-based custom agents")
 		.version(VERSION)
-		.option(
-			"--output <mode>",
-			`global output mode: ${OUTPUT_MODES.join("|")} (default ndjson; agents script against ndjson/json, pretty is the human opt-in)`,
-		)
 		.addHelpText("after", `\nExit codes:\n${formatExitCodeTable()}\n`)
 		.exitOverride((err) => {
 			// Let commander handle --help / --version exits, but never kill the
@@ -76,28 +70,9 @@ export function buildProgram(baseContext: CliContext): Command {
 			throw err;
 		});
 
-	// Reject an unknown global --output value before any command runs,
-	// mapping it to the stable usage-error exit code (warren-b61e).
-	program.hook("preAction", () => {
-		const raw = program.opts().output as string | undefined;
-		if (raw !== undefined && parseOutputMode(raw) === null) {
-			baseContext.stdio.stderr.write(
-				`warren: invalid --output mode ${JSON.stringify(raw)} (expected ${OUTPUT_MODES.join("|")})\n`,
-			);
-			throw new CommanderError(EXIT_USAGE, "commander.invalidOutput", "invalid --output mode");
-		}
-	});
-
-	// Thread the resolved global --output through the CliContext (warren-b61e).
-	// Read lazily: commander populates program.opts() at parse time, after
-	// buildProgram returns. The `plan` group's per-command --output shadows
-	// the global (backward compat).
-	const context: CliContext = {
-		...baseContext,
-		get output(): OutputMode | undefined {
-			return parseOutputMode(program.opts().output as string | undefined) ?? undefined;
-		},
-	};
+	// Global --output / --json (warren-b61e, warren#22): validated before any
+	// command runs; the context reads the mode and command path lazily.
+	const context = installOutputMode(program, baseContext);
 
 	addClientFlags(
 		program
@@ -129,8 +104,8 @@ export function buildProgram(baseContext: CliContext): Command {
 			.option("--default-role <name>", "pin defaults.defaultRole to this registered agent"),
 	).action(async (opts: { project?: string; cwd?: string; defaultRole?: string } & RemoteOpts) => {
 		if (opts.project !== undefined && opts.cwd !== undefined) {
-			context.stdio.stderr.write("warren: --project and --cwd are mutually exclusive\n");
-			process.exit(2);
+			process.exitCode = usageFailure(context, "--project and --cwd are mutually exclusive");
+			return;
 		}
 		const { client, context: ctx } = resolveCommandClient(context, opts);
 		const args =
@@ -164,8 +139,8 @@ export function buildProgram(baseContext: CliContext): Command {
 			.option("--cwd <path>", "target a directory on disk (defaults to process.cwd())"),
 	).action(async (opts: { project?: string; cwd?: string } & RemoteOpts) => {
 		if (opts.project !== undefined && opts.cwd !== undefined) {
-			context.stdio.stderr.write("warren: --project and --cwd are mutually exclusive\n");
-			process.exit(2);
+			process.exitCode = usageFailure(context, "--project and --cwd are mutually exclusive");
+			return;
 		}
 		const { client, context: ctx } = resolveCommandClient(context, opts);
 		const args =
@@ -240,17 +215,15 @@ export function buildProgram(baseContext: CliContext): Command {
 		.action(async (opts: { from: string; to: string }) => {
 			const fromParsed = parseDatabaseUrl(opts.from);
 			if (fromParsed.dialect !== "sqlite") {
-				context.stdio.stderr.write(
-					`warren: --from must be a SQLite source (got dialect=${fromParsed.dialect})\n`,
-				);
-				process.exit(2);
+				const msg = `--from must be a SQLite source (got dialect=${fromParsed.dialect})`;
+				process.exitCode = usageFailure(context, msg);
+				return;
 			}
 			const toParsed = parseDatabaseUrl(opts.to);
 			if (toParsed.dialect !== "postgres") {
-				context.stdio.stderr.write(
-					`warren: --to must be a Postgres URL (got dialect=${toParsed.dialect})\n`,
-				);
-				process.exit(2);
+				const msg = `--to must be a Postgres URL (got dialect=${toParsed.dialect})`;
+				process.exitCode = usageFailure(context, msg);
+				return;
 			}
 			// Source: open read-only-style. We don't run sqlite migrations
 			// against an existing operator warren.db — the schema is
@@ -332,7 +305,7 @@ export function buildProgram(baseContext: CliContext): Command {
 				parseMaxCostUsd,
 			)
 			.option("--no-follow", "dispatch and exit without tailing events")
-			.option("--output <mode>", "output mode: ndjson (default) or pretty", "ndjson"),
+			.option("--output <mode>", "output mode: ndjson (default), json or pretty", "ndjson"),
 	).action(
 		async (
 			planId: string | undefined,
@@ -349,7 +322,9 @@ export function buildProgram(baseContext: CliContext): Command {
 				output?: string;
 			} & RemoteOpts,
 		) => {
-			const { client, context: ctx } = resolveCommandClient(context, opts);
+			const resolved = resolveCommandClient(context, opts);
+			const { context: ctx, output } = resolvePlanOutput(resolved.context, opts.output);
+			const client = resolved.client;
 			const result = await runPlanRun(
 				ctx,
 				{ client },
@@ -359,7 +334,7 @@ export function buildProgram(baseContext: CliContext): Command {
 					project: opts.project,
 					agent: opts.agent,
 					follow: opts.follow,
-					output: parsePlanRunOutput(opts.output),
+					output,
 					...(opts.promptTemplate !== undefined ? { promptTemplate: opts.promptTemplate } : {}),
 					...(opts.ref !== undefined ? { ref: opts.ref } : {}),
 					...(opts.provider !== undefined ? { provider: opts.provider } : {}),
@@ -375,14 +350,12 @@ export function buildProgram(baseContext: CliContext): Command {
 			.command("cancel")
 			.description("cancel a remote plan-run and its in-flight child run")
 			.argument("<plan-run-id>", "plan-run id")
-			.option("--output <mode>", "output mode: ndjson (default) or pretty", "ndjson"),
+			.option("--output <mode>", "output mode: ndjson (default), json or pretty", "ndjson"),
 	).action(async (planRunId: string, opts: { output?: string } & RemoteOpts) => {
-		const { client, context: ctx } = resolveCommandClient(context, opts);
-		const result = await runPlanCancel(
-			ctx,
-			{ client },
-			{ planRunId, output: parsePlanRunOutput(opts.output) },
-		);
+		const resolved = resolveCommandClient(context, opts);
+		const { context: ctx, output } = resolvePlanOutput(resolved.context, opts.output);
+		const client = resolved.client;
+		const result = await runPlanCancel(ctx, { client }, { planRunId, output });
 		process.exitCode = result.exitCode;
 	});
 	addClientFlags(
@@ -390,14 +363,12 @@ export function buildProgram(baseContext: CliContext): Command {
 			.command("status")
 			.description("render a plan-run's child-state table with per-child cost + duration")
 			.argument("<plan-run-id>", "plan-run id")
-			.option("--output <mode>", "output mode: ndjson (default) or pretty", "ndjson"),
+			.option("--output <mode>", "output mode: ndjson (default), json or pretty", "ndjson"),
 	).action(async (planRunId: string, opts: { output?: string } & RemoteOpts) => {
-		const { client, context: ctx } = resolveCommandClient(context, opts);
-		const result = await runPlanStatus(
-			ctx,
-			{ client },
-			{ planRunId, output: parsePlanRunOutput(opts.output) },
-		);
+		const resolved = resolveCommandClient(context, opts);
+		const { context: ctx, output } = resolvePlanOutput(resolved.context, opts.output);
+		const client = resolved.client;
+		const result = await runPlanStatus(ctx, { client }, { planRunId, output });
 		process.exitCode = result.exitCode;
 	});
 	addClientFlags(
@@ -409,14 +380,16 @@ export function buildProgram(baseContext: CliContext): Command {
 				"--state <state>",
 				"only plan-runs in this state (queued|running|succeeded|failed|cancelled)",
 			)
-			.option("--output <mode>", "output mode: ndjson (default) or pretty", "ndjson"),
+			.option("--output <mode>", "output mode: ndjson (default), json or pretty", "ndjson"),
 	).action(async (opts: { project?: string; state?: string; output?: string } & RemoteOpts) => {
-		const { client, context: ctx } = resolveCommandClient(context, opts);
+		const resolved = resolveCommandClient(context, opts);
+		const { context: ctx, output } = resolvePlanOutput(resolved.context, opts.output);
+		const client = resolved.client;
 		const result = await runPlanList(
 			ctx,
 			{ client },
 			{
-				output: parsePlanRunOutput(opts.output),
+				output,
 				...(opts.project !== undefined ? { project: opts.project } : {}),
 				...(parsePlanRunState(opts.state) !== undefined
 					? { state: parsePlanRunState(opts.state) }
@@ -471,6 +444,7 @@ if (import.meta.main) {
 		if (!(err instanceof CommanderError)) {
 			process.stderr.write(`warren: ${formatError(err)}\n`);
 		}
+		reportProgramFailure(program, PROCESS_STDIO, process.argv.slice(2), err);
 		process.exit(resolveCliExitCode(err));
 	});
 }

@@ -34,8 +34,12 @@ import type { EnvLike } from "../../client/config.ts";
 import { saveWarrenClientConfigToFile } from "../../client/config-file.ts";
 import type { WarrenClientConfig } from "../../client/index.ts";
 import type { CliContext } from "../output.ts";
-import { commandFailure } from "../output.ts";
+import { commandFailure, emitProgress, isJsonMode, writeResult } from "../output.ts";
 import { runServe, type ServeDeps } from "./serve.ts";
+
+/** The booted server handle `onBooted` receives (serve.ts owns the server import). */
+type BootedHandle = Parameters<NonNullable<ServeDeps["onBooted"]>>[0];
+
 import { defaultUpWizardDeps, mergeUnderEnv, runUpWizard, type UpWizardDeps } from "./up-wizard.ts";
 
 export interface UpArgs {
@@ -186,50 +190,37 @@ export async function runUp(context: CliContext, deps: UpDeps, args: UpArgs): Pr
 		dockerDaemonReachable: () => dockerDaemonLikelyReachable(context.env),
 	};
 
+	const json = isJsonMode(context);
 	const decision = detectUpRuntime(context.env, probe);
-	if (decision.choice === "docker-guidance") {
-		context.stdio.stdout.write(
-			"warren up: no native sandbox on this machine, but a docker daemon looks reachable.\n" +
-				"Boot warren with docker compose instead:\n" +
-				"  docker compose up -d\n" +
-				"then run `warren login --url <server url>` with the operator token from the\n" +
-				"server logs (see docker-compose.yml and README.md for the full compose path).\n",
-		);
-		return { exitCode: 0 };
-	}
-	if (decision.choice === "fail") {
-		context.stdio.stderr.write(`warren up: ${decision.message}\n`);
-		return { exitCode: 1 };
-	}
+	if (decision.choice !== "boot") return reportNoBoot(context, decision);
 
-	// Data dir: default ~/.warren/data (created 0700) only when unset.
-	const env = { ...context.env } as Record<string, string | undefined>;
-	if (env.WARREN_DATA_DIR === undefined || env.WARREN_DATA_DIR.trim() === "") {
-		const dataDir = defaultUpDataDir((deps.homeDir ?? homedir)());
-		try {
-			(deps.mkdir ?? ((p: string) => mkdirSync(p, { recursive: true, mode: 0o700 })))(dataDir);
-		} catch (err) {
-			return commandFailure(context, err);
-		}
-		env.WARREN_DATA_DIR = dataDir;
-	}
-	if (decision.runtime !== undefined) {
-		env.WARREN_RUNTIME = decision.runtime;
-	}
+	const prepared = bootEnvFor(context, deps, decision.runtime);
+	if ("failed" in prepared) return prepared.failed;
+	const env = prepared.env;
 
 	const upContext: CliContext = { ...context, env };
 	const save =
 		deps.saveConfig ??
 		((config: WarrenClientConfig, e: EnvLike) => saveWarrenClientConfigToFile(config, e));
 
-	context.stdio.stdout.write(`${decision.sentence}\n`);
+	if (json) {
+		emitProgress(context, "runtime", {
+			runtime: decision.runtime ?? null,
+			message: decision.sentence,
+		});
+	} else {
+		context.stdio.stdout.write(`${decision.sentence}\n`);
+	}
 
 	// Credential wizard (warren-80e9): env > stored > prompted. The stored
 	// ~/.warren/env loads on every boot; prompts run only when interactive
 	// and a needed credential is absent from both env and store.
 	const wizardDeps =
 		deps.wizard ?? defaultUpWizardDeps(context, context.env, deps.homeDir ?? homedir);
-	const storedEnv = await runUpWizard(context, wizardDeps, { wizard: args.wizard !== false });
+	// warren#22: json mode never prompts (prompts would corrupt the record stream).
+	const storedEnv = await runUpWizard(context, wizardDeps, {
+		wizard: args.wizard !== false && !json,
+	});
 	const merged = mergeUnderEnv(env, storedEnv);
 	Object.assign(env, merged);
 	exportStoredEnv(deps.processEnv ?? process.env, storedEnv, merged);
@@ -243,28 +234,95 @@ export async function runUp(context: CliContext, deps: UpDeps, args: UpArgs): Pr
 			onBooted: async (handle) => {
 				if (handle.operatorToken === undefined) return;
 				const path = save({ baseUrl: handle.url, token: handle.operatorToken }, env);
-				context.stdio.stdout.write(
-					`✔ logged in to ${handle.url} (config: ${path}) — warren commands work with no env vars now\n`,
-				);
-				// warren-48f8: open the one-time setup URL in a browser so the
-				// operator's tab lands already-logged-in; always print it as the
-				// fallback (a non-TTY stdout or a failed opener still shows it).
-				if (handle.setupUrl === undefined) {
-					context.stdio.stdout.write(`UI: ${handle.url}\n`);
-					return;
-				}
-				if (args.open === false) {
-					context.stdio.stdout.write(`UI (open this to sign in): ${handle.setupUrl}\n`);
-					return;
-				}
-				context.stdio.stdout.write(`UI: ${handle.setupUrl}\n`);
-				if ((deps.isTty ?? (() => process.stdout.isTTY ?? false))()) {
-					(deps.openBrowser ?? browserOpener(context))(handle.setupUrl);
-				}
+				announceLogin(context, deps, args, handle, path);
 			},
 		},
 		{ setupHandoff: true },
 	);
+}
+
+/**
+ * The env `up` boots with: the data dir defaulted to ~/.warren/data
+ * (created 0700) only when unset, and the detected runtime. A failed mkdir
+ * is the command's failure result.
+ */
+function bootEnvFor(
+	context: CliContext,
+	deps: UpDeps,
+	runtime: string | undefined,
+): { readonly env: Record<string, string | undefined> } | { readonly failed: UpResult } {
+	const env = { ...context.env } as Record<string, string | undefined>;
+	if (env.WARREN_DATA_DIR === undefined || env.WARREN_DATA_DIR.trim() === "") {
+		const dataDir = defaultUpDataDir((deps.homeDir ?? homedir)());
+		try {
+			(deps.mkdir ?? ((p: string) => mkdirSync(p, { recursive: true, mode: 0o700 })))(dataDir);
+		} catch (err) {
+			return { failed: commandFailure(context, err) };
+		}
+		env.WARREN_DATA_DIR = dataDir;
+	}
+	if (runtime !== undefined) env.WARREN_RUNTIME = runtime;
+	return { env };
+}
+
+/** The docker-guidance and failure outcomes of the runtime detection. */
+function reportNoBoot(
+	context: CliContext,
+	decision: Exclude<UpRuntimeDecision, { readonly choice: "boot" }>,
+): UpResult {
+	if (decision.choice === "fail") {
+		const failed = commandFailure(context, new Error(decision.message), {
+			exitCode: 1,
+			prefix: "warren up: ",
+		});
+		return { exitCode: failed.exitCode };
+	}
+	const guidance =
+		"warren up: no native sandbox on this machine, but a docker daemon looks reachable.\n" +
+		"Boot warren with docker compose instead:\n" +
+		"  docker compose up -d\n" +
+		"then run `warren login --url <server url>` with the operator token from the\n" +
+		"server logs (see docker-compose.yml and README.md for the full compose path).\n";
+	if (isJsonMode(context)) writeResult(context, { guidance });
+	else context.stdio.stdout.write(guidance);
+	return { exitCode: 0 };
+}
+
+/**
+ * Tell the operator they are logged in and where the UI is. json mode
+ * (warren#22) emits `logged-in` and `ui` progress records and never opens a
+ * browser.
+ */
+function announceLogin(
+	context: CliContext,
+	deps: UpDeps,
+	args: UpArgs,
+	handle: BootedHandle,
+	path: string,
+): void {
+	if (isJsonMode(context)) {
+		emitProgress(context, "logged-in", { url: handle.url, configPath: path });
+		emitProgress(context, "ui", { url: handle.setupUrl ?? handle.url });
+		return;
+	}
+	context.stdio.stdout.write(
+		`✔ logged in to ${handle.url} (config: ${path}) — warren commands work with no env vars now\n`,
+	);
+	// warren-48f8: open the one-time setup URL in a browser so the
+	// operator's tab lands already-logged-in; always print it as the
+	// fallback (a non-TTY stdout or a failed opener still shows it).
+	if (handle.setupUrl === undefined) {
+		context.stdio.stdout.write(`UI: ${handle.url}\n`);
+		return;
+	}
+	if (args.open === false) {
+		context.stdio.stdout.write(`UI (open this to sign in): ${handle.setupUrl}\n`);
+		return;
+	}
+	context.stdio.stdout.write(`UI: ${handle.setupUrl}\n`);
+	if ((deps.isTty ?? (() => process.stdout.isTTY ?? false))()) {
+		(deps.openBrowser ?? browserOpener(context))(handle.setupUrl);
+	}
 }
 
 export function registerUpCommand(program: Command, context: CliContext): void {

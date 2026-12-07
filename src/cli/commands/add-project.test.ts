@@ -138,15 +138,24 @@ describe("runAddProject", () => {
 });
 
 describe("runAddProject output contract (warren-b61e)", () => {
-	test("json mode emits a single indented document", async () => {
+	test("json mode emits one result record (warren#22)", async () => {
 		const { context, out } = captureContext();
 		const result = await runAddProject(
-			{ ...context, output: "json" },
+			{ ...context, output: "json", command: "add-project" },
 			{ client: mockClient() },
 			{ gitUrl: "https://github.com/os-eco/warren" },
 		);
 		expect(result.exitCode).toBe(0);
-		expect(out.join("")).toContain('\n  "ok": true');
+		const lines = out.join("").trimEnd().split("\n");
+		expect(lines).toHaveLength(1);
+		const record = JSON.parse(lines[0] ?? "{}");
+		expect(record).toMatchObject({
+			schema: "warren.cli/v1",
+			type: "result",
+			command: "add-project",
+		});
+		expect(record.data.ok).toBe(true);
+		expect(record.data.project.id).toBeDefined();
 	});
 
 	test("pretty mode emits the human line", async () => {

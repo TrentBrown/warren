@@ -107,3 +107,13 @@ export function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void>
 		signal?.addEventListener("abort", onAbort, { once: true });
 	});
 }
+
+/**
+ * Append the bounded-read `limit` (warren#22) to an events path. Kept apart
+ * from the `follow`/`since` builder, which mirrors the UI client's on purpose
+ * (scripts/dups-allowlist.json).
+ */
+export function withLimit(path: string, limit: number | undefined): string {
+	if (limit === undefined) return path;
+	return `${path}${path.includes("?") ? "&" : "?"}limit=${String(limit)}`;
+}

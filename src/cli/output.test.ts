@@ -117,10 +117,12 @@ describe("writeResult", () => {
 		expect(out.chunks).toEqual([`{"ok":true}\n`]);
 	});
 
-	test("json emits a single indented document", () => {
+	test("json emits one warren.cli/v1 result record (warren#22)", () => {
 		const out = sink();
-		writeResult(contextWith("json", out), { ok: true });
-		expect(out.chunks).toEqual([`${JSON.stringify({ ok: true }, null, 2)}\n`]);
+		writeResult({ ...contextWith("json", out), command: "show" }, { ok: true });
+		expect(out.chunks).toEqual([
+			`${JSON.stringify({ schema: "warren.cli/v1", type: "result", command: "show", data: { ok: true } })}\n`,
+		]);
 	});
 
 	test("pretty emits the human line when provided", () => {

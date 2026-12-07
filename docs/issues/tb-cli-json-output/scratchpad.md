@@ -23,3 +23,59 @@ seq/dedupe defect as a separate issue.
 **Recorded:** `run.continue` with that instruction; the goal grant was
 re-recorded with the mandate's goal stating the accepted bound.
 **Reversibility:** high.
+
+## D2. Paging rule for `tail` drains (implementation)
+
+**Context:** while testing, a page size smaller than the cursor window
+stalled paging, because each next page re-reads from the window bound.
+**Options:** (a) start each next page at the previous page's highest
+`seq - 1` (works at small page sizes, departs from the approved design's
+"each next page asks for events after `lower`"); (b) keep the design's rule.
+With the real page size (200 rows) against a 17-seq window it only stalls in
+the documented case (more rows inside the window than a page), which ends
+with an `error` record.
+**Answer:** (b). The test uses a realistic ratio (50-row pages, 129 events,
+a tie at the page boundary).
+**Answered by:** agent
+**Reversibility:** high.
+
+## D3. Test file layout (implementation)
+
+**Context:** `src/cli/commands/run.test.ts` crossed the 500-line budget.
+**Answer:** shared fixtures moved to `run.test-helpers.ts` (the
+`pr.test-helpers.ts` pattern), and the new json tests live beside the
+existing suites in dotted files: `run.json.test.ts`, `tail.json.test.ts`,
+`serve.json.test.ts` (covers `serve` and `up`), `json-results.test.ts`.
+The spec's evidence column names the undotted files; the tracker maps each
+rubric row to the file that holds its evidence.
+**Answered by:** agent
+**Reversibility:** high.
+
+## D4. `CommandEntry.summary` is optional (implementation)
+
+**Context:** `src/cli/reference.ts` adds the `--json` line to each command's
+`description` for the generated reference; `warren prime` needs the plain
+description. `scripts/generate-cli-reference.test.ts` builds `CommandEntry`
+objects by hand, and `scripts/` is outside the mandate's paths.
+**Answer:** `summary` (the `--help` description) is an optional field, and
+prime falls back to `description`.
+**Answered by:** agent
+**Reversibility:** high.
+
+## D5. Server defect filed (DoD)
+
+The `seq` collision and follow-stream dedupe defect is TrentBrown/warren#26.
+**Answered by:** agent
+
+## D6. SDK `limit` without touching the dups allowlist (implementation)
+
+**Context:** adding the `limit` line inside `streamRunEvents`'
+querystring builder broke a clone that `scripts/dups-allowlist.json`
+grandfathers on purpose (the SDK and the UI client build `follow`/`since`
+the same way, owner decision D2). `check:dups` then fails until the entry
+is deleted, and `scripts/` is outside the mandate's paths.
+**Options:** (a) delete the allowlist entry; (b) keep the builder
+byte-identical and append `limit` with a small `withLimit` helper.
+**Answer:** (b).
+**Answered by:** agent
+**Reversibility:** high.

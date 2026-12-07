@@ -121,13 +121,15 @@ describe("runShow", () => {
 		expect(parsed.agentName).toBe("claude-code");
 	});
 
-	test("json-emits-the-indented-run-document", async () => {
+	test("json-emits-one-result-record-with-the-run-document", async () => {
 		const { context, out } = captureContext("json");
 		const res = await runShow(context, { client: client() }, { runId: "run-1" });
 		expect(res.exitCode).toBe(0);
 		const text = out.join("");
-		expect(text).toContain("\n  ");
-		expect(JSON.parse(text)).toMatchObject({ id: "run-1", state: "succeeded" });
+		expect(text.trimEnd().split("\n")).toHaveLength(1);
+		const record = JSON.parse(text);
+		expect(record).toMatchObject({ schema: "warren.cli/v1", type: "result" });
+		expect(record.data).toMatchObject({ id: "run-1", state: "succeeded" });
 	});
 
 	test("pretty-renders-glyph-summary-with-d6-duration", async () => {
@@ -190,13 +192,12 @@ describe("runShow", () => {
 		});
 	});
 
-	test("summary-in-json-mode-emits-the-indented-projection", async () => {
+	test("summary-in-json-mode-emits-the-projection-as-result-data", async () => {
 		const { context, out } = captureContext("json");
 		const res = await runShow(context, { client: client() }, { runId: "run-1", summary: true });
 		expect(res.exitCode).toBe(0);
 		const text = out.join("");
-		expect(text).toContain("\n  ");
-		const parsed = JSON.parse(text) as Record<string, unknown>;
+		const parsed = (JSON.parse(text) as { data: Record<string, unknown> }).data;
 		expect(Object.keys(parsed).sort()).toEqual([
 			"costUsd",
 			"endedAt",
