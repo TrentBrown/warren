@@ -45,7 +45,6 @@
 		"../core/wire-inbox.ts",
 		"../core/wire-insight.ts",
 		"../core/wire-actor.ts",
-		"../core/wire-coordinator.ts",
 		"../core/wire-runtime.ts",
 		"../core/wire-tracker.ts",
 		"../core/wire-delivery.ts",

@@ -18,7 +18,7 @@
 
 import { createHash } from "node:crypto";
 import { ValidationError } from "../core/errors.ts";
-import { COORDINATOR_CURSOR_PREFIX } from "../core/wire.ts";
+import { COORDINATOR_CURSOR_PREFIX } from "../core/wire-coordinator.ts";
 import type { CoordinatorWorkerRow } from "../db/repos/coordinators.ts";
 
 const FINGERPRINT_BYTES = 8;

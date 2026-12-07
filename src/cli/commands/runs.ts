@@ -20,7 +20,7 @@
 import type { Command } from "commander";
 import { listCoordinatorRuns } from "../../client/index.ts";
 import type { ListRunsFilter, RunRow } from "../../client/types.ts";
-import type { CoordinatorRunsView, CoordinatorWorker } from "../../core/wire.ts";
+import type { CoordinatorRunsView, CoordinatorWorker } from "../../core/wire-coordinator.ts";
 import { addClientFlags, type RemoteOpts, resolveCommandClient } from "../client.ts";
 import { type CliContext, writeResult } from "../output.ts";
 import { parsePositiveInt, usageError } from "../usage-error.ts";

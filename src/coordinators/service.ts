@@ -15,13 +15,13 @@
 
 import { NotFoundError, ValidationError } from "../core/errors.ts";
 import { generateId, isId } from "../core/ids.ts";
+import type { ActorKind } from "../core/wire.ts";
 import {
-	type ActorKind,
 	COORDINATOR_LABEL_MAX_CHARS,
 	COORDINATOR_WORKER_LIMIT,
 	type CoordinatorRunsView,
 	type CoordinatorView,
-} from "../core/wire.ts";
+} from "../core/wire-coordinator.ts";
 import type { CoordinatorsRepo } from "../db/repos/coordinators.ts";
 import type { CoordinatorRow } from "../db/schema.ts";
 import { decodeCursor, encodeCursor, workerFingerprint } from "./cursor.ts";

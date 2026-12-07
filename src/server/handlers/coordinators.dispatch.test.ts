@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { COORDINATOR_WORKER_LIMIT } from "../../core/wire.ts";
+import { COORDINATOR_WORKER_LIMIT } from "../../core/wire-coordinator.ts";
 import {
 	type CoordinatorServer,
 	call,

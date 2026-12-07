@@ -1,8 +1,9 @@
 /**
  * The coordinator-identity wire vocabulary (docs/design/coordinators.md).
  *
- * A sibling module of `./wire.ts`, which re-exports it; the canonical import
- * path stays `src/core/wire.ts`. `src/core/` imports only itself.
+ * A sibling of `./wire.ts`, imported directly rather than re-exported from
+ * it: the browser UI has no coordinator surface, and a re-export would pull
+ * this module into the UI build's file list. `src/core/` imports only itself.
  *
  * A coordinator is the durable, Warren-minted ID a coordinating session
  * (a terminal Claude Code or Codex session, CI, a T3 manager thread) tags

@@ -54,9 +54,9 @@ export function isTerminalRunState(state: RunState): state is RunTerminalState {
 export const RUN_MODES = ["batch"] as const;
 export type RunMode = (typeof RUN_MODES)[number];
 
-// The GET /whoami actor vocabulary (warren-3754) lives in ./wire-actor.ts (file-size budget).
+// The actor vocabulary of GET /whoami (warren-3754) lives in
+// ./wire-actor.ts (file-size budget); re-exported for one canonical home.
 export * from "./wire-actor.ts";
-export * from "./wire-coordinator.ts";
 // Cost-basis vocabulary (warren-f3c3) lives in ./wire-cost.ts (file-size budget).
 export * from "./wire-cost.ts";
 export * from "./wire-delivery.ts";

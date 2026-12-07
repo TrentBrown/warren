@@ -8,11 +8,15 @@
  * returned cursor.
  */
 
-import type { CoordinatorRunsView, CoordinatorView } from "../core/wire.ts";
+import type { CoordinatorRunsView, CoordinatorView } from "../core/wire-coordinator.ts";
 import type { WarrenClient } from "./client.ts";
 import type { ListRunsFilter } from "./types.ts";
 
-export type { CoordinatorRunsView, CoordinatorView, CoordinatorWorker } from "../core/wire.ts";
+export type {
+	CoordinatorRunsView,
+	CoordinatorView,
+	CoordinatorWorker,
+} from "../core/wire-coordinator.ts";
 
 /** `POST /coordinators` body. */
 export interface CreateCoordinatorInput {

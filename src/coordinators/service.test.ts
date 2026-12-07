@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { ValidationError } from "../core/errors.ts";
 import { isId } from "../core/ids.ts";
-import { COORDINATOR_WORKER_LIMIT } from "../core/wire.ts";
+import { COORDINATOR_WORKER_LIMIT } from "../core/wire-coordinator.ts";
 import type { SqliteDrizzleDb } from "../db/client.ts";
 import { createRepos, type Repos } from "../db/repos/index.ts";
 import { runs } from "../db/schema.ts";

@@ -14,7 +14,7 @@
 
 import type { Command } from "commander";
 import { createCoordinator, getCoordinator, listCoordinators } from "../../client/index.ts";
-import type { CoordinatorView } from "../../core/wire.ts";
+import type { CoordinatorView } from "../../core/wire-coordinator.ts";
 import { addClientFlags, type RemoteOpts, resolveCommandClient } from "../client.ts";
 import { type CliContext, writeResult } from "../output.ts";
 import { parsePositiveInt, usageError } from "../usage-error.ts";
