@@ -7,7 +7,7 @@ This page enumerates every `warren` command with its arguments, flags, and the s
 
 To refresh: `bun run gen:cli-ref`. To check (CI mode): `bun run gen:cli-ref:check`.
 
-Total commands: **23**.
+Total commands: **28**.
 
 ## Global options
 
@@ -76,6 +76,7 @@ warren run [options] [agent] [project]
 | `--base-commit <sha>` |  |  | pin the workspace cut to a 40-hex commit SHA |
 | `--existing-branch <branch>` |  |  | run on an existing push-remote branch and push back to it; no PR |
 | `--rescue-from <runId>` |  |  | re-dispatch a salvaged run's recovered work off its warren/rescue/<runId> branch |
+| `--parent <coordinator-id>` |  |  | tag the run as a worker of this coordinator (warren coordinator start) |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
 
@@ -377,6 +378,79 @@ warren cancel [options] <run-id>
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
 | `--reason <text>` |  |  | operator note recorded on the cancel |
+| `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
+| `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
+
+### `warren coordinator`
+
+_Command group — see the subcommands below._
+
+durable coordinator IDs for tagging and listing worker runs (/coordinators)
+
+```bash
+warren coordinator [options] [command]
+```
+
+### `warren coordinator start`
+
+create a coordinator and print its ID (POST /coordinators)
+
+```bash
+warren coordinator start [options]
+```
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--label <text>` |  |  | a human-readable hint, at most 200 characters |
+| `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
+| `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
+
+### `warren coordinator show`
+
+show one coordinator (GET /coordinators/:id)
+
+```bash
+warren coordinator show [options] <coordinator-id>
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<coordinator-id>` | yes | coordinator id (crd_xxx) |
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
+| `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
+
+### `warren coordinator list`
+
+list coordinators, newest first (GET /coordinators)
+
+```bash
+warren coordinator list [options]
+```
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--limit <n>` |  |  | how many to list (default 50, at most 500) |
+| `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
+| `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
+
+### `warren runs`
+
+list runs (GET /runs), or a coordinator's workers and next cursor with --parent
+
+```bash
+warren runs [options]
+```
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--parent <coordinator-id>` |  |  | list this coordinator's workers |
+| `--changed-since <cursor>` |  |  | with --parent: only workers new or changed since |
+| `--project <id>` |  |  | only runs of this project (not with --parent) |
+| `--agent <name>` |  |  | only runs of this agent (not with --parent) |
+| `--limit <n>` |  |  | how many runs (default 100, at most 500; not with --parent) |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
 

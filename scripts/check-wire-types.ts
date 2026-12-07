@@ -164,6 +164,9 @@ export const DOMAIN_STEMS = [
 	// The questions inbox (docs/design/questions-inbox.md): QUESTION_STATES,
 	// QuestionView and the other question wire names.
 	"question",
+	// Coordinator identity (docs/design/coordinators.md): CoordinatorView,
+	// CoordinatorWorker, COORDINATOR_WORKER_LIMIT and the other coordinator names.
+	"coordinator",
 ] as const;
 
 /**

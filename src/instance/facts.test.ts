@@ -37,7 +37,7 @@ describe("buildInstanceFacts", () => {
 			dbBackend: "sqlite",
 			uptimeSeconds: 12,
 			admission: null,
-			capabilities: { governedDelivery: false, questions: false },
+			capabilities: { governedDelivery: false, questions: false, coordinators: false },
 		});
 	});
 
@@ -53,6 +53,16 @@ describe("buildInstanceFacts", () => {
 		expect(buildInstanceFacts({ ...baseInput(), questions: true }).capabilities).toEqual({
 			governedDelivery: false,
 			questions: true,
+			coordinators: false,
+		});
+	});
+
+	test("advertises coordinators only when the coordinators store is wired", () => {
+		expect(buildInstanceFacts(baseInput()).capabilities.coordinators).toBe(false);
+		expect(buildInstanceFacts({ ...baseInput(), coordinators: true }).capabilities).toEqual({
+			governedDelivery: false,
+			questions: false,
+			coordinators: true,
 		});
 	});
 

@@ -51,6 +51,7 @@ import {
 	RUN_STATES,
 } from "../src/core/wire.ts";
 import { extractRoutes, type Route } from "./generate-docs.ts";
+import { COORDINATOR_RESPONSE_BODIES, withCoordinatorSchemas } from "./openapi-coordinators.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const HANDLERS_PATH = resolve(REPO_ROOT, "src/server/handlers/route-table.ts");
@@ -373,7 +374,8 @@ export function tagFor(pattern: string): string {
 }
 
 function buildOperation(route: Route, parameters: OpenApiParameter[]): OpenApiOperation {
-	const body = KNOWN_RESPONSE_BODIES[`${route.method} ${route.pattern}`];
+	const key = `${route.method} ${route.pattern}`;
+	const body = KNOWN_RESPONSE_BODIES[key] ?? COORDINATOR_RESPONSE_BODIES[key];
 	const ok: OpenApiResponse = { description: "Successful response." };
 	if (body) ok.content = jsonContent(body);
 	const op: OpenApiOperation = {
@@ -434,7 +436,7 @@ export function buildDocument(routes: readonly Route[], version: string): OpenAp
 		},
 		tags,
 		paths: sortedPaths,
-		components: { schemas: buildComponentSchemas() },
+		components: { schemas: withCoordinatorSchemas(buildComponentSchemas()) },
 	};
 }
 

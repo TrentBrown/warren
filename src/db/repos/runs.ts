@@ -5,20 +5,17 @@ import { NotFoundError, StateTransitionError, ValidationError } from "../../core
 import { generateId } from "../../core/ids.ts";
 import type { SqliteDrizzleDb } from "../client.ts";
 import type {
-	CloneKind,
 	PullRequestLifecycle,
-	RunCostBasis,
 	RunDeliveryAuthorization,
-	RunDeliveryMode,
 	RunDeliveryResult,
 	RunFailureReason,
-	RunMode,
 	RunRow,
 	RunState,
 	RunTerminalState,
 } from "../schema.ts";
 import type { DrizzleAdapter } from "./drizzle-adapter.ts";
 import { fixAttemptHistoryByPrUrl, listPrCandidatesByProject } from "./runs-ci-fixer.ts";
+import { type CreateRunInput, linkColumns } from "./runs-create-input.ts";
 import { deleteNeverStarted } from "./runs-delete.ts";
 import {
 	initialDeliveryColumns,
@@ -61,46 +58,9 @@ export function assertRunTransition(from: RunState, to: RunState): void {
 	}
 }
 
+export type { CreateRunInput } from "./runs-create-input.ts";
 // Re-exported from runs-preview.ts (file-size split) for existing import sites.
 export { type AttachPreviewInput, assertPreviewTransition } from "./runs-preview.ts";
-
-export interface CreateRunInput {
-	id?: string;
-	agentName: string;
-	projectId: string;
-	prompt: string;
-	renderedAgentJson: unknown;
-	trigger: string;
-	sandboxId?: string | null;
-	sandboxRunId?: string | null;
-	workerId?: string | null; // burrow host (warren-135b), denormalized for routing
-	/** Seeds issue back-link (pl-bb70 step 3); null = no seed. */
-	seedId?: string | null;
-	/** Run mode (pl-0344 / warren-67b6); `batch` default, fixed at run-create time. */
-	mode?: RunMode;
-	/** Continuation/replicate back-link (warren-4b11 / warren-e96f); null for root runs. */
-	parentRunId?: string | null;
-	/** Infra-lost auto-retry back-link (warren-4af7); null for first attempts. */
-	retryOf?: string | null;
-	/** Chain kind (warren-e96f); null for root runs. */
-	cloneKind?: CloneKind | null;
-	/** Operator-requested target branch (warren-1f81, #419); null = none. */
-	targetBranch?: string | null;
-	/** Dispatch-supplied git ref the workspace clones from (warren-afeb); null = none. */
-	ref?: string | null;
-	/** Base-commit pin (warren-aaf7): 40-hex SHA the workspace is cut at; null = none. */
-	baseCommit?: string | null;
-	/** Declared provider/model frozen at dispatch (warren-2ede); null = none declared.
-	 * The bridge later overwrites `model` with the model the harness ran (warren#7). */
-	provider?: string | null;
-	model?: string | null;
-	/** Cost basis (warren-f3c3); defaults to `api`. */
-	costBasis?: RunCostBasis;
-	/** Delivery mode (docs/design/governed-delivery.md); default `standard`. */
-	deliveryMode?: RunDeliveryMode;
-	/** Queued-instant override (warren-0af9); defaults to the wall clock at insert. */
-	now?: Date;
-}
 
 export interface AttachBurrowInput {
 	sandboxId?: string;
@@ -136,10 +96,7 @@ export class RunsRepo {
 			sandboxId: input.sandboxId ?? null,
 			sandboxRunId: input.sandboxRunId ?? null,
 			workerId: input.workerId ?? null,
-			seedId: input.seedId ?? null,
-			parentRunId: input.parentRunId ?? null,
-			cloneKind: input.cloneKind ?? null,
-			retryOf: input.retryOf ?? null,
+			...linkColumns(input),
 			renderedAgentJson: input.renderedAgentJson,
 			state: "queued",
 			failureReason: null,

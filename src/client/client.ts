@@ -1,6 +1,7 @@
 import { ValidationError } from "../core/errors.ts";
 import { pollUntilTerminal, withLimit } from "./client-helpers.ts";
 import { type EnvLike, loadWarrenClientConfigFromEnv, type WarrenClientConfig } from "./config.ts";
+import { runsQuery } from "./coordinators.ts";
 import { WarrenClientError, WarrenUnreachableError } from "./errors.ts";
 import { errorFromResponse, readNdjsonStream } from "./ndjson.ts";
 import {
@@ -25,6 +26,7 @@ import {
 	type ListPlanRunsResponse,
 	type ListProjectsResponse,
 	type ListReadyPlansResponse,
+	type ListRunsFilter,
 	type ListRunsResponse,
 	type MigrateProjectConfigResponse,
 	type PlanRunDetailResponse,
@@ -244,6 +246,7 @@ export class WarrenClient {
 		if (input.maxCostUsd !== undefined) body.maxCostUsd = input.maxCostUsd;
 		if (input.mulch !== undefined) body.mulch = input.mulch;
 		if (input.delivery !== undefined) body.delivery = input.delivery;
+		if (input.coordinatorId !== undefined) body.coordinatorId = input.coordinatorId;
 		return this.createRun(body);
 	}
 
@@ -264,8 +267,7 @@ export class WarrenClient {
 	}
 
 	async getRun(runId: string): Promise<RunRow> {
-		// warren-7d84: `GET /runs/:id` wraps the row in `{run}` like every
-		// other detail envelope; the SDK unwraps it for callers.
+		// warren-7d84: `GET /runs/:id` wraps the row in `{run}`; the SDK unwraps it.
 		const res = await this.request<GetRunResponse>(`/runs/${encodeURIComponent(runId)}`);
 		return res.run;
 	}
@@ -317,8 +319,8 @@ export class WarrenClient {
 		return this.request<VersionResponse>("/version", signal ? { signal } : {});
 	}
 
-	async listRuns(): Promise<ListRunsResponse> {
-		return this.request<ListRunsResponse>("/runs");
+	async listRuns(filter: ListRunsFilter = {}): Promise<ListRunsResponse> {
+		return this.request<ListRunsResponse>(`/runs${runsQuery(filter)}`);
 	}
 
 	/**

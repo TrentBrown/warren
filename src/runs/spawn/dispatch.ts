@@ -227,6 +227,7 @@ async function dispatchRun(input: SpawnRunInput): Promise<SpawnRunResult> {
 		// it; the PR base resolution (reap) reads `ref` only, never this.
 		...(input.baseCommit !== undefined ? { baseCommit: input.baseCommit } : {}),
 		...(input.deliveryMode !== undefined ? { deliveryMode: input.deliveryMode } : {}),
+		coordinatorId: input.coordinatorId,
 		now: input.now?.(),
 	});
 	// warren-a0a2: expose the run id the instant the row exists so the cron

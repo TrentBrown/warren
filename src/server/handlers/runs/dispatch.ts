@@ -1,3 +1,4 @@
+import { assertCoordinatorAccepts } from "../../../coordinators/service.ts";
 import { ValidationError } from "../../../core/errors.ts";
 import { IssueNotFoundError } from "../../../core/wire.ts";
 import { mintGitCredential } from "../../../forge/credentials.ts";
@@ -375,6 +376,12 @@ async function buildHttpSpawnOptions(
 	const effectiveExistingBranch = rescueRef ?? existingBranch;
 
 	if (seedId !== undefined) await validateSeedId(deps, projectId, seedId, { ref, baseCommit });
+	// docs/design/coordinators.md: 400 malformed, 404 unknown, 409 at the worker
+	// limit, all before anything is spawned.
+	const coordinatorId = await assertCoordinatorAccepts(
+		{ coordinators: deps.repos.coordinators },
+		body.coordinatorId,
+	);
 
 	// warren-9ce3: trigger=cli → origin "cli"; every other POST /runs is "api".
 	const dispatchOrigin = trigger === "cli" ? "cli" : "api";
@@ -403,6 +410,7 @@ async function buildHttpSpawnOptions(
 		...(mulchArm !== undefined ? { mulchArm } : {}),
 		...(deliveryMode !== undefined ? { deliveryMode } : {}),
 		seedId,
+		coordinatorId,
 		...(targetBranch !== undefined ? { targetBranch } : {}),
 		...(effectiveExistingBranch !== undefined ? { existingBranch: effectiveExistingBranch } : {}),
 		...(parentRunId !== undefined ? { parentRunId } : {}),

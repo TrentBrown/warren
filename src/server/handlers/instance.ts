@@ -40,6 +40,7 @@ export function instanceFactsHandler(
 			governedDelivery: deps.runtimeProvider?.capabilities.governedDelivery === true,
 			// The questions inbox rides the boot-wired repos (docs/design/questions-inbox.md).
 			questions: deps.repos?.questions !== undefined,
+			coordinators: deps.repos?.coordinators !== undefined,
 		});
 		// Body varies with Authorization; Vary keeps a shared cache from
 		// serving the operator body to an anonymous visitor.

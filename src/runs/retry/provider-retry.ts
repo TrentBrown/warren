@@ -60,7 +60,7 @@ import { type LifecycleExtension, WARREN_EXT_PROTOCOL } from "../lifecycle-bus.t
 import { spawnRun } from "../spawn/index.ts";
 import type { SpawnLogger } from "../spawn/types.ts";
 import type { BridgeRegistry } from "../stream/types.ts";
-import { inheritedDispatchOverrides } from "./inherited-overrides.ts";
+import { inheritedDispatchOverrides, inheritedTags } from "./inherited-overrides.ts";
 
 /** Event kinds this module stamps for lineage + observability. */
 export const PROVIDER_RETRY_EVENTS = {
@@ -377,6 +377,7 @@ async function dispatchProviderRetry(
 		readonly prompt: string;
 		readonly trigger: string;
 		readonly seedId: string | null;
+		readonly coordinatorId: string | null;
 		readonly mode: "batch";
 		/** Frozen at the original dispatch; the retry's overrides are read back off it. */
 		readonly renderedAgentJson: unknown;
@@ -397,12 +398,11 @@ async function dispatchProviderRetry(
 			agentName: run.agentName,
 			projectId: run.projectId,
 			prompt: run.prompt,
-			// trigger is inherited from the original (lossy for provenance) —
-			// dispatchOrigin is the explicit "this row is a provider retry"
-			// stamp (warren-9ce3).
+			// trigger is inherited (lossy); dispatchOrigin is the explicit "this
+			// row is a provider retry" stamp (warren-9ce3).
 			trigger: run.trigger,
 			dispatchOrigin: "retry_provider",
-			...(run.seedId !== null ? { seedId: run.seedId } : {}),
+			...inheritedTags(run),
 			mode: run.mode,
 			// warren-0d80: the provider, model and cap the original run actually
 			// resolved sit folded on its frozen frontmatter. Without them the

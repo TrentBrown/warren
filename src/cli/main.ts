@@ -27,6 +27,7 @@ import { addClientFlags, clientFlags, type RemoteOpts, resolveCommandClient } fr
 import { runAddProject } from "./commands/add-project.ts";
 import { registerBootstrapCommands } from "./commands/bootstrap.ts";
 import { runConfigMigrate } from "./commands/config-migrate.ts";
+import { registerCoordinatorCommands } from "./commands/coordinator.ts";
 import { runMigrateToPostgres } from "./commands/db.ts";
 import { runScrubEvents } from "./commands/db-scrub-events.ts";
 import { runDoctor } from "./commands/doctor.ts";
@@ -36,6 +37,7 @@ import { runPlanCancel, runPlanRun } from "./commands/plan-run.ts";
 import { runPlanList, runPlanStatus } from "./commands/plan-status.ts";
 import { runProjects } from "./commands/projects.ts";
 import { registerRunCommand } from "./commands/run.ts";
+import { registerRunsCommand } from "./commands/runs.ts";
 import { runServe } from "./commands/serve.ts";
 import { registerUpCommand } from "./commands/up.ts";
 import { withCliDb } from "./context.ts";
@@ -412,6 +414,8 @@ export function buildProgram(baseContext: CliContext): Command {
 
 	// Agent-facing run read/control commands (warren-b048).
 	registerRunCommands(program, context);
+	registerCoordinatorCommands(program, context);
+	registerRunsCommand(program, context);
 
 	// Session bootstrap pair (warren-fc12, pl-882c step 11): `login` persists
 	// base URL + token; `prime` emits the session context.

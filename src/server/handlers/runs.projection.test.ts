@@ -39,6 +39,8 @@ describe("run field classification (warren-946f)", () => {
 
 	test("the redacted set is exactly the fields pl-b82d named", () => {
 		expect([...REDACTED_RUN_FIELDS].sort()).toEqual([
+			// docs/design/coordinators.md: coordinator records are operator-only.
+			"coordinatorId",
 			// Governed delivery: operator intent + raw push stderr stay operator-only.
 			"deliveryAuthorization",
 			"deliveryResult",

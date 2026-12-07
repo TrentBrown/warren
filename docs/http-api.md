@@ -7,7 +7,7 @@ This page enumerates every HTTP route registered by warren's `Bun.serve` router.
 
 To refresh: `bun run gen:docs`. To check (CI mode): `bun run gen:docs:check`.
 
-Total routes: **63**.
+Total routes: **67**.
 
 ## /agents
 
@@ -31,6 +31,15 @@ Total routes: **63**.
 | `GET` | `/analytics/behavior` | `listBehaviorAnalyticsHandler` |  |
 | `GET` | `/analytics/dispatch` | `listDispatchAnalyticsHandler` |  |
 
+## /coordinators
+
+| Method | Pattern | Handler | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/coordinators` | `coord.create` | Coordinator identity (docs/design/coordinators.md): create is dispatch, reads operator-only. |
+| `GET` | `/coordinators` | `coord.list` |  |
+| `GET` | `/coordinators/:id` | `coord.get` |  |
+| `GET` | `/coordinators/:id/runs` | `coord.runs` |  |
+
 ## /events
 
 | Method | Pattern | Handler | Notes |
@@ -42,7 +51,7 @@ Total routes: **63**.
 
 | Method | Pattern | Handler | Notes |
 | --- | --- | --- | --- |
-| `GET` | `/extensions/judge/verdicts.jsonl` | `judgeVerdictsProxyHandler` | warren-1b40: operator-gated reverse proxy to the judge extension's /verdicts.jsonl export. Server-held base URL + export token from env (see ./judge-proxy.ts); never the SPA fallback. |
+| `GET` | `/extensions/judge/verdicts.jsonl` | `judgeVerdictsProxyHandler` | warren-1b40: operator-gated proxy to the judge extension's /verdicts.jsonl export; server-held base URL + export token from env (./judge-proxy.ts), never the SPA fallback. |
 
 ## /forge
 
@@ -121,12 +130,12 @@ Total routes: **63**.
 
 | Method | Pattern | Handler | Notes |
 | --- | --- | --- | --- |
-| `GET` | `/questions` | `questions` | Questions inbox (docs/design/questions-inbox.md): operator reads, dispatch mutations, never public. |
-| `POST` | `/questions` | `questions` |  |
-| `GET` | `/questions/:id` | `questions` |  |
-| `POST` | `/questions/:id/answer` | `questions` |  |
-| `POST` | `/questions/:id/withdraw` | `questions` |  |
-| `POST` | `/questions/:id/outcome` | `questions` |  |
+| `GET` | `/questions` | `questions.list` | Questions inbox (docs/design/questions-inbox.md): operator reads, dispatch mutations, never public. |
+| `POST` | `/questions` | `questions.create` |  |
+| `GET` | `/questions/:id` | `questions.get` |  |
+| `POST` | `/questions/:id/answer` | `questions.answer` |  |
+| `POST` | `/questions/:id/withdraw` | `questions.withdraw` |  |
+| `POST` | `/questions/:id/outcome` | `questions.outcome` |  |
 
 ## /readyz
 
@@ -139,7 +148,7 @@ Total routes: **63**.
 | Method | Pattern | Handler | Notes |
 | --- | --- | --- | --- |
 | `GET` | `/runs` | `listRunsHandler` |  |
-| `POST` | `/runs` | `createRunHandler` |  |
+| `POST` | `/runs` | `createRunHandler` | Body `coordinatorId` tags the run as a coordinator's worker (docs/design/coordinators.md). |
 | `GET` | `/runs/:id` | `getRunHandler` |  |
 | `GET` | `/runs/:id/events` | `streamRunEventsHandler` | NDJSON event tail. `?follow=1` live-tails (the default while the run is non-terminal); `?limit=N` requests a bounded non-streaming read of at most N events and implies follow=false — the response closes after the page, so agents can poll for liveness without holding a stream open (warren-17c1). `?since=<seq>` pages forward from a prior read. |
 | `GET` | `/runs/:id/inbox` | `pollRunInboxHandler` | warren-3d0b: the in-pod steering poll for the K8s backend. Bearer-gated like every /runs route; the pod carries its per-run SCOPED token (warren-57fd). Destructive on read (it claims unread messages), so for a non-run caller it is operator-only (warren-b875). `?peek=1` lists the unread queue WITHOUT claiming (warren-3305) — the only safe way for an operator or the UI to inspect it; a bare poll steals the message from the pod's steering poll. |
@@ -158,7 +167,7 @@ Total routes: **63**.
 
 | Method | Pattern | Handler | Notes |
 | --- | --- | --- | --- |
-| `GET` | `/setup` | `setupHandoffHandler` | warren-48f8: setup-code redemption; anonymous by necessity — the code IS the auth. 404 unless the boot armed the handoff (src/server/setup-handoff.ts). |
+| `GET` | `/setup` | `setupHandoffHandler` | warren-48f8: setup-code redemption, anonymous (the code IS the auth); 404 unless armed. |
 
 ## /version
 

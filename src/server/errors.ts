@@ -28,6 +28,7 @@
  * entry point to the one policy.
  */
 
+import { CoordinatorWorkerLimitError } from "../coordinators/errors.ts";
 import {
 	NotFoundError,
 	StateTransitionError,
@@ -231,6 +232,7 @@ function warrenStatusFor(err: WarrenError): number {
 	// question refuses is 422; a reused outcome key with new content is 409.
 	if (err instanceof QuestionInputRejectedError) return 422;
 	if (err instanceof QuestionOutcomeConflictError) return 409;
+	if (err instanceof CoordinatorWorkerLimitError) return 409;
 	// warren-236d: the branch's drizzle migration journal collides with main's
 	// during dispatch preflight — the branch state conflicts with main, so 409.
 	if (err instanceof MigrationPreflightError) return 409;

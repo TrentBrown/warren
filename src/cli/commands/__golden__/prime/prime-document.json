@@ -61,6 +61,10 @@
           "description": "re-dispatch a salvaged run's recovered work off its warren/rescue/<runId> branch"
         },
         {
+          "flags": "--parent <coordinator-id>",
+          "description": "tag the run as a worker of this coordinator (warren coordinator start)"
+        },
+        {
           "flags": "--url <url>",
           "description": "warren server base URL (env WARREN_BASE_URL)"
         },
@@ -402,6 +406,95 @@
         {
           "flags": "--reason <text>",
           "description": "operator note recorded on the cancel"
+        },
+        {
+          "flags": "--url <url>",
+          "description": "warren server base URL (env WARREN_BASE_URL)"
+        },
+        {
+          "flags": "--token <token>",
+          "description": "bearer token (env WARREN_API_TOKEN)"
+        }
+      ]
+    },
+    {
+      "name": "coordinator",
+      "description": "durable coordinator IDs for tagging and listing worker runs (/coordinators)",
+      "options": []
+    },
+    {
+      "name": "coordinator start",
+      "description": "create a coordinator and print its ID (POST /coordinators)",
+      "options": [
+        {
+          "flags": "--label <text>",
+          "description": "a human-readable hint, at most 200 characters"
+        },
+        {
+          "flags": "--url <url>",
+          "description": "warren server base URL (env WARREN_BASE_URL)"
+        },
+        {
+          "flags": "--token <token>",
+          "description": "bearer token (env WARREN_API_TOKEN)"
+        }
+      ]
+    },
+    {
+      "name": "coordinator show",
+      "description": "show one coordinator (GET /coordinators/:id)",
+      "options": [
+        {
+          "flags": "--url <url>",
+          "description": "warren server base URL (env WARREN_BASE_URL)"
+        },
+        {
+          "flags": "--token <token>",
+          "description": "bearer token (env WARREN_API_TOKEN)"
+        }
+      ]
+    },
+    {
+      "name": "coordinator list",
+      "description": "list coordinators, newest first (GET /coordinators)",
+      "options": [
+        {
+          "flags": "--limit <n>",
+          "description": "how many to list (default 50, at most 500)"
+        },
+        {
+          "flags": "--url <url>",
+          "description": "warren server base URL (env WARREN_BASE_URL)"
+        },
+        {
+          "flags": "--token <token>",
+          "description": "bearer token (env WARREN_API_TOKEN)"
+        }
+      ]
+    },
+    {
+      "name": "runs",
+      "description": "list runs (GET /runs), or a coordinator's workers and next cursor with --parent",
+      "options": [
+        {
+          "flags": "--parent <coordinator-id>",
+          "description": "list this coordinator's workers"
+        },
+        {
+          "flags": "--changed-since <cursor>",
+          "description": "with --parent: only workers new or changed since"
+        },
+        {
+          "flags": "--project <id>",
+          "description": "only runs of this project (not with --parent)"
+        },
+        {
+          "flags": "--agent <name>",
+          "description": "only runs of this agent (not with --parent)"
+        },
+        {
+          "flags": "--limit <n>",
+          "description": "how many runs (default 100, at most 500; not with --parent)"
         },
         {
           "flags": "--url <url>",

@@ -83,6 +83,8 @@ export interface SpawnRunInput {
 	 * Manual prompts and legacy callers leave it undefined → null on disk.
 	 */
 	readonly seedId?: string;
+	/** Parent coordinator (docs/design/coordinators.md), checked before spawn. */
+	readonly coordinatorId?: string;
 	/**
 	 * Run mode (pl-0344 step 1 / warren-67b6).
 	 * `batch` (default) is the historical single-shot run; `conversation`

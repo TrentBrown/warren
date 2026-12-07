@@ -11,6 +11,7 @@ import type { Route, RouteHandler, RoutePolicy, ServerDeps } from "../types.ts";
 import { getAgentHandler, listAgentsHandler } from "./agents.ts";
 import { healAlertHandler } from "./alerts.ts";
 import { isApiPath } from "./api-paths.ts";
+import { COORDINATOR_HANDLERS as coord } from "./coordinators.ts";
 import { readyzHandler } from "./diagnostics.ts";
 import { listEventsHandler } from "./events-query.ts";
 import { streamLifecycleEventsHandler } from "./events-stream.ts";
@@ -154,17 +155,15 @@ const ROUTE_TABLE: readonly RouteEntry[] = [
 		policy: "anonymous",
 		build: (deps) => gitHubAppInstalledHandler(gitHubAppRouteOptions(deps)),
 	},
-	// warren-48f8: setup-code redemption; anonymous by necessity — the code IS
-	// the auth. 404 unless the boot armed the handoff (src/server/setup-handoff.ts).
+	// warren-48f8: setup-code redemption, anonymous (the code IS the auth); 404 unless armed.
 	{
 		method: "GET",
 		pattern: "/setup",
 		policy: "anonymous",
 		build: (deps) => setupHandoffHandler(deps.setupHandoff),
 	},
-	// warren-1b40: operator-gated reverse proxy to the judge extension's
-	// /verdicts.jsonl export. Server-held base URL + export token from env
-	// (see ./judge-proxy.ts); never the SPA fallback.
+	// warren-1b40: operator-gated proxy to the judge extension's /verdicts.jsonl export;
+	// server-held base URL + export token from env (./judge-proxy.ts), never the SPA fallback.
 	{
 		method: "GET",
 		pattern: "/extensions/judge/verdicts.jsonl",
@@ -284,6 +283,7 @@ const ROUTE_TABLE: readonly RouteEntry[] = [
 		policy: "readOperator",
 		build: streamLifecycleEventsHandler,
 	},
+	// Body `coordinatorId` tags the run as a coordinator's worker (docs/design/coordinators.md).
 	{ method: "POST", pattern: "/runs", policy: "dispatch", build: createRunHandler },
 	{ method: "GET", pattern: "/runs/:id", policy: "readPublic", build: getRunHandler },
 	// NDJSON event tail. `?follow=1` live-tails (the default while the run
@@ -415,6 +415,11 @@ const ROUTE_TABLE: readonly RouteEntry[] = [
 		policy: "dispatch",
 		build: questions.outcome,
 	},
+	// Coordinator identity (docs/design/coordinators.md): create is dispatch, reads operator-only.
+	{ method: "POST", pattern: "/coordinators", policy: "dispatch", build: coord.create },
+	{ method: "GET", pattern: "/coordinators", policy: "readOperator", build: coord.list },
+	{ method: "GET", pattern: "/coordinators/:id", policy: "readOperator", build: coord.get },
+	{ method: "GET", pattern: "/coordinators/:id/runs", policy: "readOperator", build: coord.runs },
 ];
 
 export function buildApiRoutes(deps: ServerDeps): Route[] {
