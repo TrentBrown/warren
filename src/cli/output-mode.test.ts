@@ -3,12 +3,8 @@ import { CommanderError } from "commander";
 import { WarrenClientError } from "../client/errors.ts";
 import { buildProgram } from "./main.ts";
 import { type CliContext, commandFailure, EXIT_AUTH_REJECTED } from "./output.ts";
-import {
-	argvWantsJson,
-	commandPathFromArgv,
-	reportProgramFailure,
-	resolveOutputMode,
-} from "./output-mode.ts";
+import { resolveOutputMode } from "./output-mode.ts";
+import { argvWantsJson, commandPathFromArgv, reportProgramFailure } from "./program-failure.ts";
 
 function sink(): { write: (c: string) => void; chunks: string[] } {
 	const chunks: string[] = [];

@@ -54,7 +54,8 @@ import {
 	PROCESS_STDIO,
 	usageFailure,
 } from "./output.ts";
-import { installOutputMode, reportProgramFailure } from "./output-mode.ts";
+import { installOutputMode } from "./output-mode.ts";
+import { reportProgramFailure } from "./program-failure.ts";
 import { registerRunCommands } from "./register-run-commands.ts";
 
 export function buildProgram(baseContext: CliContext): Command {
