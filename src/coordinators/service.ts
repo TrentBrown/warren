@@ -33,8 +33,8 @@ export interface CoordinatorsDeps {
 }
 
 /** `GET /coordinators` page size: default and ceiling. */
-export const COORDINATOR_LIST_DEFAULT_LIMIT = 50;
-export const COORDINATOR_LIST_MAX_LIMIT = 500;
+const COORDINATOR_LIST_DEFAULT_LIMIT = 50;
+const COORDINATOR_LIST_MAX_LIMIT = 500;
 
 const CREATE_FIELDS: ReadonlySet<string> = new Set(["label"]);
 
