@@ -91,6 +91,19 @@ describe("tail cursor", () => {
 		]);
 	});
 
+	test("emits-a-row-committed-after-exactly-16-newer-seqs-and-drops-one-after-17", () => {
+		// The late row has seq 1; the reader has already seen seqs 2..(1+n).
+		const lateAfter = (newer: number): CursorEvent[] => {
+			const stored = Array.from({ length: newer }, (_, i) => ({ id: i + 1, seq: i + 2 }));
+			const first = readFrom(stored, null);
+			const resumed = parseCursor(formatCursor(first.cursor as TailCursor));
+			return readFrom([...stored, { id: 99, seq: 1 }], resumed).emitted;
+		};
+		expect(CURSOR_WINDOW).toBe(16);
+		expect(ids(lateAfter(16))).toEqual([99]);
+		expect(ids(lateAfter(17))).toEqual([]);
+	});
+
 	test("drops-a-row-committed-later-than-the-window", () => {
 		const stored: CursorEvent[] = Array.from({ length: CURSOR_WINDOW + 3 }, (_, i) => ({
 			id: i + 1,

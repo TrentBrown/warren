@@ -61,7 +61,7 @@ export function rendererFor(output: PlanRunOutput, context: CliContext): PlanRun
  * valid `warren tail <runId> --after` value), and the terminal state or the
  * cancellation a `result` record.
  */
-export function createJsonRenderer(context: CliContext): PlanRunRenderer {
+function createJsonRenderer(context: CliContext): PlanRunRenderer {
 	const cursors = new Map<string, TailCursor>();
 	return {
 		dispatched(planRun, children) {

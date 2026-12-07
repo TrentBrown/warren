@@ -24,12 +24,13 @@ export async function probeOrReport(
 	context: CliContext,
 	client: WarrenClient,
 	probeTimeoutMs?: number,
+	failure: { readonly cursor?: string | null } = {},
 ): Promise<boolean> {
 	try {
 		await (probeTimeoutMs !== undefined ? client.probe(probeTimeoutMs) : client.probe());
 		return true;
 	} catch (err) {
-		commandFailure(context, err, { exitCode: EXIT_SERVER_UNREACHABLE });
+		commandFailure(context, err, { exitCode: EXIT_SERVER_UNREACHABLE, ...failure });
 		return false;
 	}
 }
@@ -45,11 +46,12 @@ export async function guardRemoteRun(
 	client: WarrenClient,
 	runId: string,
 	probeTimeoutMs?: number,
+	failure: { readonly cursor?: string | null } = {},
 ): Promise<{ readonly exitCode: number } | null> {
 	if (runId === "") {
-		return { exitCode: usageFailure(context, "run id is required") };
+		return { exitCode: usageFailure(context, "run id is required", failure) };
 	}
-	if (!(await probeOrReport(context, client, probeTimeoutMs))) {
+	if (!(await probeOrReport(context, client, probeTimeoutMs, failure))) {
 		return { exitCode: EXIT_SERVER_UNREACHABLE };
 	}
 	return null;

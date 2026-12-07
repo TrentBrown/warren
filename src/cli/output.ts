@@ -120,7 +120,7 @@ export const OUTPUT_MODES = ["ndjson", "json", "pretty"] as const;
 export type OutputMode = (typeof OUTPUT_MODES)[number];
 
 /** The default output mode when `--output` is not passed: NDJSON. */
-export const DEFAULT_OUTPUT_MODE: OutputMode = "ndjson";
+const DEFAULT_OUTPUT_MODE: OutputMode = "ndjson";
 
 /**
  * Coerce a `--output` flag value to an {@link OutputMode}. Returns null for
@@ -321,14 +321,22 @@ export interface FailureExtra {
  * missing argument): the stderr line every mode prints, plus an `error`
  * record (`usage_error`, exit 2) in json mode. Returns the exit code.
  */
-export function usageFailure(context: CliContext, message: string, hint?: string): number {
-	const err = new UsageError(message, hint);
-	return commandFailure(context, err, { exitCode: EXIT_USAGE }).exitCode;
+export function usageFailure(
+	context: CliContext,
+	message: string,
+	extra: { readonly hint?: string; readonly cursor?: string | null } = {},
+): number {
+	const err = new UsageError(message, extra.hint);
+	const cursor = extra.cursor !== undefined ? { cursor: extra.cursor } : {};
+	return commandFailure(context, err, { exitCode: EXIT_USAGE, ...cursor }).exitCode;
 }
 
-/** A usage error raised by a command action rather than by commander. */
-export class UsageError extends Error {
-	readonly code = "usage_error";
+/**
+ * A usage error raised by a command action rather than by commander. It
+ * carries no `code`, so the stderr line reads as before (`warren: <msg>`);
+ * the json record's code falls back to `usage_error`.
+ */
+class UsageError extends Error {
 	readonly recoveryHint?: string;
 
 	constructor(message: string, hint?: string) {

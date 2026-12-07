@@ -19,12 +19,12 @@
 import type { Command } from "commander";
 import { CLIENT_CONFIG_PATH_ENV } from "../../client/config-file.ts";
 import { VERSION } from "../../index.ts";
+import { CLI_JSON_SCHEMA } from "../json-contract.ts";
 import {
-	CLI_JSON_SCHEMA,
 	JSON_CONTRACT,
 	JSON_CONTRACT_RULES,
 	type JsonContractEntry,
-} from "../json-contract.ts";
+} from "../json-contract-table.ts";
 import { type CliContext, EXIT_CODE_TABLE, writeResult } from "../output.ts";
 import { collectCommandReference } from "../reference.ts";
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { WarrenClientError } from "../../client/errors.ts";
 import type { RunEvent, StreamRunEventsOptions, WarrenClient } from "../../client/index.ts";
 import type { CliContext, OutputMode } from "../output.ts";
 import { runTail } from "./tail.ts";
@@ -209,6 +210,48 @@ describe("runTail --json (warren#22)", () => {
 		expect(err.join("")).toContain("connection reset");
 	});
 
+	test("a-rejected-token-on-a-read-keeps-exit-4", async () => {
+		const server = fakeServer([ev(1, 1)]);
+		const rejecting = {
+			...server.client,
+			streamRunEvents: () => {
+				throw new WarrenClientError(401, "unauthorized", "token rejected");
+			},
+		} as unknown as WarrenClient;
+		const { context, records } = capture();
+		const res = await runTail(
+			context,
+			{ client: rejecting, ...noSleep },
+			{ runId: "run-1", after: "7" },
+		);
+		expect(res.exitCode).toBe(4);
+		expect(records()).toEqual([
+			expect.objectContaining({
+				type: "error",
+				exitCode: 4,
+				cursor: "7",
+				error: expect.objectContaining({ code: "unauthorized" }),
+			}),
+		]);
+	});
+
+	test("a-preflight-failure-carries-the-after-cursor", async () => {
+		const client = {
+			probe: async () => {
+				throw Object.assign(new Error("warren unreachable"), { code: "warren_unreachable" });
+			},
+		} as unknown as WarrenClient;
+		const { context, records } = capture();
+		const res = await runTail(context, { client }, { runId: "run-1", after: "5:9" });
+		expect(res.exitCode).toBe(3);
+		expect(records()).toEqual([
+			expect.objectContaining({ type: "error", exitCode: 3, cursor: "5:9" }),
+		]);
+		const empty = capture();
+		await runTail(empty.context, { client }, { runId: "", after: "5:9" });
+		expect(empty.records()).toEqual([expect.objectContaining({ exitCode: 2, cursor: "5:9" })]);
+	});
+
 	test("a-sigint-detach-ends-with-a-detached-result-and-exit-130", async () => {
 		const server = fakeServer([ev(1, 1)], ["running"]);
 		let handler: (() => void) | undefined;
@@ -250,7 +293,9 @@ describe("runTail --json (warren#22)", () => {
 			const { context, records } = capture();
 			const res = await runTail(context, { client: server.client }, { runId: "run-1", ...args });
 			expect(res.exitCode).toBe(2);
-			expect(records()).toEqual([expect.objectContaining({ type: "error", exitCode: 2 })]);
+			expect(records()).toEqual([
+				expect.objectContaining({ type: "error", exitCode: 2, cursor: null }),
+			]);
 			expect(server.calls).toHaveLength(0);
 		}
 	});

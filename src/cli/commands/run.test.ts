@@ -13,7 +13,7 @@ import {
 	parseLines,
 	runEvent,
 	runRow,
-} from "./run.test-helpers.ts";
+} from "./fixtures/run-command.test-helpers.ts";
 import { runRun } from "./run.ts";
 
 describe("runRun", () => {

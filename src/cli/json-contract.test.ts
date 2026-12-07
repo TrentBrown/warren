@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { WarrenClientError, WarrenUnreachableError } from "../client/errors.ts";
 import { ValidationError } from "../core/errors.ts";
+import { CLI_JSON_SCHEMA, errorBody } from "./json-contract.ts";
 import {
-	CLI_JSON_SCHEMA,
 	contractEntry,
 	contractLine,
-	errorBody,
 	JSON_CONTRACT,
 	JSON_CONTRACT_RULES,
-} from "./json-contract.ts";
+} from "./json-contract-table.ts";
 import { buildProgram } from "./main.ts";
 import type { CliContext } from "./output.ts";
 import { collectCommandReference } from "./reference.ts";

@@ -60,7 +60,7 @@ export function parseIssueList(value: string | undefined): string[] | undefined 
  * Coerce a `--output` flag value to a {@link PlanRunOutput}, defaulting
  * `ndjson` (moved from `main.ts` for the file-size budget, warren-de42).
  */
-export function parsePlanRunOutput(value: string | undefined): PlanRunOutput {
+function parsePlanRunOutput(value: string | undefined): PlanRunOutput {
 	return value === "pretty" || value === "json" ? value : "ndjson";
 }
 

@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLI_JSON_SCHEMA, JSON_CONTRACT } from "./json-contract.ts";
+import { CLI_JSON_SCHEMA } from "./json-contract.ts";
+import { JSON_CONTRACT } from "./json-contract-table.ts";
 
 /**
  * warren#22 conformance: every runnable command, run through the real entry

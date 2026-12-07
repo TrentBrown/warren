@@ -15,7 +15,7 @@
  */
 
 import type { Argument, Command, Option } from "commander";
-import { contractEntry, contractLine, JSON_CONTRACT_RULES } from "./json-contract.ts";
+import { contractEntry, contractLine, JSON_CONTRACT_RULES } from "./json-contract-table.ts";
 
 /** One positional argument of a command, in declared order. */
 export interface CommandArgument {

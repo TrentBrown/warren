@@ -172,6 +172,6 @@ function bootEnv(context: CliContext): CliContext["env"] | number {
 	return usageFailure(
 		context,
 		`--json needs the server log off stdout, but WARREN_LOG_LEVEL is ${JSON.stringify(level)}`,
-		"unset WARREN_LOG_LEVEL (json mode then boots with it silent) or run without --json",
+		{ hint: "unset WARREN_LOG_LEVEL (json mode then boots with it silent) or run without --json" },
 	);
 }

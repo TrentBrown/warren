@@ -79,3 +79,27 @@ byte-identical and append `limit` with a small `withLimit` helper.
 **Answer:** (b).
 **Answered by:** agent
 **Reversibility:** high.
+
+## D7. Review round 1 fixes (implementation)
+
+- `tail` keeps exit 4 when a read is rejected for the token (codex
+  `review-tail-auth-exit`); other read failures stay exit 1.
+- Every `tail` error record carries `cursor`: preflight failures (probe,
+  empty run id) carry the `--after` value; flag errors carry `null`
+  (codex `review-tail-preflight-cursor`).
+- Test at the exact 16-seq boundary (emitted) and at 17 (dropped)
+  (claude `R6-late-row-16-boundary-untested`).
+- Action usage errors keep their old stderr line (`UsageError` has no
+  `code`; the record falls back to `usage_error`) (claude
+  `usage-error-stderr-prefix`, low).
+- Code health: the reader moved to `src/cli/tail-reader.ts`, the
+  per-command table to `src/cli/json-contract-table.ts`, the run test
+  fixtures to `src/cli/commands/fixtures/run-command.ts`, and exports no
+  module uses were made private (claude `code-health-receipt-fail`).
+- Not changed: `tail-short-page-after-projection` (low; a public-only token
+  and a projected-away internal row inside a full page) and
+  `dod-pr-body-unevidenced` (low; the verification check arguments stay
+  fixed across rounds per the mandate). Both are left to the follow-up
+  defaults.
+**Answered by:** agent
+**Reversibility:** high.

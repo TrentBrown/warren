@@ -36,12 +36,12 @@ const NON_FAILURE_CODES = new Set([
 ]);
 
 /** The global flag descriptions, shared with the reference walk. */
-export const OUTPUT_FLAG_DESCRIPTION = `global output mode: ${OUTPUT_MODES.join("|")} (default ndjson; agents script against ndjson/json, pretty is the human opt-in)`;
-export const JSON_FLAG_DESCRIPTION =
+const OUTPUT_FLAG_DESCRIPTION = `global output mode: ${OUTPUT_MODES.join("|")} (default ndjson; agents script against ndjson/json, pretty is the human opt-in)`;
+const JSON_FLAG_DESCRIPTION =
 	"print warren.cli/v1 JSON records, one per line (same as --output json)";
 
 /** The space-joined path of `cmd` below the root program (`plan status`). */
-export function commandPath(cmd: Command): string {
+function commandPath(cmd: Command): string {
 	const names: string[] = [];
 	for (let at: Command | null = cmd; at?.parent != null; at = at.parent) {
 		names.unshift(at.name());

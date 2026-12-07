@@ -12,8 +12,8 @@ import {
 	type WaitForRunOptions,
 	type WarrenClient,
 	WarrenClientError,
-} from "../../client/index.ts";
-import type { CliContext } from "../output.ts";
+} from "../../../client/index.ts";
+import type { CliContext } from "../../output.ts";
 
 export function captureContext(): { context: CliContext; out: string[]; err: string[] } {
 	const out: string[] = [];
@@ -124,11 +124,11 @@ export interface MockClientInput {
 	readonly onStream?: (signal?: AbortSignal) => void;
 }
 
-export function isTerminal(state: string): boolean {
+function isTerminal(state: string): boolean {
 	return state === "succeeded" || state === "failed" || state === "cancelled";
 }
 
-export function waitTimeout(opts: WaitForRunOptions, lastState: string): WarrenClientError {
+function waitTimeout(opts: WaitForRunOptions, lastState: string): WarrenClientError {
 	return new WarrenClientError(
 		408,
 		"wait_timeout",
@@ -137,7 +137,7 @@ export function waitTimeout(opts: WaitForRunOptions, lastState: string): WarrenC
 }
 
 /** Resolve waitForRun against a row sequence or a single final row (warren-22cf). */
-export function resolveWaitRow(input: MockClientInput, opts: WaitForRunOptions): RunRow {
+function resolveWaitRow(input: MockClientInput, opts: WaitForRunOptions): RunRow {
 	if (input.waitError !== undefined) throw input.waitError;
 	const sequence = input.waitRows;
 	if (sequence !== undefined) {
