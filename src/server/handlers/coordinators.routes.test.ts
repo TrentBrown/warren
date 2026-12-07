@@ -111,7 +111,7 @@ describe("POST /coordinators and reads", () => {
 
 	test("refuses a bad label with 400 and stores nothing", async () => {
 		const s = await boot();
-		for (const body of [{ label: "" }, { label: "x".repeat(201) }, { label: 3 }]) {
+		for (const body of [{ label: "" }, { label: "x".repeat(201) }, { label: 3 }, { label: null }]) {
 			const reply = await call(s.base, "/coordinators", { method: "POST", body });
 			expect(reply.status).toBe(400);
 		}
@@ -149,16 +149,18 @@ describe("GET /coordinators/:id/runs", () => {
 		await dispatch(s, { coordinatorId: b });
 		await dispatch(s);
 		const second = await dispatch(s, { coordinatorId: a });
+		const third = await dispatch(s, { coordinatorId: a });
 		const reply = await call(s.base, `/coordinators/${a}/runs`);
 		expect(reply.status).toBe(200);
 		const runs = reply.body.runs as Record<string, unknown>[];
 		expect(runs.map((r) => r.id)).toEqual([
 			(first.body.run as { id: string }).id,
 			(second.body.run as { id: string }).id,
+			(third.body.run as { id: string }).id,
 		]);
 		for (const run of runs) expect(Object.keys(run).sort()).toEqual(SUMMARY_KEYS);
 		expect(reply.body.coordinatorId).toBe(a);
-		expect(reply.body.total).toBe(2);
+		expect(reply.body.total).toBe(3);
 		expect(String(reply.body.cursor)).toStartWith("c1.");
 	});
 

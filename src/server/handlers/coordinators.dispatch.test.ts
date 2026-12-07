@@ -85,6 +85,7 @@ describe("POST /runs coordinatorId", () => {
 		const before = await runCount(s);
 		const cases: [unknown, number, string][] = [
 			["crd_short", 400, "validation_error"],
+			[null, 400, "validation_error"],
 			[17, 400, "validation_error"],
 			["crd_000000000000", 404, "not_found"],
 			[full, 409, "coordinator_worker_limit"],

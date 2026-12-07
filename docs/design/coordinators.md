@@ -24,10 +24,11 @@ the CLI-parity program (TrentBrown/warren#21, issue #23).
 
 - A coordinator is `{id, label, createdAt, createdBy}`. The ID is
   `crd_` plus 12 base32 characters. `label` is optional, non-blank and at
-  most 200 characters. `createdBy` is the admitted actor kind
+  most 200 characters; an explicit `null` is 400 (omit the field instead). `createdBy` is the admitted actor kind
   (`operator` today).
 - `POST /runs` accepts `coordinatorId` and stores it on the run
-  (`runs.coordinator_id`). A malformed ID is 400. An unknown ID is 404.
+  (`runs.coordinator_id`). A malformed ID, including an explicit `null`, is
+  400. An unknown ID is 404.
   A coordinator that already holds 500 workers is 409
   `coordinator_worker_limit`. Each refusal happens before anything is
   spawned, so no run row exists afterwards.

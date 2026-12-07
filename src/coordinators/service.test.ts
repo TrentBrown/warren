@@ -85,6 +85,7 @@ describe("createCoordinator", () => {
 				{ label: "  " },
 				{ label: "x".repeat(201) },
 				{ label: 7 },
+				{ label: null },
 				{ lable: "typo" },
 			]) {
 				await expect(createCoordinator(deps, body, "operator")).rejects.toBeInstanceOf(
@@ -126,13 +127,13 @@ describe("listCoordinators", () => {
 });
 
 describe("assertCoordinatorAccepts", () => {
-	test("passes through no ID, accepts a known one, refuses malformed, unknown and full", async () => {
+	test("passes through an absent ID, accepts a known one, refuses null, malformed, unknown and full", async () => {
 		const { repos, close } = await setup();
 		try {
 			const deps = { coordinators: repos.coordinators };
 			const { id } = await createCoordinator(deps, null, "operator");
 			expect(await assertCoordinatorAccepts(deps, undefined)).toBeUndefined();
-			expect(await assertCoordinatorAccepts(deps, null)).toBeUndefined();
+			await expect(assertCoordinatorAccepts(deps, null)).rejects.toBeInstanceOf(ValidationError);
 			expect(await assertCoordinatorAccepts(deps, id)).toBe(id);
 			await expect(assertCoordinatorAccepts(deps, "crd_bad")).rejects.toBeInstanceOf(
 				ValidationError,
@@ -162,10 +163,11 @@ describe("listCoordinatorWorkers", () => {
 			const w1 = await tag(repos, a.id, 1_000);
 			await tag(repos, b.id, 1_500);
 			await tag(repos, null, 1_200);
+			const w3 = await tag(repos, a.id, 3_000);
 			const body = await listCoordinatorWorkers(deps, a.id, null);
 			expect(body.coordinatorId).toBe(a.id);
-			expect(body.total).toBe(2);
-			expect(body.runs.map((r) => r.id)).toEqual([w1.id, w2.id]);
+			expect(body.total).toBe(3);
+			expect(body.runs.map((r) => r.id)).toEqual([w1.id, w2.id, w3.id]);
 			expect(body.cursor.startsWith("c1.")).toBe(true);
 			await expect(listCoordinatorWorkers(deps, "crd_000000000000", null)).rejects.toMatchObject({
 				code: "not_found",

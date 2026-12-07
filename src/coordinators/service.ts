@@ -53,9 +53,12 @@ function parseLabel(body: Readonly<Record<string, unknown>> | null): string | nu
 		if (!CREATE_FIELDS.has(key)) throw new ValidationError(`unknown field '${key}'`);
 	}
 	const label = body.label;
-	if (label === undefined || label === null) return null;
+	// Absent means no label; an explicit null is a malformed value, not "none".
+	if (label === undefined) return null;
 	if (typeof label !== "string" || label.trim() === "") {
-		throw new ValidationError("field 'label' must be a non-blank string when present");
+		throw new ValidationError(
+			"field 'label' must be a non-blank string when present (omit it for none)",
+		);
 	}
 	if (Array.from(label).length > COORDINATOR_LABEL_MAX_CHARS) {
 		throw new ValidationError(
@@ -119,7 +122,9 @@ export async function assertCoordinatorAccepts(
 	deps: CoordinatorsDeps,
 	raw: unknown,
 ): Promise<string | undefined> {
-	if (raw === undefined || raw === null) return undefined;
+	// Absent means untagged; an explicit null is refused like any non-ID, so a
+	// caller that meant to tag a worker never gets a silent untagged run.
+	if (raw === undefined) return undefined;
 	if (!isId("coordinator", raw)) {
 		throw new ValidationError("field 'coordinatorId' must be a coordinator ID (crd_…)", {
 			recoveryHint: "create one with `warren coordinator start` (POST /coordinators)",
