@@ -755,6 +755,35 @@
         "result": "{state, alreadyTerminal, sandboxRun}"
       },
       {
+        "command": "coordinator start",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{coordinator: {id, label, createdAt, createdBy}}"
+      },
+      {
+        "command": "coordinator show",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{coordinator: {id, label, createdAt, createdBy}}"
+      },
+      {
+        "command": "coordinator list",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{coordinators: [...]}, newest first"
+      },
+      {
+        "command": "runs",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "--parent: {coordinatorId, runs: [worker summary], total, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}",
+        "notes": "Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState or endedAt changed; the cursor is opaque (`c1.`), holds no server state, and survives a restart."
+      },
+      {
         "command": "login",
         "kind": "one-shot",
         "progress": [],

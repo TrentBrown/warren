@@ -9,16 +9,20 @@
  *
  * Output follows the CLI contract: the success document goes through
  * `writeResult` (`{coordinator}` or `{coordinators}`), failures through
- * `commandFailure`, usage errors through `usageError`.
+ * `commandFailure`, usage errors through `usageFailure` (the warren.cli/v1 contract, warren#22).
  */
 
 import type { Command } from "commander";
 import { createCoordinator, getCoordinator, listCoordinators } from "../../client/index.ts";
 import type { CoordinatorView } from "../../core/wire-coordinator.ts";
 import { addClientFlags, type RemoteOpts, resolveCommandClient } from "../client.ts";
-import { type CliContext, writeResult } from "../output.ts";
-import { parsePositiveInt, usageError } from "../usage-error.ts";
-import { type RemoteDeps, runRemote as remote, tableText } from "./remote-command.ts";
+import { type CliContext, usageFailure, writeResult } from "../output.ts";
+import {
+	parsePositiveInt,
+	type RemoteDeps,
+	runRemote as remote,
+	tableText,
+} from "./remote-command.ts";
 
 export type CoordinatorDeps = RemoteDeps;
 
@@ -49,7 +53,7 @@ export async function runCoordinatorShow(
 	deps: CoordinatorDeps,
 	args: { readonly id: string },
 ): Promise<Result> {
-	if (args.id === "") return usageError(context, "coordinator id is required");
+	if (args.id === "") return { exitCode: usageFailure(context, "coordinator id is required") };
 	return remote(context, deps, async () => {
 		const body = await getCoordinator(deps.client, args.id);
 		writeResult(context, body, prettyCoordinator(body.coordinator));
@@ -63,7 +67,8 @@ export async function runCoordinatorList(
 	args: { readonly limit?: string },
 ): Promise<Result> {
 	const limit = args.limit !== undefined ? parsePositiveInt(args.limit) : undefined;
-	if (limit === null) return usageError(context, "--limit must be a positive integer");
+	if (limit === null)
+		return { exitCode: usageFailure(context, "--limit must be a positive integer") };
 	return remote(context, deps, async () => {
 		const body = await listCoordinators(deps.client, limit !== undefined ? { limit } : {});
 		writeResult(context, body, renderCoordinators(body.coordinators));

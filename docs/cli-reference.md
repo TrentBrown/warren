@@ -395,6 +395,8 @@ warren coordinator [options] [command]
 
 create a coordinator and print its ID (POST /coordinators)
 
+**`--json`:** one `result` record; `data`: `{coordinator: {id, label, createdAt, createdBy}}`. Failures end with an `error` record.
+
 ```bash
 warren coordinator start [options]
 ```
@@ -408,6 +410,8 @@ warren coordinator start [options]
 ### `warren coordinator show`
 
 show one coordinator (GET /coordinators/:id)
+
+**`--json`:** one `result` record; `data`: `{coordinator: {id, label, createdAt, createdBy}}`. Failures end with an `error` record.
 
 ```bash
 warren coordinator show [options] <coordinator-id>
@@ -426,6 +430,8 @@ warren coordinator show [options] <coordinator-id>
 
 list coordinators, newest first (GET /coordinators)
 
+**`--json`:** one `result` record; `data`: `{coordinators: [...]}, newest first`. Failures end with an `error` record.
+
 ```bash
 warren coordinator list [options]
 ```
@@ -439,6 +445,8 @@ warren coordinator list [options]
 ### `warren runs`
 
 list runs (GET /runs), or a coordinator's workers and next cursor with --parent
+
+**`--json`:** one `result` record; `data`: `--parent: {coordinatorId, runs: [worker summary], total, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}`. Failures end with an `error` record. Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState or endedAt changed; the cursor is opaque (`c1.`), holds no server state, and survives a restart.
 
 ```bash
 warren runs [options]

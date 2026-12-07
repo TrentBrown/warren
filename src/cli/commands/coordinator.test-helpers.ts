@@ -15,7 +15,7 @@ export interface Captured {
 	readonly err: string[];
 }
 
-export function captureContext(output?: OutputMode): Captured {
+export function captureContext(output?: OutputMode, command?: string): Captured {
 	const out: string[] = [];
 	const err: string[] = [];
 	const context: CliContext = {
@@ -26,6 +26,7 @@ export function captureContext(output?: OutputMode): Captured {
 		},
 		spawn: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
 		...(output !== undefined ? { output } : {}),
+		...(command !== undefined ? { command } : {}),
 	};
 	return { context, out, err };
 }

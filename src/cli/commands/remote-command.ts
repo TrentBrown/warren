@@ -1,8 +1,9 @@
 /**
  * Shared scaffolding of the coordinator commands (`warren coordinator`,
  * `warren runs`; docs/design/coordinators.md): probe the server, run the
- * request, and map a thrown error through `commandFailure`. Also renders a
- * table to a string for `writeResult`'s pretty argument.
+ * request, and map a thrown error through `commandFailure`. Also parses a
+ * positive-integer flag and renders a table to a string for `writeResult`'s
+ * pretty argument.
  */
 
 import type { WarrenClient } from "../../client/index.ts";
@@ -30,6 +31,12 @@ export async function runRemote(
 	} catch (err) {
 		return commandFailure(context, err);
 	}
+}
+
+/** Parse a positive-integer flag value; `null` when it is not one. */
+export function parsePositiveInt(raw: string): number | null {
+	const n = Number(raw);
+	return Number.isInteger(n) && n > 0 && String(n) === raw ? n : null;
 }
 
 /** An aligned table as one string (no trailing newline). */

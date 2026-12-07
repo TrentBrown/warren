@@ -10,7 +10,6 @@
 
 import type { CoordinatorRunsView, CoordinatorView } from "../core/wire-coordinator.ts";
 import type { WarrenClient } from "./client.ts";
-import type { ListRunsFilter } from "./types.ts";
 
 export type {
 	CoordinatorRunsView,
@@ -72,14 +71,4 @@ export function listCoordinatorRuns(
 	return client.request<CoordinatorRunsView>(
 		`/coordinators/${encodeURIComponent(id)}/runs${query}`,
 	);
-}
-
-/** The `GET /runs` query string for a {@link ListRunsFilter} ("" when empty). */
-export function runsQuery(filter: ListRunsFilter): string {
-	const params = new URLSearchParams();
-	if (filter.project !== undefined) params.set("project", filter.project);
-	if (filter.agent !== undefined) params.set("agent", filter.agent);
-	if (filter.limit !== undefined) params.set("limit", String(filter.limit));
-	const query = params.toString();
-	return query === "" ? "" : `?${query}`;
 }

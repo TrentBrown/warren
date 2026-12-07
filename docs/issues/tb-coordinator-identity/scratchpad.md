@@ -71,3 +71,14 @@ uniqueness across the whole spec.
 
 **Answered by:** agent
 **Reversibility:** revert the regex and regenerate.
+
+## S4. Park on #22: wait, then finish
+
+**Question:** PR #25 was parked because #22's `--json` contract was not
+on `main`. Wait for #22, or finish without it?
+
+**Answer:** "Wait for #22 (Recommended)". #22 merged as `58477edb`
+(PR #24). The run then rebased, added the `JSON_CONTRACT` entries and the
+`--json` tests, and moved its usage errors to #22's `usageFailure`.
+
+**Answered by:** human

@@ -36,7 +36,7 @@ describe("warren coordinator", () => {
 			"GET /coordinators/crd_aaaaaaaaaaaa": [200, { coordinator: COORDINATOR }],
 			"GET /coordinators": [200, { coordinators: [COORDINATOR] }],
 		});
-		const { context, out } = captureContext("json");
+		const { context, out } = captureContext();
 		expect(
 			(await runCoordinatorShow(context, { client }, { id: "crd_aaaaaaaaaaaa" })).exitCode,
 		).toBe(0);

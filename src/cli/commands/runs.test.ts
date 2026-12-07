@@ -131,3 +131,89 @@ describe("warren run --parent", () => {
 		expect(Object.keys((await dispatched()) ?? {})).not.toContain("coordinatorId");
 	});
 });
+
+describe("--json (warren.cli/v1, warren#22)", () => {
+	function records(out: string[]): Array<Record<string, unknown>> {
+		return out
+			.join("")
+			.split("\n")
+			.filter((l) => l !== "")
+			.map((l) => JSON.parse(l));
+	}
+
+	test("runs, runs --parent and the coordinator commands print one result record", async () => {
+		const COORDINATOR = {
+			id: "crd_aaaaaaaaaaaa",
+			label: null,
+			createdAt: "t",
+			createdBy: "operator",
+		};
+		const { client } = routedClient({
+			...ROUTES,
+			"POST /coordinators": [201, { coordinator: COORDINATOR }],
+			"GET /coordinators/crd_aaaaaaaaaaaa": [200, { coordinator: COORDINATOR }],
+			"GET /coordinators": [200, { coordinators: [COORDINATOR] }],
+		});
+		const { runCoordinatorList, runCoordinatorShow, runCoordinatorStart } = await import(
+			"./coordinator.ts"
+		);
+		const cases: [
+			string,
+			(ctx: ReturnType<typeof captureContext>["context"]) => Promise<unknown>,
+			unknown,
+		][] = [
+			["runs", (ctx) => runRuns(ctx, { client }, { parent: "crd_aaaaaaaaaaaa" }), WORKERS],
+			["runs", (ctx) => runRuns(ctx, { client }, {}), LIST],
+			[
+				"coordinator start",
+				(ctx) => runCoordinatorStart(ctx, { client }, {}),
+				{ coordinator: COORDINATOR },
+			],
+			[
+				"coordinator show",
+				(ctx) => runCoordinatorShow(ctx, { client }, { id: "crd_aaaaaaaaaaaa" }),
+				{ coordinator: COORDINATOR },
+			],
+			[
+				"coordinator list",
+				(ctx) => runCoordinatorList(ctx, { client }, {}),
+				{ coordinators: [COORDINATOR] },
+			],
+		];
+		for (const [command, run, data] of cases) {
+			const { context, out } = captureContext("json", command);
+			await run(context);
+			expect(records(out)).toEqual([{ schema: "warren.cli/v1", type: "result", command, data }]);
+		}
+	});
+
+	test("an unknown coordinator is one error record with code and message, exit 1", async () => {
+		const { client } = routedClient({});
+		const { context, out } = captureContext("json", "runs");
+		const result = await runRuns(context, { client }, { parent: "crd_000000000000" });
+		expect(result.exitCode).toBe(1);
+		const [record, ...rest] = records(out);
+		expect(rest).toEqual([]);
+		expect(record).toMatchObject({ type: "error", command: "runs", exitCode: 1 });
+		const error = record?.error as { code?: unknown; message?: unknown };
+		expect(error.code).toBe("not_found");
+		expect(typeof error.message).toBe("string");
+	});
+
+	test("a usage error is one error record (usage_error, exit 2) and sends no request", async () => {
+		const { client, requests } = routedClient(ROUTES);
+		const { context, out } = captureContext("json", "runs");
+		expect((await runRuns(context, { client }, { changedSince: "c1.x" })).exitCode).toBe(2);
+		expect(records(out)).toEqual([
+			expect.objectContaining({
+				type: "error",
+				exitCode: 2,
+				error: expect.objectContaining({
+					code: "usage_error",
+					message: "--changed-since requires --parent",
+				}),
+			}),
+		]);
+		expect(requests).toEqual([]);
+	});
+});

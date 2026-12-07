@@ -14,7 +14,7 @@
  * `--parent`: a cursor must never advance past a worker the caller did not
  * see. Output follows the CLI contract: the HTTP body through
  * `writeResult`, failures through `commandFailure`, usage errors through
- * `usageError`.
+ * `usageFailure` (the warren.cli/v1 contract, warren#22).
  */
 
 import type { Command } from "commander";
@@ -22,9 +22,13 @@ import { listCoordinatorRuns } from "../../client/index.ts";
 import type { ListRunsFilter, RunRow } from "../../client/types.ts";
 import type { CoordinatorRunsView, CoordinatorWorker } from "../../core/wire-coordinator.ts";
 import { addClientFlags, type RemoteOpts, resolveCommandClient } from "../client.ts";
-import { type CliContext, writeResult } from "../output.ts";
-import { parsePositiveInt, usageError } from "../usage-error.ts";
-import { type RemoteDeps, runRemote, tableText as table } from "./remote-command.ts";
+import { type CliContext, usageFailure, writeResult } from "../output.ts";
+import {
+	parsePositiveInt,
+	type RemoteDeps,
+	runRemote,
+	tableText as table,
+} from "./remote-command.ts";
 
 export interface RunsArgs {
 	readonly parent?: string;
@@ -85,7 +89,7 @@ export async function runRuns(
 	args: RunsArgs,
 ): Promise<{ readonly exitCode: number }> {
 	const request = resolveRequest(args);
-	if (typeof request === "string") return usageError(context, request);
+	if (typeof request === "string") return { exitCode: usageFailure(context, request) };
 	return runRemote(context, deps, async () => {
 		if (request.kind === "workers") {
 			const body = await listCoordinatorRuns(

@@ -19,7 +19,7 @@
 | R8 | AC8 migrations both dialects | PASS (slice) | slice r2: codex PASS, claude PASS | migrations 0059 / pg 0054 with RLS; drift test; `coordinators.test.ts` file-store reopen; `test:pg` pending |
 | R9 | DoD gates | NOT YET | - | Final FEATURE candidate: hosted CI on the exact head; after #22 rebase |
 | R10 | AC9 PR state and comment | NOT YET | - | PR #25 open as draft; ready-for-review after the FEATURE candidate |
-| R11 | AC10 JSON contract | BLOCKED | - | Blocked: #22 (PR #24) is parked and not merged |
+| R11 | AC10 JSON contract | IMPLEMENTED | - | #22 merged (58477edb); JSON_CONTRACT entries; conformance + unit --json tests |
 
 ## Review Log
 
@@ -32,3 +32,8 @@ Append pull-request review boundary entries here.
 - Round 2: codex PASS, claude PASS. Verification: check:all 12/12, test:pg, code-health PASS; dependency scan PASS (no manifest change).
 - `slice.integrate` recorded the local checkpoint.
 - Final FEATURE (R9-R11) waits on #22 merging; the run parks behind PR #25.
+
+### Resume after #22, 2026-12-07
+
+- Trent's answer to the park: "Wait for #22 (Recommended)". #22 merged as 58477edb (PR #24); `run.continue` recorded.
+- Rebased onto main; goldens and generated docs regenerated; usage errors now use #22's `usageFailure`; `JSON_CONTRACT` entries and `--json` tests added.

@@ -1,7 +1,6 @@
 import { ValidationError } from "../core/errors.ts";
-import { pollUntilTerminal, withLimit } from "./client-helpers.ts";
+import { pollUntilTerminal, runsQuery, withLimit } from "./client-helpers.ts";
 import { type EnvLike, loadWarrenClientConfigFromEnv, type WarrenClientConfig } from "./config.ts";
-import { runsQuery } from "./coordinators.ts";
 import { WarrenClientError, WarrenUnreachableError } from "./errors.ts";
 import { errorFromResponse, readNdjsonStream } from "./ndjson.ts";
 import {

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { runsQuery } from "./client-helpers.ts";
 import {
 	createCoordinator,
 	getCoordinator,
 	listCoordinatorRuns,
 	listCoordinators,
-	runsQuery,
 	WarrenClient,
 } from "./index.ts";
 import { jsonResponse, stub } from "./test-helpers.ts";

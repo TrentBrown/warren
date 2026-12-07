@@ -81,6 +81,10 @@ every read, plus a retention policy).
   `warren runs [--project | --agent] [--limit]` lists runs through
   `GET /runs`.
 
+Under `--json` each command prints one `warren.cli/v1` record (warren#22):
+`result` with the body above as `data`, or `error` with `{code, message}`.
+The entries live in `src/cli/json-contract-table.ts`.
+
 Waiting: Claude Code runs `warren wait` in the background. Codex calls
 `warren runs --parent <id> --changed-since <cursor>` once per turn and
 keeps the returned cursor.
