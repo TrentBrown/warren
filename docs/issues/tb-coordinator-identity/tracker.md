@@ -16,7 +16,7 @@
 | R5 | AC5 inheritance | PASS (slice) | slice r2: codex PASS, claude PASS | `infra-lost-retry.test.ts`, `provider-retry.test.ts`, `coordinators.dispatch.test.ts` (continue/replicate/rescue) |
 | R6 | AC6 CLI | PASS (slice) | slice r2: codex PASS, claude PASS | `src/cli/commands/coordinator.test.ts`, `runs.test.ts` |
 | R7 | AC7 docs and capability | PASS (slice) | slice r2: codex PASS, claude PASS | regenerated docs; `scripts/openapi-coordinators.test.ts`; instance tests; `docs/design/coordinators.md` |
-| R8 | AC8 migrations both dialects | PASS (slice) | slice r2: codex PASS, claude PASS | migrations 0059 / pg 0054 with RLS; drift test; `coordinators.test.ts` file-store reopen; `test:pg` pending |
+| R8 | AC8 migrations both dialects | PASS (slice) | slice r2: codex PASS, claude PASS | migrations 0059 / pg 0054 with RLS; drift test; `coordinators.test.ts` file-store reopen; local `test:pg` passes (repo suite on Postgres); hosted `ci-postgres` runs the service and handler suites on Postgres |
 | R9 | DoD gates | IN PROGRESS | feature-final | check:all 12/12 locally; hosted CI recorded as a ci Verification on the exact head after review convergence |
 | R10 | AC9 PR state and comment | IMPLEMENTED | feature-final | PR #25 open, ready for review, base main, not merged; GitHub evidence check in the feature Verification |
 | R11 | AC10 JSON contract | IMPLEMENTED | feature-final | #22 merged (58477edb); JSON_CONTRACT entries; conformance + unit --json tests |
@@ -42,3 +42,8 @@ Append pull-request review boundary entries here.
 
 - codex FAIL: OpenAPI (201 status, query parameters, request bodies), Postgres worker-list proof, CI check scope, stale tracker. claude FAIL: CI check scope; 2 lows.
 - Fixes: `withCoordinatorOperations` in `scripts/openapi-coordinators.ts`; worker list and cursor tests in the Postgres-run repo suite; `ciRequiredChecks` lists every PR check (ci, docker-build, ci-postgres, smoke, acceptance-public, ui-visual); issues and tracker updated.
+
+### Feature-final round 2 (b6976faf), 2026-12-07
+
+- claude PASS (3 lows). codex FAIL: hosted CI not yet recorded (it is recorded after convergence), `design-review` missing from the planned checks, Postgres handler proof.
+- Fixes: the service and handler fixtures follow `WARREN_TEST_DIALECT`, so hosted `ci-postgres` (full suite on Postgres) runs them, and 32/32 pass locally under `test:pg`; `design-review` added to `ciRequiredChecks`; PR #25 labelled `no-automerge`; R8 note corrected.

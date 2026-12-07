@@ -10,8 +10,9 @@ import { ValidationError } from "../core/errors.ts";
 import { isId } from "../core/ids.ts";
 import { COORDINATOR_WORKER_LIMIT } from "../core/wire-coordinator.ts";
 import type { SqliteDrizzleDb } from "../db/client.ts";
+import { DrizzleAdapter } from "../db/repos/drizzle-adapter.ts";
 import { createRepos, type Repos } from "../db/repos/index.ts";
-import { runs } from "../db/schema.ts";
+import type { runs } from "../db/schema.ts";
 import { withDb } from "../db/testing.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { CoordinatorWorkerLimitError } from "./errors.ts";
@@ -25,10 +26,11 @@ import {
 
 const PROJECT = "prj_coordsvc00001";
 
-type Db = Awaited<ReturnType<typeof withDb>>["db"] & { drizzle: SqliteDrizzleDb };
+type Db = Awaited<ReturnType<typeof withDb>>["db"];
 
 async function setup(): Promise<{ repos: Repos; db: Db; close: () => Promise<void> }> {
-	const handle = await withDb({ dialect: "sqlite" });
+	// The dialect follows WARREN_TEST_DIALECT (hosted ci-postgres runs Postgres).
+	const handle = await withDb();
 	const repos = createRepos(handle.db);
 	await repos.projects.create({
 		id: PROJECT,
@@ -52,8 +54,11 @@ function tag(repos: Repos, coordinatorId: string | null, at: number) {
 }
 
 /** A direct column write: the cursor must notice a change from any write path. */
-function patchRun(db: Db, id: string, set: Partial<typeof runs.$inferInsert>): void {
-	db.drizzle.update(runs).set(set).where(eq(runs.id, id)).run();
+async function patchRun(db: Db, id: string, set: Partial<typeof runs.$inferInsert>) {
+	const adapter = DrizzleAdapter.for(db);
+	const t = adapter.schema.runs;
+	const drizzle = adapter.drizzle as SqliteDrizzleDb;
+	await adapter.runWrite(drizzle.update(t).set(set).where(eq(t.id, id)));
 }
 
 describe("createCoordinator", () => {
@@ -207,7 +212,7 @@ describe("listCoordinatorWorkers", () => {
 				await tag(repos, id, 2_000);
 				const { cursor } = await listCoordinatorWorkers(deps, id, null);
 				expect((await listCoordinatorWorkers(deps, id, cursor)).runs).toEqual([]);
-				patchRun(db, changed.id, set);
+				await patchRun(db, changed.id, set);
 				const next = await listCoordinatorWorkers(deps, id, cursor);
 				expect(next.runs.map((r) => r.id)).toEqual([changed.id]);
 				expect(next.total).toBe(2);
@@ -226,9 +231,9 @@ describe("listCoordinatorWorkers", () => {
 			const first = await tag(repos, id, 1_000);
 			const quiet = await tag(repos, id, 2_000);
 			const { cursor } = await listCoordinatorWorkers(deps, id, null);
-			patchRun(db, quiet.id, { costUsd: 1.25, tokensInput: 900 });
+			await patchRun(db, quiet.id, { costUsd: 1.25, tokensInput: 900 });
 			expect((await listCoordinatorWorkers(deps, id, cursor)).runs).toEqual([]);
-			patchRun(db, first.id, { state: "running" });
+			await patchRun(db, first.id, { state: "running" });
 			const added = await tag(repos, id, 3_000);
 			const next = await listCoordinatorWorkers(deps, id, cursor);
 			expect(next.runs.map((r) => r.id)).toEqual([first.id, added.id]);

@@ -1,6 +1,7 @@
 /**
  * Shared fixtures for the coordinator handler suites
- * (docs/design/coordinators.md): a real `:memory:` SQLite server on an
+ * (docs/design/coordinators.md): a real server on the test dialect (SQLite,
+ * or Postgres under WARREN_TEST_DIALECT=postgres) on an
  * ephemeral port with the FakeProvider dispatch seam, one registered agent
  * and project, and JSON request helpers. The provider records every call,
  * so a suite can show that a refused dispatch spawned nothing.
@@ -9,8 +10,8 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDatabase, type WarrenDb } from "../../db/client.ts";
 import { createRepos, type Repos } from "../../db/repos/index.ts";
+import { withDb } from "../../db/testing.ts";
 import { bearerAuth, NO_AUTH, publicReadAuth } from "../auth.ts";
 import { startServer } from "../server.ts";
 import type { AuthProvider, ServeHandle } from "../types.ts";
@@ -38,8 +39,10 @@ export function coordinatorAuth(kind: "none" | "token" | "public"): AuthProvider
 export async function startCoordinatorServer(
 	auth: AuthProvider = NO_AUTH,
 ): Promise<CoordinatorServer> {
-	const db: WarrenDb = await openDatabase({ path: ":memory:" });
-	const repos = createRepos(db);
+	// The dialect follows WARREN_TEST_DIALECT, so the hosted ci-postgres job
+	// runs these suites on Postgres too.
+	const dbHandle = await withDb();
+	const repos = createRepos(dbHandle.db);
 	await repos.agents.upsert({
 		name: "refactor-bot",
 		renderedJson: {
@@ -100,7 +103,7 @@ export async function startCoordinatorServer(
 		providerCalls,
 		stop: async () => {
 			await handle.stop();
-			await db.close();
+			await dbHandle.close();
 		},
 	};
 }
