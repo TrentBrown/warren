@@ -9,7 +9,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDatabase } from "../client.ts";
+import { eq } from "drizzle-orm";
+import { listCoordinatorWorkers } from "../../coordinators/service.ts";
+import { openDatabase, type SqliteDrizzleDb } from "../client.ts";
 import { isPostgresTestEnabled, withDb } from "../testing.ts";
 import { CoordinatorsRepo } from "./coordinators.ts";
 import { DrizzleAdapter } from "./drizzle-adapter.ts";
@@ -95,6 +97,35 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				);
 				expect(await repo.listWorkers("crd_none")).toEqual([]);
 				expect((await runs.get(later.id))?.coordinatorId).toBe("crd_a");
+			} finally {
+				await handle.close();
+			}
+		});
+
+		test("the worker list and change cursor behave the same on this dialect", async () => {
+			const { handle, repo, runs } = await open();
+			try {
+				const adapter = DrizzleAdapter.for(handle.db);
+				const deps = { coordinators: repo };
+				const set = async (id: string, patch: Record<string, unknown>) => {
+					const t = adapter.schema.runs;
+					const db = adapter.drizzle as SqliteDrizzleDb;
+					await adapter.runWrite(db.update(t).set(patch).where(eq(t.id, id)));
+				};
+				await repo.insert(coordinator("crd_a", "2026-12-07T09:00:00.000Z"));
+				const one = await runs.create(runInput("crd_a", 1_000));
+				const two = await runs.create(runInput("crd_a", 2_000));
+				const first = await listCoordinatorWorkers(deps, "crd_a", null);
+				expect(first.runs.map((w) => w.id)).toEqual([one.id, two.id]);
+				expect((await listCoordinatorWorkers(deps, "crd_a", first.cursor)).runs).toEqual([]);
+				await set(two.id, { costUsd: 0.5, tokensInput: 10 });
+				expect((await listCoordinatorWorkers(deps, "crd_a", first.cursor)).runs).toEqual([]);
+				await set(one.id, { prUrl: "https://github.com/acme/coord/pull/7", prState: "open" });
+				const three = await runs.create(runInput("crd_a", 3_000));
+				const next = await listCoordinatorWorkers(deps, "crd_a", first.cursor);
+				expect(next.runs.map((w) => w.id)).toEqual([one.id, three.id]);
+				expect(next.total).toBe(3);
+				expect((await listCoordinatorWorkers(deps, "crd_a", next.cursor)).runs).toEqual([]);
 			} finally {
 				await handle.close();
 			}

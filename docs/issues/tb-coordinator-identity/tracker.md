@@ -17,9 +17,9 @@
 | R6 | AC6 CLI | PASS (slice) | slice r2: codex PASS, claude PASS | `src/cli/commands/coordinator.test.ts`, `runs.test.ts` |
 | R7 | AC7 docs and capability | PASS (slice) | slice r2: codex PASS, claude PASS | regenerated docs; `scripts/openapi-coordinators.test.ts`; instance tests; `docs/design/coordinators.md` |
 | R8 | AC8 migrations both dialects | PASS (slice) | slice r2: codex PASS, claude PASS | migrations 0059 / pg 0054 with RLS; drift test; `coordinators.test.ts` file-store reopen; `test:pg` pending |
-| R9 | DoD gates | NOT YET | - | Final FEATURE candidate: hosted CI on the exact head; after #22 rebase |
-| R10 | AC9 PR state and comment | NOT YET | - | PR #25 open as draft; ready-for-review after the FEATURE candidate |
-| R11 | AC10 JSON contract | IMPLEMENTED | - | #22 merged (58477edb); JSON_CONTRACT entries; conformance + unit --json tests |
+| R9 | DoD gates | IN PROGRESS | feature-final | check:all 12/12 locally; hosted CI recorded as a ci Verification on the exact head after review convergence |
+| R10 | AC9 PR state and comment | IMPLEMENTED | feature-final | PR #25 open, ready for review, base main, not merged; GitHub evidence check in the feature Verification |
+| R11 | AC10 JSON contract | IMPLEMENTED | feature-final | #22 merged (58477edb); JSON_CONTRACT entries; conformance + unit --json tests |
 
 ## Review Log
 
@@ -37,3 +37,8 @@ Append pull-request review boundary entries here.
 
 - Trent's answer to the park: "Wait for #22 (Recommended)". #22 merged as 58477edb (PR #24); `run.continue` recorded.
 - Rebased onto main; goldens and generated docs regenerated; usage errors now use #22's `usageFailure`; `JSON_CONTRACT` entries and `--json` tests added.
+
+### Feature-final round 1 (3f918730), 2026-12-07
+
+- codex FAIL: OpenAPI (201 status, query parameters, request bodies), Postgres worker-list proof, CI check scope, stale tracker. claude FAIL: CI check scope; 2 lows.
+- Fixes: `withCoordinatorOperations` in `scripts/openapi-coordinators.ts`; worker list and cursor tests in the Postgres-run repo suite; `ciRequiredChecks` lists every PR check (ci, docker-build, ci-postgres, smoke, acceptance-public, ui-visual); issues and tracker updated.

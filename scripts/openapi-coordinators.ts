@@ -80,10 +80,92 @@ export function withCoordinatorSchemas(
 	};
 }
 
-/** The four coordinator routes' response envelopes, keyed `METHOD pattern`. */
-export const COORDINATOR_RESPONSE_BODIES: Record<string, JsonSchema> = {
-	"POST /coordinators": envelope({ coordinator: ref("Coordinator") }),
-	"GET /coordinators": envelope({ coordinators: { type: "array", items: ref("Coordinator") } }),
-	"GET /coordinators/:id": envelope({ coordinator: ref("Coordinator") }),
-	"GET /coordinators/:id/runs": ref("CoordinatorRuns"),
+type Operation = Record<string, unknown> & { responses: Record<string, Record<string, unknown>> };
+type PathItems = Record<string, Partial<Record<string, Operation>>>;
+
+const json = (schema: JsonSchema) => ({ "application/json": { schema } });
+const query = (name: string, schema: JsonSchema, description: string) => ({
+	name,
+	in: "query",
+	required: false,
+	schema,
+	description,
+});
+
+/** Per-operation detail: success status, query parameters, request body, response body. */
+const OPERATIONS: Record<string, Record<string, unknown>> = {
+	"post /coordinators": {
+		status: "201",
+		requestBody: {
+			required: false,
+			content: json({
+				type: "object",
+				properties: { label: { type: "string", minLength: 1, maxLength: 200 } },
+				additionalProperties: false,
+			}),
+		},
+		body: envelope({ coordinator: ref("Coordinator") }),
+	},
+	"get /coordinators": {
+		parameters: [
+			query("limit", { type: "integer", minimum: 1, maximum: 500 }, "Default 50; newest first."),
+		],
+		body: envelope({ coordinators: { type: "array", items: ref("Coordinator") } }),
+	},
+	"get /coordinators/{id}": { body: envelope({ coordinator: ref("Coordinator") }) },
+	"get /coordinators/{id}/runs": {
+		parameters: [
+			query(
+				"changedSince",
+				STRING,
+				"A `cursor` from an earlier read: list only new and changed workers.",
+			),
+		],
+		body: ref("CoordinatorRuns"),
+	},
+	"post /runs": {
+		requestBody: {
+			required: true,
+			content: json({
+				type: "object",
+				description:
+					"Dispatch fields (agent, project, prompt, ...; see docs/http-api.md). Only `coordinatorId` is modeled here.",
+				properties: {
+					coordinatorId: {
+						type: "string",
+						pattern: "^crd_[0-9a-z]{12}$",
+						description:
+							"Tag the run as this coordinator's worker; 400 malformed, 404 unknown, 409 at 500 workers.",
+					},
+				},
+				additionalProperties: true,
+			}),
+		},
+	},
 };
+
+/** The generated paths with the coordinator operations' status, inputs and bodies filled in. */
+export function withCoordinatorOperations<T extends PathItems>(paths: T): T {
+	const out = structuredClone(paths) as PathItems;
+	for (const [key, detail] of Object.entries(OPERATIONS)) {
+		const [method = "", path = ""] = key.split(" ");
+		const op = out[path]?.[method];
+		// Absent in a synthetic route list (the generator's unit tests); the real
+		// spec is checked by openapi-coordinators.test.ts.
+		if (op === undefined) continue;
+		const status = (detail.status as string | undefined) ?? "200";
+		const ok = {
+			...(op.responses["200"] ?? {}),
+			...(detail.body ? { content: json(detail.body as JsonSchema) } : {}),
+		};
+		const { "200": _ok, ...rest } = op.responses;
+		op.responses = { [status]: ok, ...rest };
+		if (detail.parameters)
+			op.parameters = [
+				...((op.parameters as unknown[]) ?? []),
+				...(detail.parameters as unknown[]),
+			];
+		if (detail.requestBody) op.requestBody = detail.requestBody;
+	}
+	return out as T;
+}

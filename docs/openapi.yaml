@@ -186,7 +186,7 @@ paths:
         - coordinators
       summary: POST /coordinators
       responses:
-        '200':
+        '201':
           description: Successful response.
           content:
             application/json:
@@ -204,6 +204,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
       description: 'Coordinator identity (docs/design/coordinators.md): create is dispatch, reads operator-only.'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+              additionalProperties: false
     get:
       operationId: coord.list
       tags:
@@ -229,6 +241,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+          description: Default 50; newest first.
   /coordinators/{id}:
     get:
       operationId: coord.get
@@ -284,6 +305,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: changedSince
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 'A `cursor` from an earlier read: list only new and changed workers.'
   /events:
     get:
       operationId: listEventsHandler
@@ -1179,6 +1206,23 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
       description: Body `coordinatorId` tags the run as a coordinator's worker (docs/design/coordinators.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: >-
+                Dispatch fields (agent, project, prompt, ...; see docs/http-api.md). Only
+                `coordinatorId` is modeled here.
+              properties:
+                coordinatorId:
+                  type: string
+                  pattern: ^crd_[0-9a-z]{12}$
+                  description: >-
+                    Tag the run as this coordinator's worker; 400 malformed, 404 unknown, 409 at 500
+                    workers.
+              additionalProperties: true
   /runs/{id}:
     get:
       operationId: getRunHandler

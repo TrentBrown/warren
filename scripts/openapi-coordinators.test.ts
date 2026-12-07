@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { load } from "js-yaml";
-import { COORDINATOR_RESPONSE_BODIES, withCoordinatorSchemas } from "./openapi-coordinators.ts";
+import { withCoordinatorSchemas } from "./openapi-coordinators.ts";
 
 type Doc = {
 	paths: Record<
@@ -38,7 +38,16 @@ describe("OpenAPI coordinator fragments (docs/design/coordinators.md)", () => {
 			"coord.runs",
 		]);
 		for (const op of ops) expect(JSON.stringify(op?.responses)).toContain("$ref");
-		expect(Object.keys(COORDINATOR_RESPONSE_BODIES)).toHaveLength(4);
+		expect(Object.keys(ops[0]?.responses ?? {})).toEqual(["201", "default"]);
+		const params = (op: unknown) =>
+			((op as { parameters?: { name: string; in: string }[] })?.parameters ?? []).map(
+				(p) => `${p.in}:${p.name}`,
+			);
+		expect(params(ops[1])).toEqual(["query:limit"]);
+		expect(params(ops[3])).toEqual(["path:id", "query:changedSince"]);
+		expect(JSON.stringify((ops[0] as { requestBody?: unknown })?.requestBody)).toContain("label");
+		const dispatch = doc.paths["/runs"]?.post as { requestBody?: unknown } | undefined;
+		expect(JSON.stringify(dispatch?.requestBody)).toContain("coordinatorId");
 		expect(doc.components.schemas.Run?.properties).toHaveProperty("coordinatorId");
 		const ids = Object.values(doc.paths).flatMap((item) =>
 			Object.values(item).map((op) => op.operationId),
