@@ -92,6 +92,37 @@ describe("reportProgramFailure", () => {
 		});
 	});
 
+	test("gives tail's program-level error records the --after cursor, else null", () => {
+		const out = sink();
+		const typo = new CommanderError(
+			1,
+			"commander.unknownOption",
+			"error: unknown option '--no-folow'",
+		);
+		reportProgramFailure(
+			program,
+			{ stdout: out, stderr: sink() },
+			["tail", "run_1", "--json", "--after", "3:7", "--no-folow"],
+			typo,
+		);
+		reportProgramFailure(
+			program,
+			{ stdout: out, stderr: sink() },
+			["tail", "run_1", "--json", "--after=x"],
+			new Error("boom"),
+		);
+		reportProgramFailure(
+			program,
+			{ stdout: out, stderr: sink() },
+			["show", "run_1", "--json", "--bogus"],
+			typo,
+		);
+		const records = out.chunks.map((c) => JSON.parse(c));
+		expect(records[0]).toMatchObject({ command: "tail", exitCode: 2, cursor: "3:7" });
+		expect(records[1]).toMatchObject({ command: "tail", exitCode: 1, cursor: null });
+		expect(records[2]).not.toHaveProperty("cursor");
+	});
+
 	test("writes nothing outside json mode or for --help", () => {
 		const out = sink();
 		reportProgramFailure(program, { stdout: out, stderr: sink() }, ["show"], new Error("x"));

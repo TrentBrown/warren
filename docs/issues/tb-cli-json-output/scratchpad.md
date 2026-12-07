@@ -103,3 +103,15 @@ byte-identical and append `limit` with a small `withLimit` helper.
   defaults.
 **Answered by:** agent
 **Reversibility:** high.
+
+## D8. Review round 2 fixes (implementation)
+
+- `tail` error records written at the program level now carry `cursor`
+  too: commander parse failures and unexpected throws (`reportProgramFailure`)
+  and the `--json`/`--output` conflict in the `preAction` hook use the
+  `--after` value when it parses as a cursor, else `null` (claude
+  `tail-preaction-error-cursor-missing`).
+- The guide names `src/cli/json-contract-table.ts` (codex
+  `review-guide-module-path`, low).
+**Answered by:** agent
+**Reversibility:** high.

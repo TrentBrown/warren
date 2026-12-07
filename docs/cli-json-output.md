@@ -120,7 +120,7 @@ skips the credential wizard and the browser.
 New commands follow the same contract. Examples are `warren steer`,
 `warren coordinator start` and `warren runs`.
 
-1. Add an entry to `JSON_CONTRACT` in `src/cli/json-contract.ts`. It gives
+1. Add an entry to `JSON_CONTRACT` in `src/cli/json-contract-table.ts`. It gives
    the command path, `one-shot` or `streaming`, its `progress` stages,
    whether it emits `event` records, the `result` data, and any notes. A test
    fails while a command has no entry.

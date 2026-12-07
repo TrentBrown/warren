@@ -137,6 +137,19 @@ describe("warren --json conformance (warren#22)", () => {
 		expect(outcome.records[0]).toMatchObject({ error: { code: "usage_error" } });
 	}, 20_000);
 
+	test("tail's program-level usage errors carry the --after cursor", async () => {
+		for (const argv of [
+			["tail", "run_1", "--json", "--after", "3:7", "--no-folow"],
+			["tail", "run_1", "--json", "--output", "pretty", "--after", "3:7"],
+		]) {
+			const outcome = await runCli(argv);
+			expect(outcome.exitCode).toBe(2);
+			expect(outcome.records).toEqual([
+				expect.objectContaining({ type: "error", exitCode: 2, cursor: "3:7" }),
+			]);
+		}
+	}, 20_000);
+
 	test("--json with an explicit non-json --output exits 2 with an error record", async () => {
 		for (const argv of [
 			["--json", "--output", "pretty", "prime"],

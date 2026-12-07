@@ -27,6 +27,7 @@ import {
 	usageFailure,
 	writeJsonLine,
 } from "./output.ts";
+import { formatCursor, parseCursor } from "./tail-cursor.ts";
 
 /** Commander exit codes that are not failures: `--help` and `--version`. */
 const NON_FAILURE_CODES = new Set([
@@ -117,6 +118,7 @@ export function installOutputMode(program: Command, baseContext: CliContext): Cl
 			opts.json === true
 				? `--json cannot be combined with --output ${raw}`
 				: `invalid --output mode ${JSON.stringify(raw)} (expected ${OUTPUT_MODES.join("|")})`,
+			tailCursorField(command, actionCommand.opts().after),
 		);
 		throw new CommanderError(EXIT_USAGE, "commander.invalidOutput", "invalid --output mode");
 	});
@@ -163,15 +165,40 @@ export function reportProgramFailure(
 ): void {
 	if (!argvWantsJson(userArgs)) return;
 	const command = commandPathFromArgv(program, userArgs);
+	const { cursor } = tailCursorField(command, afterFromArgv(userArgs));
 	if (!(err instanceof CommanderError)) {
-		writeJsonLine(stdio.stdout, errorRecord(command, EXIT_RUN_FAILED, errorBody(err, false)));
+		const body = errorBody(err, false);
+		writeJsonLine(stdio.stdout, errorRecord(command, EXIT_RUN_FAILED, body, cursor));
 		return;
 	}
 	if (err.exitCode === 0 || NON_FAILURE_CODES.has(err.code)) return;
 	if (err.code === "commander.invalidOutput") return;
 	const message = err.message.replace(/^error: /, "");
-	writeJsonLine(
-		stdio.stdout,
-		errorRecord(command, EXIT_USAGE, errorBody(new Error(message), true)),
-	);
+	const body = errorBody(new Error(message), true);
+	writeJsonLine(stdio.stdout, errorRecord(command, EXIT_USAGE, body, cursor));
+}
+
+/**
+ * `tail`'s error records always carry `cursor` (warren#22): the `--after`
+ * value when it parses as a cursor, else null. Other commands carry none.
+ */
+function tailCursorField(command: string, after: unknown): { readonly cursor?: string | null } {
+	if (command !== "tail") return {};
+	if (typeof after !== "string") return { cursor: null };
+	try {
+		return { cursor: formatCursor(parseCursor(after)) };
+	} catch {
+		return { cursor: null };
+	}
+}
+
+/** The raw `--after` value from argv (`--after X` or `--after=X`), if any. */
+function afterFromArgv(argv: readonly string[]): string | undefined {
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i];
+		if (arg === "--") return undefined;
+		if (arg === "--after") return argv[i + 1];
+		if (arg?.startsWith("--after=")) return arg.slice("--after=".length);
+	}
+	return undefined;
 }
