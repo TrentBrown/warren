@@ -48,6 +48,10 @@ describe("OpenAPI coordinator fragments (docs/design/coordinators.md)", () => {
 		expect(JSON.stringify((ops[0] as { requestBody?: unknown })?.requestBody)).toContain("label");
 		const dispatch = doc.paths["/runs"]?.post as { requestBody?: unknown } | undefined;
 		expect(JSON.stringify(dispatch?.requestBody)).toContain("coordinatorId");
+		expect(Object.keys((dispatch as { responses?: object })?.responses ?? {})).toEqual([
+			"201",
+			"default",
+		]);
 		expect(doc.components.schemas.Run?.properties).toHaveProperty("coordinatorId");
 		const ids = Object.values(doc.paths).flatMap((item) =>
 			Object.values(item).map((op) => op.operationId),

@@ -1177,7 +1177,7 @@ paths:
         - runs
       summary: POST /runs
       responses:
-        '200':
+        '201':
           description: Successful response.
           content:
             application/json:

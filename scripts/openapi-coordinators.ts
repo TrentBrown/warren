@@ -124,6 +124,8 @@ const OPERATIONS: Record<string, Record<string, unknown>> = {
 		body: ref("CoordinatorRuns"),
 	},
 	"post /runs": {
+		// The dispatch handler answers 201 (src/server/handlers/runs/dispatch.ts).
+		status: "201",
 		requestBody: {
 			required: true,
 			content: json({
