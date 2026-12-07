@@ -28,7 +28,9 @@ needs one written contract to follow.
 Every `warren` command accepts `--json` and then prints NDJSON records in one
 versioned shape, with errors as records too and exit codes unchanged.
 `warren tail` takes `--after <cursor>` and reports the cursor it reached, so a
-coordinator can stop and resume without missing or repeating events. The
+coordinator can stop and resume without missing or repeating events, within
+the bound Trent accepted (an event committed after 16 or more newer events of
+the run were stored may be missed; interview Q24). The
 contract is written down in the generated `docs/cli-reference.md`: the rules
 in the `--json` global option row and one `--json` line under every command,
 both rendered from `src/cli/json-contract.ts`, which later commands extend.
@@ -127,7 +129,9 @@ be committed one database round trip after its `seq` was chosen.
   at or below `lower` and events whose id the cursor holds. Events
   sharing a `seq`, in any order, and rows committed late within the window are
   emitted exactly once. Bound: a row committed after 16 or more newer seqs
-  were already stored is missed; the contract states this bound.
+  were already stored is missed; the contract states this bound. Trent
+  accepted this bound at the PR #24 park, and the mandate's goal now states
+  it (interview Q24).
 - **Flags.** `--after <cursor>` works in every mode (also a bare `<seq>`,
   meaning "after this seq", the same as `--from-seq`, which stays).
   `--after` with `--from-seq`, or a malformed cursor, is a usage error.
@@ -225,11 +229,10 @@ be committed one database round trip after its `seq` was chosen.
 
 ## Changes
 
-- 2026-12-07, design review 5 (Codex, FAIL, round 5 of 6): the cursor
-  wording was clarified (the retained ids and the re-read range are the same
-  17 seq values). The review's mandate assessment fails the documented bound
-  (a row committed after 16 newer seqs is missed). No CLI-only design removes
-  that bound: the server picks `seq` with a read and a later insert, outside
-  a transaction, and offers no id-based filter. Closing it needs a server
-  change, which the mandate says to stop and report. The run parks here
-  behind a draft PR with that blocker (interview Q24).
+- 2026-12-07, after design review 5 (round 5): the cursor wording now says
+  the retained ids and the re-read range are the same 17 seq values (review 5
+  F1; the reviewed text and the code already used that range). Review 5's
+  mandate failure was the 16-seq bound. The run parked behind PR #24 and
+  Trent accepted the bound; the goal grant was re-recorded with the bound in
+  the mandate's goal (interview Q24). The server defect is filed as a
+  follow-up.

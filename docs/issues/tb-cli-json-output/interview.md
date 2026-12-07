@@ -433,8 +433,12 @@ to Trent: accept the bounded guarantee (recommended; the bound needs 16
 events stored inside one database round trip), or authorize a small server
 change (an id-based `after` filter on `GET /runs/:id/events`, or allocating
 `seq` atomically and deduping the follow stream by id).
-**Answer:** (b).
-**Answered by:** agent
+**Answer:** (b). The run parked behind draft PR #24 and asked Trent. Trent
+answered "Accept the bound (Recommended)": amend the guarantee to the
+documented 16-event bound, finish the CLI-only work, and file the server
+`seq`/dedupe defect as a separate issue.
+**Answered by:** human (Trent, at the park)
 **Reversibility:** high; nothing merges, and the design, spec draft and
 work in progress stay on the branch.
-**Decision:** park with the blocker; ask Trent.
+**Decision:** the bound is accepted and stated in the mandate's goal; the
+server defect is follow-up work.
