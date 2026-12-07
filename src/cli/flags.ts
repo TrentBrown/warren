@@ -8,7 +8,7 @@
 import { CommanderError, InvalidArgumentError } from "commander";
 import { PLAN_RUN_STATES, type PlanRunState } from "../core/wire.ts";
 import { coerceCostCap } from "../runs/cost-cap.ts";
-import { EXIT_USAGE } from "./output.ts";
+import { type CliContext, EXIT_USAGE, outputMode } from "./output.ts";
 import type { PlanRunOutput } from "./plan-run-renderer.ts";
 
 /**
@@ -60,8 +60,22 @@ export function parseIssueList(value: string | undefined): string[] | undefined 
  * Coerce a `--output` flag value to a {@link PlanRunOutput}, defaulting
  * `ndjson` (moved from `main.ts` for the file-size budget, warren-de42).
  */
-export function parsePlanRunOutput(value: string | undefined): PlanRunOutput {
-	return value === "pretty" ? "pretty" : "ndjson";
+function parsePlanRunOutput(value: string | undefined): PlanRunOutput {
+	return value === "pretty" || value === "json" ? value : "ndjson";
+}
+
+/**
+ * The output mode and context for a `plan` subcommand (warren#22): json when
+ * the global mode or the subcommand's own `--output` asks for it (the
+ * context then reports json too, so failures become `error` records), else
+ * the subcommand's value.
+ */
+export function resolvePlanOutput(
+	context: CliContext,
+	value: string | undefined,
+): { readonly context: CliContext; readonly output: PlanRunOutput } {
+	const output = outputMode(context) === "json" ? "json" : parsePlanRunOutput(value);
+	return { context: output === "json" ? { ...context, output: "json" } : context, output };
 }
 
 /**

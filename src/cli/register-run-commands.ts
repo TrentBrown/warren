@@ -11,7 +11,7 @@ import { runCancel } from "./commands/cancel.ts";
 import { runShow } from "./commands/show.ts";
 import { runTail } from "./commands/tail.ts";
 import { runWait } from "./commands/wait.ts";
-import { type CliContext, EXIT_USAGE } from "./output.ts";
+import { type CliContext, usageFailure } from "./output.ts";
 
 /** Wire `warren show|wait|tail|cancel` onto the program. */
 export function registerRunCommands(program: Command, context: CliContext): void {
@@ -43,8 +43,8 @@ export function registerRunCommands(program: Command, context: CliContext): void
 	).action(async (runId: string, opts: { timeout?: string; summary?: boolean } & RemoteOpts) => {
 		const timeoutSeconds = opts.timeout !== undefined ? Number(opts.timeout) : undefined;
 		if (timeoutSeconds !== undefined && !(Number.isFinite(timeoutSeconds) && timeoutSeconds > 0)) {
-			context.stdio.stderr.write("warren: --timeout must be a positive number of seconds\n");
-			process.exit(EXIT_USAGE);
+			process.exitCode = usageFailure(context, "--timeout must be a positive number of seconds");
+			return;
 		}
 		const { client, context: ctx } = resolveCommandClient(context, opts);
 		const result = await runWait(
@@ -65,8 +65,9 @@ export function registerRunCommands(program: Command, context: CliContext): void
 			.description("stream a run's events (GET /runs/:id/events; SIGINT detaches, exit 130)")
 			.argument("<run-id>", "run id")
 			.option("--no-follow", "drain the current backlog and exit instead of following")
-			.option("--from-seq <n>", "replay only events after this seq", (v) => Number(v)),
-	).action(async (runId: string, opts: { follow: boolean; fromSeq?: number } & RemoteOpts) => {
+			.option("--from-seq <n>", "replay only events after this seq", (v) => Number(v))
+			.option("--after <cursor>", "resume after a cursor a --json record reported (or a seq)"),
+	).action(async (runId: string, opts: TailOpts & RemoteOpts) => {
 		const { client, context: ctx } = resolveCommandClient(context, opts);
 		const result = await runTail(
 			ctx,
@@ -75,6 +76,7 @@ export function registerRunCommands(program: Command, context: CliContext): void
 				runId,
 				follow: opts.follow,
 				...(opts.fromSeq !== undefined ? { fromSeq: opts.fromSeq } : {}),
+				...(opts.after !== undefined ? { after: opts.after } : {}),
 			},
 		);
 		process.exitCode = result.exitCode;
@@ -95,4 +97,11 @@ export function registerRunCommands(program: Command, context: CliContext): void
 		);
 		process.exitCode = result.exitCode;
 	});
+}
+
+/** Parsed `warren tail` flags. */
+interface TailOpts {
+	readonly follow: boolean;
+	readonly fromSeq?: number;
+	readonly after?: string;
 }

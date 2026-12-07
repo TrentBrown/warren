@@ -110,7 +110,7 @@ describe("runTail", () => {
 		expect(out.join("")).toContain("assistant: hello from the agent");
 	});
 
-	test("forwards-follow-and-from-seq-to-the-sdk", async () => {
+	test("requests-bounded-pages-after-from-seq", async () => {
 		const { context } = captureContext();
 		const seenOpts: StreamRunEventsOptions[] = [];
 		await runTail(
@@ -118,15 +118,22 @@ describe("runTail", () => {
 			{ client: mockClient({ seenOpts }) },
 			{ runId: "run-1", follow: false, fromSeq: 41 },
 		);
-		expect(seenOpts[0]?.follow).toBe(false);
+		expect(seenOpts[0]?.follow).toBeUndefined();
 		expect(seenOpts[0]?.sinceSeq).toBe(41);
+		expect(seenOpts[0]?.limit).toBe(200);
 	});
 
-	test("defaults-follow-to-true", async () => {
+	test("follows-until-the-run-is-terminal-by-default", async () => {
 		const { context } = captureContext();
 		const seenOpts: StreamRunEventsOptions[] = [];
-		await runTail(context, { client: mockClient({ seenOpts }) }, { runId: "run-1" });
-		expect(seenOpts[0]?.follow).toBe(true);
+		const client = {
+			...mockClient({ seenOpts }),
+			getRun: async () => ({ state: "succeeded" }),
+		} as unknown as WarrenClient;
+		const res = await runTail(context, { client, sleep: async () => {} }, { runId: "run-1" });
+		expect(res.exitCode).toBe(0);
+		// One drain, the terminal check and its interval, then the final drain.
+		expect(seenOpts).toHaveLength(2);
 	});
 
 	test("maps-a-stream-error-to-exit-1", async () => {

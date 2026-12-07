@@ -15,7 +15,7 @@
 import type { WarrenClient } from "../../client/index.ts";
 import type { ProjectRow } from "../../client/types.ts";
 import type { CliContext, WriteSink } from "../output.ts";
-import { commandFailure, writeJsonLine } from "../output.ts";
+import { commandFailure, outputMode, writeJsonLine, writeResult } from "../output.ts";
 import { renderTable } from "../table.ts";
 
 /** The trimmed per-row projection emitted by `warren projects`. */
@@ -41,8 +41,11 @@ export async function runProjects(
 	try {
 		const { projects } = await deps.client.listProjects();
 		const summaries = projects.map(toSummary);
-		if ((context.output ?? "ndjson") === "pretty") {
+		const mode = outputMode(context);
+		if (mode === "pretty") {
 			renderProjectsPretty(context.stdio.stdout, summaries);
+		} else if (mode === "json") {
+			writeResult(context, { projects: summaries });
 		} else {
 			for (const summary of summaries) {
 				writeJsonLine(context.stdio.stdout, summary);

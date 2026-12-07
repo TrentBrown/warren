@@ -40,10 +40,14 @@ import {
 import { resolveDbUrl } from "../context.ts";
 import {
 	type CliContext,
+	commandFailure,
 	EXIT_RUN_FAILED,
 	EXIT_SUCCESS,
-	EXIT_USAGE,
+	emitProgress,
+	isJsonMode,
+	usageFailure,
 	writeJsonLine,
+	writeResult,
 } from "../output.ts";
 
 export interface ScrubEventsFlags {
@@ -126,8 +130,7 @@ export async function runScrubEvents(
 	try {
 		parsed = parseScrubEventsFlags(flags);
 	} catch (err) {
-		context.stdio.stderr.write(`warren: ${err instanceof Error ? err.message : String(err)}\n`);
-		return { exitCode: EXIT_USAGE };
+		return { exitCode: usageFailure(context, err instanceof Error ? err.message : String(err)) };
 	}
 	const envSecretNames = persistedEnvSecretNames(context.env);
 	if (envSecretNames.length === 0) {
@@ -141,18 +144,18 @@ export async function runScrubEvents(
 	// the wrong place must stop instead of scanning a new, empty database.
 	const target = parseDatabaseUrl(url);
 	if (target.dialect === "sqlite" && target.path !== ":memory:" && !existsSync(target.path)) {
-		context.stdio.stderr.write(
-			`warren: no database at ${target.path}. Set WARREN_DB_URL, WARREN_DB_PATH or ` +
-				"WARREN_DATA_DIR to the server's database.\n",
+		const missing = new Error(
+			`no database at ${target.path}. Set WARREN_DB_URL, WARREN_DB_PATH or ` +
+				"WARREN_DATA_DIR to the server's database.",
 		);
-		return { exitCode: EXIT_RUN_FAILED };
+		return commandFailure(context, missing, { exitCode: EXIT_RUN_FAILED });
 	}
 	const db = await (deps.open ?? ((u: string) => openDatabase({ url: u, skipMigrations: true })))(
 		url,
 	);
 	try {
-		writeJsonLine(context.stdio.stdout, {
-			event: "start",
+		const report = scrubReporter(context);
+		report("start", {
 			dryRun: parsed.dryRun,
 			dialect: db.dialect,
 			tables: parsed.tables,
@@ -165,17 +168,29 @@ export async function runScrubEvents(
 			...(parsed.afterId !== undefined ? { afterId: parsed.afterId } : {}),
 			batchSize: parsed.batchSize,
 			pauseMs: parsed.pauseMs,
-			onBatch: (progress) => writeJsonLine(context.stdio.stdout, { event: "batch", ...progress }),
+			onBatch: (progress) => report("batch", progress),
 			...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
 		});
-		writeJsonLine(context.stdio.stdout, {
-			event: "done",
-			ok: true,
-			dryRun: parsed.dryRun,
-			tables: reports,
-		});
+		report("done", { ok: true, dryRun: parsed.dryRun, tables: reports });
 		return { exitCode: EXIT_SUCCESS };
 	} finally {
 		await db.close().catch(() => undefined);
 	}
+}
+
+/**
+ * Write one stage of the scrub: an `event`-tagged NDJSON line by default, or
+ * under `--json` a `progress` record for `start`/`batch` and the `result`
+ * record for `done` (warren#22).
+ */
+function scrubReporter(context: CliContext): (stage: string, data: object) => void {
+	return (stage, data) => {
+		if (!isJsonMode(context)) {
+			writeJsonLine(context.stdio.stdout, { event: stage, ...data });
+		} else if (stage === "done") {
+			writeResult(context, data);
+		} else {
+			emitProgress(context, stage, data);
+		}
+	};
 }

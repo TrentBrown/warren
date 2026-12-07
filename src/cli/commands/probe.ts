@@ -8,22 +8,29 @@
  */
 
 import type { WarrenClient } from "../../client/index.ts";
-import { type CliContext, EXIT_SERVER_UNREACHABLE, EXIT_USAGE, formatError } from "../output.ts";
+import {
+	type CliContext,
+	commandFailure,
+	EXIT_SERVER_UNREACHABLE,
+	usageFailure,
+} from "../output.ts";
 
 /**
- * Probe the remote warren, mapping an unreachable server to a stderr line.
- * Returns true when the server answered.
+ * Probe the remote warren, mapping an unreachable server to a stderr line
+ * (and, in json mode, an `error` record with exit code 3). Returns true
+ * when the server answered.
  */
 export async function probeOrReport(
 	context: CliContext,
 	client: WarrenClient,
 	probeTimeoutMs?: number,
+	failure: { readonly cursor?: string | null } = {},
 ): Promise<boolean> {
 	try {
 		await (probeTimeoutMs !== undefined ? client.probe(probeTimeoutMs) : client.probe());
 		return true;
 	} catch (err) {
-		context.stdio.stderr.write(`warren: ${formatError(err)}\n`);
+		commandFailure(context, err, { exitCode: EXIT_SERVER_UNREACHABLE, ...failure });
 		return false;
 	}
 }
@@ -39,12 +46,12 @@ export async function guardRemoteRun(
 	client: WarrenClient,
 	runId: string,
 	probeTimeoutMs?: number,
+	failure: { readonly cursor?: string | null } = {},
 ): Promise<{ readonly exitCode: number } | null> {
 	if (runId === "") {
-		context.stdio.stderr.write("warren: run id is required\n");
-		return { exitCode: EXIT_USAGE };
+		return { exitCode: usageFailure(context, "run id is required", failure) };
 	}
-	if (!(await probeOrReport(context, client, probeTimeoutMs))) {
+	if (!(await probeOrReport(context, client, probeTimeoutMs, failure))) {
 		return { exitCode: EXIT_SERVER_UNREACHABLE };
 	}
 	return null;
@@ -63,8 +70,7 @@ export async function guardRemotePlanRun(
 	probeTimeoutMs?: number,
 ): Promise<{ readonly exitCode: number } | null> {
 	if (planRunId === "") {
-		context.stdio.stderr.write("warren: plan-run id is required\n");
-		return { exitCode: EXIT_USAGE };
+		return { exitCode: usageFailure(context, "plan-run id is required") };
 	}
 	if (!(await probeOrReport(context, client, probeTimeoutMs))) {
 		return { exitCode: EXIT_SERVER_UNREACHABLE };

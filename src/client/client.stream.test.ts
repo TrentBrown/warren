@@ -48,6 +48,19 @@ describe("WarrenClient.streamRunEvents", () => {
 		]);
 	});
 
+	test("sends limit for a bounded page read", async () => {
+		let observedUrl: string | undefined;
+		const stubFetch = stub(async (input) => {
+			observedUrl = String(input);
+			return new Response("", { status: 200, headers: { "content-type": "application/x-ndjson" } });
+		});
+		const c = new WarrenClient({ config: { baseUrl: "https://w.local" }, fetch: stubFetch });
+		for await (const _ of c.streamRunEvents("r1", { sinceSeq: 3, limit: 200 })) {
+			// drain
+		}
+		expect(observedUrl).toBe("https://w.local/runs/r1/events?since=3&limit=200");
+	});
+
 	test("handles partial lines split across chunks", async () => {
 		const enc = new TextEncoder();
 		const line = `${JSON.stringify({ id: 1, runId: "r1", seq: 1, ts: "t", kind: "k", stream: null, payload: {} })}\n`;

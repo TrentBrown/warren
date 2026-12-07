@@ -13,13 +13,7 @@
 
 import type { WarrenClient } from "../../client/index.ts";
 import type { CliContext } from "../output.ts";
-import {
-	EXIT_SERVER_UNREACHABLE,
-	EXIT_USAGE,
-	exitCodeForError,
-	formatError,
-	writeResult,
-} from "../output.ts";
+import { commandFailure, EXIT_SERVER_UNREACHABLE, usageFailure, writeResult } from "../output.ts";
 import { probeOrReport } from "./probe.ts";
 
 export interface AddProjectArgs {
@@ -44,8 +38,7 @@ export async function runAddProject(
 	args: AddProjectArgs,
 ): Promise<AddProjectResult> {
 	if (args.gitUrl === "") {
-		context.stdio.stderr.write("warren: git-url is required\n");
-		return { exitCode: EXIT_USAGE };
+		return { exitCode: usageFailure(context, "git-url is required") };
 	}
 
 	if (!(await probeOrReport(context, deps.client, deps.probeTimeoutMs))) {
@@ -75,7 +68,6 @@ export async function runAddProject(
 		);
 		return { exitCode: 0 };
 	} catch (err) {
-		context.stdio.stderr.write(`warren: ${formatError(err)}\n`);
-		return { exitCode: exitCodeForError(err) };
+		return commandFailure(context, err);
 	}
 }

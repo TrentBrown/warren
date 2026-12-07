@@ -97,3 +97,28 @@ describe("collectGlobalOptions", () => {
 		expect(flags).toContain("-V, --version");
 	});
 });
+
+describe("the --json contract in the reference walk (warren#22)", () => {
+	test("gives the --json global row the contract rules", () => {
+		const json = collectGlobalOptions(testProgram()).find((o) => o.flags === "--json");
+		expect(json?.description).toContain("warren.cli/v1");
+		expect(json?.description).toContain("exactly 1 `result` or `error` record");
+	});
+
+	test("appends a --json line to every runnable command and none to groups", () => {
+		const commands = collectCommandReference(testProgram());
+		for (const entry of commands) {
+			expect(entry.description.includes("**`--json`:**")).toBe(!entry.isGroup);
+		}
+		expect(byName(commands, "tail").description).toContain("--after");
+	});
+
+	test("leaves --help text without contract lines", () => {
+		const program = testProgram();
+		const tail = program.commands.find((c) => c.name() === "tail");
+		expect(tail?.helpInformation()).not.toContain("**`--json`:**");
+		expect(program.helpInformation()).not.toContain(
+			"warren.cli/v1 JSON records, one per line (same as --output json). Each",
+		);
+	});
+});

@@ -19,6 +19,12 @@
 import type { Command } from "commander";
 import { CLIENT_CONFIG_PATH_ENV } from "../../client/config-file.ts";
 import { VERSION } from "../../index.ts";
+import { CLI_JSON_SCHEMA } from "../json-contract.ts";
+import {
+	JSON_CONTRACT,
+	JSON_CONTRACT_RULES,
+	type JsonContractEntry,
+} from "../json-contract-table.ts";
 import { type CliContext, EXIT_CODE_TABLE, writeResult } from "../output.ts";
 import { collectCommandReference } from "../reference.ts";
 
@@ -35,6 +41,12 @@ export interface PrimeDocument {
 	readonly env: readonly { readonly name: string; readonly summary: string }[];
 	readonly exitCodes: typeof EXIT_CODE_TABLE;
 	readonly workflows: readonly { readonly name: string; readonly steps: readonly string[] }[];
+	/** The warren.cli/v1 contract `--json` prints (warren#22). */
+	readonly jsonContract: {
+		readonly schema: typeof CLI_JSON_SCHEMA;
+		readonly rules: string;
+		readonly commands: readonly JsonContractEntry[];
+	};
 }
 
 /**
@@ -73,6 +85,14 @@ const WORKFLOWS: PrimeDocument["workflows"] = [
 		],
 	},
 	{
+		name: "coordinate",
+		steps: [
+			'warren run <agent> <project-id> -p "<prompt>" --json   # progress spawned -> runId, then event records, then one result',
+			"warren tail <run-id> --json --after <cursor>   # resume after the cursor the last event or result record reported",
+			"warren wait <run-id> --json   # one result record with the terminal run; exit 0 only when it succeeded",
+		],
+	},
+	{
 		name: "plan-run",
 		steps: [
 			"warren plan run <plan-id> --project <id> --agent <name>   # serial children, each gated on the previous PR merging",
@@ -90,7 +110,7 @@ const WORKFLOWS: PrimeDocument["workflows"] = [
 export function collectCommands(program: Command): PrimeCommand[] {
 	return collectCommandReference(program).map((entry) => ({
 		name: entry.name,
-		description: entry.description,
+		description: entry.summary ?? entry.description,
 		options: entry.options.map(({ flags, description }) => ({ flags, description })),
 	}));
 }
@@ -104,6 +124,7 @@ export function buildPrimeDocument(program: Command): PrimeDocument {
 		env: ENV_CONTRACT,
 		exitCodes: EXIT_CODE_TABLE,
 		workflows: WORKFLOWS,
+		jsonContract: { schema: CLI_JSON_SCHEMA, rules: JSON_CONTRACT_RULES, commands: JSON_CONTRACT },
 	};
 }
 
