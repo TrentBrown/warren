@@ -27,3 +27,9 @@ Append pull-request review boundary entries here.
 - codex FAIL: F1 hosted CI not recorded (it is recorded after convergence; all six PR checks already passed on fdfc7a74). Summary also noted a missing withdrawn-question case (R1) and no program-level misuse checks (R5).
 - claude FAIL: F1 the steer wake test was not isolated from a stall change (R3); lows F2 design-review not in the CI plan (no such check runs on this fork's PRs), F3 `--timeout` stopped accepting `1e3`, F4 an outage read as a quiet timeout, F5 issues statuses.
 - Fixes: isolated steer/transcript/agent-origin wake test plus a `countNotices` assertion; withdrawn-question case; `src/cli/register-run-commands.test.ts` runs the 6 misuse cases through the program with `--json`; `--timeout` bare numbers use `Number()` again; a wait whose last read failed throws; issues in review on PR #30.
+
+### Feature-final round 2 (ee1c3ecd), 2026-12-07
+
+- claude PASS (all round-1 findings resolved; one low: the design record did not mention the outage exit).
+- codex FAIL: F1 hosted CI (still post-convergence); review/F2 no registered-command test of `wait <run-id> --timeout 2m` reaching `waitForRun` as 120000 ms.
+- Fixes: `register-run-commands.test.ts` drives `wait run_1 --timeout 2m` through the program and asserts the SDK call; design record section 5 documents the outage exit; the PR evidence check prints the PR's check list (no design-review check runs on this fork).

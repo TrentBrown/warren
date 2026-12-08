@@ -143,7 +143,10 @@ returns the changed workers with `timedOut: false` as soon as a read lists
 any, or after the timeout (default 30 minutes, at most 24 hours) with
 `runs: []` and `timedOut: true`. Both exit 0 and carry the cursor to resume
 from. Without `--changed-since` the first read is the baseline. Transient
-errors are retried. `GET /instance` advertises
+errors (unreachable server, 5xx) are retried within the window; if the last
+read of the window still fails, the command ends with that error (exit 3
+unreachable, exit 1 otherwise) rather than reporting a quiet window, and the
+coordinator resumes with the cursor it already holds. `GET /instance` advertises
 `capabilities.coordinatorAttention: true`.
 
 The coordinator loop: read `warren runs --parent <id>` once, then repeat

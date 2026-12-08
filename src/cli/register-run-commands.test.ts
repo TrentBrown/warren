@@ -1,10 +1,12 @@
 /**
- * `warren wait` flag misuse through the registered program (warren#27): each
- * case exits 2 with one `warren.cli/v1` usage error record. The base URL does
- * not resolve, so a request would end in exit 3 (unreachable), not 2.
+ * `warren wait` through the registered program (warren#27): `--timeout`
+ * durations reach the SDK in milliseconds, and each flag misuse exits 2 with
+ * one `warren.cli/v1` usage error record. The base URL does not resolve, so a
+ * request would end in exit 3 (unreachable), not 2.
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { type RunRow, WarrenClient } from "../client/index.ts";
 import { buildProgram } from "./main.ts";
 import type { CliContext } from "./output.ts";
 
@@ -48,4 +50,29 @@ describe("warren wait misuse", () => {
 			});
 		});
 	}
+});
+
+describe("warren wait --timeout through the program", () => {
+	test("wait <run-id> --timeout 2m passes 120000 ms to waitForRun", async () => {
+		const probe = spyOn(WarrenClient.prototype, "probe").mockResolvedValue(undefined as never);
+		const wait = spyOn(WarrenClient.prototype, "waitForRun").mockResolvedValue({
+			id: "run_1",
+			state: "succeeded",
+		} as RunRow);
+		try {
+			const context: CliContext = {
+				env: { WARREN_BASE_URL: "https://w.invalid" },
+				stdio: { stdout: { write: () => undefined }, stderr: { write: () => undefined } },
+				spawn: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
+			};
+			const program = buildProgram(context);
+			program.exitOverride();
+			await program.parseAsync(["node", "warren", "wait", "run_1", "--timeout", "2m", "--json"]);
+			expect(wait).toHaveBeenCalledTimes(1);
+			expect(wait.mock.calls[0]).toEqual(["run_1", { timeoutMs: 120_000 }]);
+		} finally {
+			probe.mockRestore();
+			wait.mockRestore();
+		}
+	});
 });
