@@ -110,3 +110,32 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** refuse `null` everywhere, which breaks existing
   callers.
 - **Reversibility:** Parse rule.
+
+## S9. Settle a delivered steer as soon as the runtime accepts it (2026-12-08)
+
+- **Context:** Self-review before the first boundary round. The first
+  version settled the record after `steerRun` returned, so a failure while
+  writing `steer.sent` marked a delivered steer as `failed`.
+- **Decision:** `steerRun` gained an `onSent` hook. The domain settles the
+  record as `delivered` there, before the event is written. A failure while
+  recording a failed delivery is attached to the send error as `cause`.
+  Two tests cover both paths. A record that reads `delivered` with no
+  `messageId` means the outcome is unknown, and the design record says so.
+- **Answered by:** agent
+- **Alternatives:** write the record as `failed` first and flip it on
+  success, which reads wrongly after a crash.
+- **Reversibility:** Code only.
+
+## S10. Split modules to meet code health (2026-12-08)
+
+- **Context:** The code-health check (Habit Hooks: 200-line files, knip
+  unused exports) failed the first candidate.
+- **Decision:** Split the code into `src/steers/admit.ts`,
+  `src/steers/record.ts`, `src/runs/steer-capability.ts` and
+  `scripts/openapi-fragments.ts`. Exports used only inside their own
+  module are no longer exported, and the SDK re-exports the steer types
+  through `src/client/index.ts`. The code-health configuration is not
+  changed.
+- **Answered by:** agent
+- **Alternatives:** ask for a code-health waiver.
+- **Reversibility:** Refactor only.
