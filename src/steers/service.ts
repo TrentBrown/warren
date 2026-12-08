@@ -26,7 +26,7 @@ import {
 	type SteerView,
 } from "../core/wire-steer.ts";
 import type { Repos } from "../db/repos/index.ts";
-import type { RunRow, RunSteerInsert } from "../db/schema.ts";
+import type { RunRow, RunSteerInsert, RunSteerRow } from "../db/schema.ts";
 import { assertNoSecrets } from "../questions/secrets.ts";
 import { createQuestion } from "../questions/service.ts";
 import type { RunEventBroker } from "../runs/events.ts";
@@ -194,8 +194,12 @@ async function deliver(
 	record: RunSteerInsert,
 	req: SteerRequest,
 ): Promise<SteerResult> {
-	// Set once the record is written, so a send failure settles it as failed.
-	const state = { written: false };
+	// `written`: the record exists. `settled`: the runtime accepted the message
+	// and the record says so. Only a failure in between is a failed delivery.
+	const state: { written: boolean; settled: RunSteerRow | null } = {
+		written: false,
+		settled: null,
+	};
 	try {
 		const { message } = await steerRun({
 			runId: record.runId,
@@ -208,33 +212,47 @@ async function deliver(
 				await deps.repos.steers.insert(record);
 				state.written = true;
 			},
+			onSent: async (sent) => {
+				state.settled = await deps.repos.steers.settle(record.id, {
+					disposition: "delivered",
+					messageId: sent.id,
+				});
+			},
 			repos: deps.repos,
 			runtimeProvider: deps.runtimeProvider,
 			...(deps.broker !== undefined ? { broker: deps.broker } : {}),
 			...(deps.now !== undefined ? { now: deps.now } : {}),
 		});
-		const row = await deps.repos.steers.settle(record.id, {
-			disposition: "delivered",
-			messageId: message.id,
-		});
-		return { steer: toSteerView(row), message };
+		if (state.settled === null) throw new Error(`steer ${record.id} was sent but not settled`);
+		return { steer: toSteerView(state.settled), message };
 	} catch (err) {
-		if (state.written) await recordFailure(deps, facts, record.runId, err);
+		if (state.written && state.settled === null) {
+			await recordFailure(deps, facts, record.runId, err);
+		}
 		throw err;
 	}
 }
 
+/**
+ * Settle a written record as failed and append `steer.failed`. The send
+ * error is what the caller needs, so a second failure while recording is
+ * attached to it as `cause` instead of replacing it.
+ */
 async function recordFailure(
 	deps: SteerDeps,
 	facts: SteerFacts,
 	runId: string,
 	err: unknown,
 ): Promise<void> {
-	await deps.repos.steers.settle(facts.id, { disposition: "failed" });
-	await appendSteerEvent(deps, runId, "steer.failed", {
-		...eventFields(facts),
-		error: err instanceof Error ? err.message : String(err),
-	});
+	try {
+		await deps.repos.steers.settle(facts.id, { disposition: "failed" });
+		await appendSteerEvent(deps, runId, "steer.failed", {
+			...eventFields(facts),
+			error: err instanceof Error ? err.message : String(err),
+		});
+	} catch (recordErr) {
+		if (err instanceof Error && err.cause === undefined) err.cause = recordErr;
+	}
 }
 
 /** `POST /runs/:id/steer`. */

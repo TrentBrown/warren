@@ -215,6 +215,30 @@ describe("sendSteer — a failed delivery stays on the record", () => {
 	});
 });
 
+describe("sendSteer — failures after the send or while recording", () => {
+	test("keeps the record delivered when the steer.sent event cannot be written", async () => {
+		const runId = await fx.run();
+		const boom = new Error("event store down");
+		fx.repos.events.append = () => Promise.reject(boom);
+		await expect(fx.steer(runId, { body: "hello", kind: "guidance" })).rejects.toBe(boom);
+		const [steer] = await listRunSteers({ repos: fx.repos }, runId);
+		expect(steer).toMatchObject({ disposition: "delivered", messageId: "msg_aaaaaaaaaaaa" });
+	});
+
+	test("returns the send error, with a recording failure as its cause", async () => {
+		const runId = await fx.run();
+		const boom = new RuntimeUnreachableError("runtime is down");
+		fx.provider = makeFakeProvider({ sendMessageError: boom });
+		const recordErr = new Error("db down");
+		const settle = fx.repos.steers.settle.bind(fx.repos.steers);
+		fx.repos.steers.settle = (id, change) =>
+			change.disposition === "failed" ? Promise.reject(recordErr) : settle(id, change);
+		const err = await fx.steer(runId, { body: "hello", kind: "guidance" }).catch((e) => e);
+		expect(err).toBe(boom);
+		expect((err as Error).cause).toBe(recordErr);
+	});
+});
+
 describe("listRunSteers", () => {
 	test("returns the run's steers oldest first and 404s an unknown run", async () => {
 		const runId = await fx.run();

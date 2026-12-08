@@ -75,6 +75,12 @@ export interface SteerRunInput {
 	 * message always has a record.
 	 */
 	readonly beforeSend?: () => Promise<void>;
+	/**
+	 * Runs once the runtime accepted the message, before the `steer.sent`
+	 * event: the steering domain settles its record as delivered here, so a
+	 * later failure never reads as a failed delivery.
+	 */
+	readonly onSent?: (message: Message) => Promise<void>;
 	readonly now?: () => Date;
 }
 
@@ -128,6 +134,7 @@ export async function steerRun(input: SteerRunInput): Promise<SteerRunResult> {
 		throw err;
 	}
 
+	await input.onSent?.(message);
 	await emitSteerEvent(input, run.id, message);
 	return { message };
 }

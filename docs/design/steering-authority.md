@@ -63,7 +63,10 @@ Unknown keys are 400.
   the record as `delivered` with the inbox message ID and appends
   `steer.sent`. If the runtime refuses the send after the record was
   written, the record becomes `failed`, Warren appends `steer.failed`, and
-  the original error is returned.
+  the original error is returned. A failure after the runtime accepted the
+  message (for example writing the event) leaves the record `delivered`.
+  A record that reads `delivered` with no `messageId` means Warren stopped
+  between writing it and the runtime's answer, so the outcome is unknown.
 - **`scope-change`: always refused.** Nothing is delivered. Warren files a
   grant request in the questions inbox. Its external key is
   `warren-steer:<steerId>`, its title is
