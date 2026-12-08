@@ -101,7 +101,7 @@ stores nothing:
   `kind`, `sender`, `questionId`, `workflowId`; `steer.refused` and
   `steer.failed` carry the fields in the design. For a public spectator,
   `steer.refused` and `steer.failed` are dropped and `steer.sent` omits
-  `sender`, `questionId` and `workflowId`. `GET /coordinators/:id/runs`
+  `sender`, `fromActor`, `questionId` and `workflowId`. `GET /coordinators/:id/runs`
   workers carry `steers` (compact summaries, oldest first); after a new steer
   to a worker, a `changedSince` read with the previous cursor lists that
   worker with every one of its steers.
@@ -113,7 +113,9 @@ stores nothing:
   request sent, for `--parent` without `--kind`, an unknown `--kind` or
   `--priority`, or `--from` with `--parent`. Server refusals print one
   `error` record with the server's code. `warren steers <run-id>` prints the
-  record list. `warren run --workflow <id>` tags the dispatch. The three
+  record list. `warren runs --parent <id>` prints each worker's `steers` (in
+  the JSON body) and a steer-count column (pretty output). `warren run
+  --workflow <id>` tags the dispatch. The three
   commands have `json-contract-table.ts` entries, and `docs/cli-reference.md`
   and the `prime` goldens are regenerated.
 - **AC8. Contracts, docs, storage and follow-up.** `docs/http-api.md`,
@@ -137,13 +139,64 @@ such rows out.
 | R1 | AC1 delivered steers recorded and attributed | Domain and handler tests assert the full record, the 200 body, the composed message (header, `(undeclared)`, `(asserted)`, rule line, body) and `fromActor` for an operator, a named operator, a coordinator and a `{body}`-only request | A listed field, line or case is untested or differs | `src/steers/*.test.ts`, handler route tests, verification receipt |
 | R2 | AC2 refusals store nothing | Tests cover each failure-model refusal with its status and assert zero steer rows, inbox sends, questions and steer events afterwards | A failure-model refusal case is missing or leaves a write | Domain and route tests, verification receipt |
 | R3 | AC3 scope change refused and filed | A test asserts the 200 body, no `sendMessage` call, the grant question's key, run, project, title, body content and options, the `grantQuestionId`, the `steer.refused` event, and the 409 for an answer targeting it | An assertion missing, or the scope change reaches `sendMessage` | Domain tests, verification receipt |
-| R4 | AC4 failed delivery recorded | A test with a throwing provider asserts disposition `failed`, a `steer.failed` event and the propagated error | The record is missing, delivered, or the error is swallowed | Domain test, verification receipt |
+| R4 | AC4 failed delivery recorded | A test with a throwing provider asserts disposition `failed`, a `steer.failed` event and the propagated error | The record is missing, delivered, or not `failed`; `steer.failed` is missing; or the error is swallowed | Domain test, verification receipt |
 | R5 | AC5 list route and workflow tag | Tests cover `GET /runs/:id/steers` (order, 404, operator-only), `POST /runs` `workflowId` (stored, 400 on null or oversize, public projection omits it), retry copying, and `runWorkflowId` on the record, on SQLite and Postgres repo suites | A case missing or failing | Route, dispatch, retry and repo tests; `bun run test:pg` receipt |
-| R6 | AC6 events and coordinator feed | Tests assert the event payload keys, the public projection of each steer kind, and a `changedSince` read listing a newly steered worker with every steer | An assertion missing or failing | Projection, coordinator service and route tests |
-| R7 | AC7 CLI contract | CLI tests cover each exit code, the `--json` records, usage errors without a request, stdin `-`, `warren steers`, `warren run --workflow`; the conformance suite includes the new commands; the generated reference and prime goldens match | A case missing, or a generated check fails | `src/cli/commands/steer*.test.ts`, `json-conformance.test.ts`, `check:all` receipt |
+| R6 | AC6 events and coordinator feed | Tests assert the event payload keys, the public projection of each steer kind (`steer.sent` without `sender`, `fromActor`, `questionId` and `workflowId`), that `warren tail` prints steer events as event records and that the run's event stream carries them, and a `changedSince` read listing a newly steered worker with every steer | An assertion missing or failing | Projection, coordinator service and route tests |
+| R7 | AC7 CLI contract | CLI tests cover each exit code, the `--json` records, usage errors without a request, stdin `-`, `warren steers`, `warren run --workflow`, and the steers in `warren runs --parent` output (JSON body and the steer-count column); the conformance suite includes the new commands; the generated reference and prime goldens match | A case missing, or a generated check fails | `src/cli/commands/steer*.test.ts`, `json-conformance.test.ts`, `check:all` receipt |
 | R8 | AC8 contracts, docs, migrations and follow-up | `gen:docs:check`, `gen:openapi:check`, the CLI reference check, `check:rls`, `check:design-docs` and the drift test pass; the migrations add exactly the new table, column and indexes; the gatereeve issue exists and is linked from the PR | A check fails, the migration touches unrelated schema, or the issue is missing | `check:all` receipt, migration diff, issue URL |
 | R9 | Scope and existing behavior | The existing steer tests still pass unchanged in intent, no `src/ui/` file changes, and the harness steering capability rules are unchanged | A UI file changes, or a capability rule changes | Diff, verification receipt |
 
 ## Changes
 
 Append spec amendments here. Do not remove or weaken original criteria.
+
+### 2026-12-08: R9 evidence for the K8s-only steer scenario (agent amendment, in mandate)
+
+Boundary review round 3 found that R9 ("the existing steer tests still pass
+unchanged in intent") could not be concluded for acceptance scenario 38
+(`scripts/acceptance/scenarios/38-k8s-steer-delivery.ts`). That scenario
+attaches to an external warren booted with `WARREN_RUNTIME=k8s` and is
+skipped on every machine and CI job without one. It must change with the
+steer contract, because it asserts the delivered body and `fromActor`.
+
+For R9, an existing acceptance scenario that runs only against an external
+Kubernetes target is evidenced by:
+
+- its Warren-side equivalent on the candidate tree
+  (`src/steers/k8s-delivery.test.ts`, the K8s `run_inbox` send and in-pod
+  poll path with the scenario's assertions), inside a passing Verification
+  receipt;
+- every other changed steer scenario having a live receipt (scenario 07);
+- the live run listed in the PR as pending manual verification with exact
+  steps, per Definition of Done item 8.
+
+The original R9 criterion is unchanged. This entry defines how its evidence
+is met for a scenario that cannot run in the development or CI environment.
+
+The ninth rubric row fails if any of these holds: the Warren-side equivalent test fails, a
+changed steer scenario with a live receipt fails, the PR does not list the
+live scenario-38 run as pending manual verification, or a later live run of
+scenario 38 against a K8s target fails. In that last case the row is
+reported as failed, never as passing.
+
+### 2026-12-08: spec review findings on the amendment (agent amendment, in mandate)
+
+The spec review of the R9 amendment found two spec gaps. The code already
+behaves the way these additions describe.
+
+- The sixth criterion and its rubric row now name `fromActor` among the `steer.sent` fields a spectator
+  never sees, because a coordinator's `fromActor` is `coordinator:<id>`.
+- The seventh criterion and its rubric row now require that `warren runs --parent` show each worker's
+  steers: the `steers` array in the JSON body, and a steer-count column in
+  the pretty output.
+
+Both additions only strengthen the criteria.
+
+### 2026-12-08: fail conditions and tail evidence (agent amendment, in mandate)
+
+- The fourth rubric row's fail condition now also covers a missing
+  `steer.failed` event and a record that does not end up `failed`.
+- The sixth rubric row now requires evidence that `warren tail` prints steer
+  events, as event records, from the run's event stream. The tests are
+  `src/cli/commands/tail.json.test.ts` and
+  `src/server/handlers/steers.routes.test.ts`.

@@ -70,6 +70,12 @@ iterating; `check:all --bail` (pre-commit hook) on each commit;
   `GET /runs/:id/steers`; governed dispatch passes `workflowId`) and link it
   from the PR. **Advances:** R8.
 
+- **P8. R9 evidence for the changed steer acceptance scenarios.** Update
+  scenarios 07 and 38 to the attributed contract. Run scenario 07 live as a
+  Verification check. Cover scenario 38's Warren-side path with
+  `src/steers/k8s-delivery.test.ts`, and list its live K8s run in the PR as
+  pending manual verification (spec Changes, 2026-12-08). **Advances:** R9.
+
 ## Verification
 
 - Focused `bun test` per touched area while iterating; `bun run lint` and

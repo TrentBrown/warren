@@ -179,3 +179,22 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** stand up a local Kubernetes cluster (none is
   installed); change the CI triggers (out of scope).
 - **Reversibility:** Test and Verification configuration only.
+
+## S13. Spec amendment after boundary review round 3 (2026-12-08)
+
+- **Context:** The Codex boundary reviewer could not conclude R9: the
+  K8s-only acceptance scenario 38 cannot run here. The follow-up spec
+  reviews found three gaps: `fromActor` was missing from the public-strip
+  list, the steers in the `runs --parent` output were untested, and the R4
+  fail condition and R6 tail evidence were weak.
+- **Decision:** Amend the spec within the mandate. R9 gets an evidence
+  rule for K8s-only scenarios and an explicit fail condition, the
+  criteria are strengthened, and tests are added for tail and the event
+  stream. The amendment is recorded under autonomous judgment at
+  spec-scope round 5. That judgment rebuts the two human-accepted limits
+  and a claim that the `steer.sent` body carries the attribution header,
+  which the code refutes.
+- **Answered by:** agent
+- **Alternatives:** park for a human waiver of R9's scenario-38 receipt.
+- **Reversibility:** The spec's Changes entries keep the original text;
+  a human can amend again.

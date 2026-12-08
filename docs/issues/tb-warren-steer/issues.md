@@ -82,3 +82,16 @@ goldens and CLI reference.
 - **Rubric criteria:** R8
 - **Depends on:** none
 - **PR:** #29
+
+## I-8 - R9 evidence for the changed steer acceptance scenarios
+
+- **Status:** done
+- **Estimate:** 1h
+- **Plan steps:** P8
+- **Rubric criteria:** R9
+- **Depends on:** I-2
+- **PR:** #29
+
+Scenario 07 now runs live with a Verification receipt. Scenario 38's
+Warren-side path is covered by `src/steers/k8s-delivery.test.ts`, and its
+live K8s run is listed in the PR as pending manual verification.

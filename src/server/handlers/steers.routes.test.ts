@@ -110,6 +110,23 @@ describe("POST /runs/:id/steer", () => {
 		expect(listed.body.steers).toEqual([reply.body.steer]);
 	});
 
+	test("the run's event stream carries the steer events tail prints", async () => {
+		const s = await boot();
+		const run = await worker(s);
+		const sent = await steer(s, run, { body: "nudge", kind: "guidance" });
+		const refused = await steer(s, run, { body: "bigger", kind: "scope-change" });
+		const res = await fetch(`${s.base}/runs/${run}/events?since=0&limit=100`);
+		const kinds = (await res.text())
+			.split("\n")
+			.filter((line) => line.trim() !== "")
+			.map((line) => JSON.parse(line) as { kind: string; payload: { steerId?: string } })
+			.filter((e) => e.kind.startsWith("steer."));
+		expect(kinds.map((e) => [e.kind, e.payload.steerId])).toEqual([
+			["steer.sent", (sent.body.steer as { id: string }).id],
+			["steer.refused", (refused.body.steer as { id: string }).id],
+		]);
+	});
+
 	test("refuses a scope change with 200, the refused record and the grant request", async () => {
 		const s = await boot();
 		const run = await worker(s);
