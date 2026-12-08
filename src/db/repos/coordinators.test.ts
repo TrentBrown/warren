@@ -15,8 +15,10 @@ import { openDatabase, type SqliteDrizzleDb } from "../client.ts";
 import { isPostgresTestEnabled, withDb } from "../testing.ts";
 import { CoordinatorsRepo } from "./coordinators.ts";
 import { DrizzleAdapter } from "./drizzle-adapter.ts";
+import { EventsRepo } from "./events.ts";
 import { createRepos } from "./index.ts";
 import { ProjectsRepo } from "./projects.ts";
+import { QuestionsRepo } from "./questions.ts";
 import { RunsRepo } from "./runs.ts";
 
 const PROJECT = "prj_coord0000001";
@@ -106,7 +108,11 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			const { handle, repo, runs } = await open();
 			try {
 				const adapter = DrizzleAdapter.for(handle.db);
-				const deps = { coordinators: repo };
+				const deps = {
+					coordinators: repo,
+					events: new EventsRepo(adapter),
+					questions: new QuestionsRepo(adapter),
+				};
 				const set = async (id: string, patch: Record<string, unknown>) => {
 					const t = adapter.schema.runs;
 					const db = adapter.drizzle as SqliteDrizzleDb;

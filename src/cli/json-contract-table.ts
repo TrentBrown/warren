@@ -87,7 +87,10 @@ export const JSON_CONTRACT: readonly JsonContractEntry[] = [
 	{
 		command: "wait",
 		...ONE_SHOT,
-		result: "the terminal run document (--summary: the run summary); exit 1 unless succeeded",
+		result:
+			"the terminal run document (--summary: the run summary); exit 1 unless succeeded. --parent: {coordinatorId, runs: [changed worker summaries], total, needsAttention, cursor, timedOut}; exit 0 on a change and on timeout",
+		notes:
+			"`wait --parent` polls the worker list every 5 s until a worker changes (state, failureReason, prUrl, prState, endedAt, `attention`, its open questions, or a new Warren lifecycle event such as a steer) or `--timeout` passes (default 30m, at most 24h). Without `--changed-since` the first read is the baseline. On timeout `runs` is empty and `timedOut` is true. Both returns carry `cursor`: pass it to the next `wait --parent --changed-since` or `runs --parent --changed-since`.",
 	},
 	{
 		command: "tail",
@@ -113,9 +116,9 @@ export const JSON_CONTRACT: readonly JsonContractEntry[] = [
 		command: "runs",
 		...ONE_SHOT,
 		result:
-			"--parent: {coordinatorId, runs: [worker summary], total, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}",
+			"--parent: {coordinatorId, runs: [worker summary with attention], total, needsAttention, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}",
 		notes:
-			"Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState or endedAt changed; the cursor is opaque (`c1.`), holds no server state, and survives a restart.",
+			"Each worker's `attention` lists what needs a human, in order: `question` (an open question names it), `failed`, `pr_ready` (succeeded with an open PR), `stalled` (unfinished with no run event for the project's `attention.stallAfterMinutes`, default 20). `needsAttention` counts the listed workers with any. Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState, endedAt, attention or open questions changed, or that recorded a new Warren lifecycle event (a namespaced kind such as `steer.sent`); the cursor is opaque (`c1.`), holds no server state, and survives a restart.",
 	},
 	{
 		command: "login",

@@ -47,6 +47,8 @@ export interface InstanceCapabilities {
 	readonly questions: boolean;
 	/** Coordinator identity (`/coordinators`, docs/design/coordinators.md). */
 	readonly coordinators: boolean;
+	/** Worker `attention`, stall marks and `wait --parent` change detection (warren#27). */
+	readonly coordinatorAttention: boolean;
 }
 
 /** The full operator projection. */
@@ -97,6 +99,8 @@ export function buildInstanceFacts(input: InstanceFactsInput): InstanceFacts {
 			governedDelivery: input.governedDelivery === true,
 			questions: input.questions === true,
 			coordinators: input.coordinators === true,
+			// Attention ships with the worker list, so it follows the same store.
+			coordinatorAttention: input.coordinators === true,
 		},
 	};
 }

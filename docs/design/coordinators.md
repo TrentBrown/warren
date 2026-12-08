@@ -4,7 +4,7 @@
 **Design state:** approved
 **Delivery:** unscheduled
 **Arrived:** 2026-12-07
-**Current truth:** `src/core/wire-coordinator.ts` (vocabulary), `src/coordinators/` (rules, change cursor), `src/db/repos/coordinators.ts` and `src/db/schema/coordinators-*.ts` (storage), `src/server/handlers/coordinators.ts` (HTTP), `src/client/coordinators.ts` (SDK), `src/cli/commands/coordinator.ts` and `src/cli/commands/runs.ts` (CLI)
+**Current truth:** `src/core/wire-coordinator.ts` (vocabulary), `src/coordinators/` (rules, change cursor, attention), `src/runs/heartbeat.ts` (the heartbeat shared with the watchdog), `src/db/repos/coordinators.ts` and `src/db/schema/coordinators-*.ts` (storage), `src/server/handlers/coordinators.ts` (HTTP), `src/client/coordinators.ts` (SDK), `src/cli/commands/coordinator.ts` and `src/cli/commands/runs.ts` (CLI)
 
 A coordinating agent session dispatches Warren workers and treats them
 like sub-agents. It can be Claude Code or Codex in a plain terminal, CI,
@@ -85,9 +85,9 @@ Under `--json` each command prints one `warren.cli/v1` record (warren#22):
 `result` with the body above as `data`, or `error` with `{code, message}`.
 The entries live in `src/cli/json-contract-table.ts`.
 
-Waiting: Claude Code runs `warren wait` in the background. Codex calls
-`warren runs --parent <id> --changed-since <cursor>` once per turn and
-keeps the returned cursor.
+Waiting: Claude Code runs `warren wait --parent` in the background (section
+5). Codex calls `warren runs --parent <id> --changed-since <cursor>` once per
+turn and keeps the returned cursor.
 
 ## 4. Steer sender identity
 
@@ -98,7 +98,63 @@ uses. The coordinator record's `createdBy` and `label` then say who
 sent the steer. This record adds no steer behavior, and
 `POST /runs/:id/steer` is unchanged.
 
-## 5. Not in this contract
+## 5. Attention and waiting (warren#27)
+
+Each worker in the list carries `attention`, the reasons it needs a human,
+in this order (empty when none). The body adds `needsAttention`, the number
+of listed workers with any reason. Nothing is stored: the server derives
+attention each time it reads the list.
+
+| Reason | Rule |
+|---|---|
+| `question` | An open question in the questions inbox names the worker (`runId`). A GateReeve park arrives as one. |
+| `failed` | The worker failed, for any reason, including the watchdog's `timed_out`. |
+| `pr_ready` | The worker succeeded and its PR is open, waiting on a merge. |
+| `stalled` | The worker is `queued` or `running` and has recorded no run event for its project's stall threshold. |
+
+**Stalled.** Progress is any persisted run event, of any kind or origin:
+transcript lines, Warren lifecycle events, steers, and GateReeve report
+events. The heartbeat is the heartbeat watchdog's own (`src/runs/heartbeat.ts`,
+warren-285d): the newest event's time, else `startedAt`, else (for a queued
+run) `createdAt`. The threshold is `.warren/config.yaml`
+`attention.stallAfterMinutes`, an integer from 1 to 1440; the default is 20
+minutes, above the 10-minute in-turn silence cancel and below the watchdog's
+45-minute force-fail, so a coordinator hears of the silence before the run
+fails. A worker with no project, or whose config cannot be read, uses the
+default. Like the plan-run merge-stall warning, stalled is a warning: it never
+changes run state, and an unreadable heartbeat is never stalled. The
+watchdog stays the only path that fails a silent run.
+
+**What wakes a coordinator.** The cursor fingerprint (section 2) also covers
+the attention reasons, the worker's open question IDs, and, for an unfinished
+worker, its count of Warren lifecycle *notice* events. A notice is a run
+event whose kind is namespaced `<area>.<action>` (it contains a `.`, as
+`steer.sent`, `cancel.requested`, `budget.exceeded`, `reap.*` and
+`watchdog.*` do) and whose origin is not `agent`. So a new steer, a cancel
+request or a crossing of the stall threshold lists the worker as changed,
+while a transcript line (`text`, `tool_use`, `state_change`) is progress but
+not a change. New Warren lifecycle events must keep the namespaced naming to
+wake coordinators. The count, not the newest ID, is fingerprinted, because a
+Postgres `serial` ID can become visible after a higher one was read.
+
+**`warren wait --parent <id> [--changed-since <cursor>] [--timeout <duration>]`**
+polls the list every 5 s through the SDK's `waitForCoordinatorChange`. It
+returns the changed workers with `timedOut: false` as soon as a read lists
+any, or after the timeout (default 30 minutes, at most 24 hours) with
+`runs: []` and `timedOut: true`. Both exit 0 and carry the cursor to resume
+from. Without `--changed-since` the first read is the baseline. Transient
+errors (unreachable server, 5xx) are retried within the window; if the last
+read of the window still fails, the command ends with that error (exit 3
+unreachable, exit 1 otherwise) rather than reporting a quiet window, and the
+coordinator resumes with the cursor it already holds. `GET /instance` advertises
+`capabilities.coordinatorAttention: true`.
+
+The coordinator loop: read `warren runs --parent <id>` once, then repeat
+`warren wait --parent <id> --changed-since <cursor> --timeout 30m`, act on
+each changed worker's `attention`, report to the human, and keep the new
+cursor. Each return is a real change or the backstop firing.
+
+## 6. Not in this contract
 
 - No console UI. No plan-run support: `POST /plan-runs` children are not
   tagged.

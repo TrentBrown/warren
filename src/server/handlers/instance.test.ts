@@ -29,7 +29,12 @@ interface InstanceBody {
 		maxPendingPods: number;
 		maxProjectConcurrency: number | null;
 	} | null;
-	capabilities?: { governedDelivery: boolean; questions: boolean; coordinators: boolean };
+	capabilities?: {
+		governedDelivery: boolean;
+		questions: boolean;
+		coordinators: boolean;
+		coordinatorAttention: boolean;
+	};
 }
 
 const SECRET_MARKERS = [
@@ -111,6 +116,7 @@ describe("GET /instance", () => {
 			governedDelivery: true,
 			questions: true,
 			coordinators: true,
+			coordinatorAttention: true,
 		});
 	});
 
@@ -128,6 +134,7 @@ describe("GET /instance", () => {
 			governedDelivery: false,
 			questions: true,
 			coordinators: true,
+			coordinatorAttention: true,
 		});
 	});
 

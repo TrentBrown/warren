@@ -38,7 +38,7 @@ Total routes: **67**.
 | `POST` | `/coordinators` | `coord.create` | Coordinator identity (docs/design/coordinators.md): create is dispatch, reads operator-only. |
 | `GET` | `/coordinators` | `coord.list` |  |
 | `GET` | `/coordinators/:id` | `coord.get` |  |
-| `GET` | `/coordinators/:id/runs` | `coord.runs` |  |
+| `GET` | `/coordinators/:id/runs` | `coord.runs` | Each worker carries `attention`; the body adds `needsAttention` (warren#27). |
 
 ## /events
 

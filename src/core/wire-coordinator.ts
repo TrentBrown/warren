@@ -23,6 +23,24 @@ export const COORDINATOR_WORKER_LIMIT = 500;
 /** Version prefix of the `changedSince` cursor. */
 export const COORDINATOR_CURSOR_PREFIX = "c1.";
 
+/**
+ * Why a worker needs a coordinator's (or a human's) attention, in this order
+ * (docs/design/coordinators.md, "Attention and waiting"):
+ *
+ * - `question`: an open question in the questions inbox names the worker
+ *   (a GateReeve park arrives as one);
+ * - `failed`: the worker failed, for any reason (including the watchdog's
+ *   `timed_out`);
+ * - `pr_ready`: the worker succeeded and its PR is open, waiting on a merge;
+ * - `stalled`: the worker is unfinished and has recorded no run event for
+ *   its project's stall threshold.
+ */
+export const ATTENTION_REASONS = ["question", "failed", "pr_ready", "stalled"] as const;
+export type AttentionReason = (typeof ATTENTION_REASONS)[number];
+
+/** Default stall threshold when a project sets no `attention.stallAfterMinutes`. */
+export const DEFAULT_STALL_AFTER_MINUTES = 20;
+
 /** One coordinator record (`POST /coordinators`, `GET /coordinators[/:id]`). */
 export interface CoordinatorView {
 	/** `crd_` plus a 12-character base32 suffix. */
@@ -50,6 +68,8 @@ export interface CoordinatorWorker {
 	/** ISO 8601, as on run rows. */
 	readonly startedAt: string | null;
 	readonly endedAt: string | null;
+	/** What needs attention, in {@link ATTENTION_REASONS} order; empty when nothing. */
+	readonly attention: readonly AttentionReason[];
 }
 
 /** The `GET /coordinators/:id/runs` body. */
@@ -59,6 +79,8 @@ export interface CoordinatorRunsView {
 	readonly runs: readonly CoordinatorWorker[];
 	/** The coordinator's worker count. */
 	readonly total: number;
+	/** How many of the listed `runs` have a non-empty `attention`. */
+	readonly needsAttention: number;
 	/** Pass back as `changedSince` to list only what changed after this read. */
 	readonly cursor: string;
 }

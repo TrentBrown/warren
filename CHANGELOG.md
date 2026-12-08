@@ -12,6 +12,21 @@ Releases **0.9.10 and earlier** live in
 
 ### Added
 
+- **Coordinator attention and `wait --parent` (warren#27).** Each worker in
+  `warren runs --parent` (`GET /coordinators/:id/runs`) carries
+  `attention`: `question` (an open question or park names it), `failed`,
+  `pr_ready` (succeeded with an open PR) or `stalled`, and the body adds
+  `needsAttention`. Stalled means queued or running with no run event for the
+  project's `attention.stallAfterMinutes` (default 20), measured on the
+  heartbeat watchdog's own heartbeat; it is a warning and never changes run
+  state. The change cursor now also covers attention, open questions and
+  Warren lifecycle events such as a steer. `warren wait --parent <id>
+  [--changed-since <cursor>] [--timeout <duration>]` returns on the first
+  worker change or at the timeout, with the resume cursor either way, and
+  exits 0 in both cases. `--timeout` on `wait` accepts durations (`10m`,
+  `1h30m`) as well as seconds. `GET /instance` advertises
+  `capabilities.coordinatorAttention`.
+
 - **Coordinator identity (warren#23).** `warren coordinator start` (and
   `POST /coordinators`) returns a durable, Warren-owned coordinator ID
   (`crd_…`). `warren run --parent <id>` (`POST /runs` `coordinatorId`)

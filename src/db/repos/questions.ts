@@ -168,4 +168,29 @@ export class QuestionsRepo {
 				.orderBy(asc(this.outcomes.id)),
 		);
 	}
+
+	/**
+	 * Open question IDs for the given runs, grouped by run ID and sorted
+	 * (coordinator attention, docs/design/coordinators.md). Runs with no open
+	 * question are absent from the map.
+	 */
+	async openIdsByRun(runIds: readonly string[]): Promise<Map<string, string[]>> {
+		const byRun = new Map<string, string[]>();
+		if (runIds.length === 0) return byRun;
+		const q = this.questions;
+		const rows = await this.adapter.pickAll<{ id: string; runId: string | null }>(
+			this.db
+				.select({ id: q.id, runId: q.runId })
+				.from(q)
+				.where(and(eq(q.state, "open"), inArray(q.runId, [...runIds])))
+				.orderBy(asc(q.id)),
+		);
+		for (const row of rows) {
+			if (row.runId === null) continue;
+			const ids = byRun.get(row.runId) ?? [];
+			ids.push(row.id);
+			byRun.set(row.runId, ids);
+		}
+		return byRun;
+	}
 }

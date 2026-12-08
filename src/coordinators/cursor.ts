@@ -4,12 +4,13 @@
  *
  * Stateless: the cursor is the set of the workers' fingerprints at read
  * time. A worker's fingerprint is the first 8 bytes of SHA-256 over the
- * coordinator ID, the run ID and the fields a coordinator acts on (`state`,
- * `failureReason`, `prUrl`, `prState`, `endedAt`). A later read lists the
- * workers whose current fingerprint is not in the set: new workers and
- * workers whose fingerprinted fields changed. Cost and token counters are
- * left out on purpose, so a running worker does not read as changed on every
- * poll.
+ * coordinator ID, the run ID and what a coordinator acts on: `state`,
+ * `failureReason`, `prUrl`, `prState`, `endedAt`, and (warren#27) the
+ * attention reasons, the open question IDs and the Warren lifecycle notice
+ * count (`./attention.ts`). A later read lists the workers whose current
+ * fingerprint is not in the set: new workers and changed ones. Cost and token
+ * counters and transcript events are left out on purpose, so a running
+ * worker does not read as changed on every poll.
  *
  * Encoding: `c1.` + base64url (no padding) of the sorted fingerprints. A
  * cursor from another coordinator matches nothing, so every worker reads as
@@ -20,6 +21,7 @@ import { createHash } from "node:crypto";
 import { ValidationError } from "../core/errors.ts";
 import { COORDINATOR_CURSOR_PREFIX } from "../core/wire-coordinator.ts";
 import type { CoordinatorWorkerRow } from "../db/repos/coordinators.ts";
+import type { WorkerAttention } from "./attention.ts";
 
 const FINGERPRINT_BYTES = 8;
 /** Decoded fingerprints a cursor may carry; far above the worker limit. */
@@ -27,8 +29,21 @@ const MAX_CURSOR_FINGERPRINTS = 10_000;
 const BASE64URL_RE = /^[A-Za-z0-9_-]*$/;
 
 /** The hex fingerprint of one worker's coordinator-visible status. */
-export function workerFingerprint(coordinatorId: string, worker: CoordinatorWorkerRow): string {
-	const fields = [worker.state, worker.failureReason, worker.prUrl, worker.prState, worker.endedAt];
+export function workerFingerprint(
+	coordinatorId: string,
+	worker: CoordinatorWorkerRow,
+	attention: WorkerAttention,
+): string {
+	const fields = [
+		worker.state,
+		worker.failureReason,
+		worker.prUrl,
+		worker.prState,
+		worker.endedAt,
+		attention.reasons,
+		attention.openQuestionIds,
+		attention.noticeCount,
+	];
 	return createHash("sha256")
 		.update(`${coordinatorId}\0${worker.id}\0${JSON.stringify(fields)}`)
 		.digest()

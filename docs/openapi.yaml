@@ -299,6 +299,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+      description: Each worker carries `attention`; the body adds `needsAttention` (warren#27).
       parameters:
         - name: id
           in: path
@@ -2154,6 +2155,19 @@ components:
           type:
             - string
             - 'null'
+        attention:
+          type: array
+          items:
+            type: string
+            enum:
+              - question
+              - failed
+              - pr_ready
+              - stalled
+          description: >-
+            What needs attention, in this order: an open question names the worker, it failed, it
+            succeeded with an open PR, or it is unfinished with no run event for the project's
+            `attention.stallAfterMinutes` (default 20). Empty when nothing.
       required:
         - id
         - agentName
@@ -2167,6 +2181,7 @@ components:
         - createdAt
         - startedAt
         - endedAt
+        - attention
     CoordinatorRuns:
       type: object
       properties:
@@ -2178,11 +2193,18 @@ components:
             $ref: '#/components/schemas/CoordinatorWorker'
         total:
           type: integer
+        needsAttention:
+          type: integer
+          description: How many of the listed `runs` have a non-empty `attention`.
         cursor:
           type: string
-          description: Pass back as `changedSince`; starts with `c1.`.
+          description: >-
+            Pass back as `changedSince`; starts with `c1.`. A later read lists workers whose state,
+            failure reason, PR, end time, attention or open questions changed, or that recorded a
+            new Warren lifecycle event.
       required:
         - coordinatorId
         - runs
         - total
+        - needsAttention
         - cursor

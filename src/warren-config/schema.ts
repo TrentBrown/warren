@@ -45,6 +45,7 @@ import { parseDurationMs } from "../preview/duration.ts";
 // warren-2b75: one agent-name grammar, owned by the registry and shared
 // here so role names and registry names can never drift apart.
 import { AGENT_NAME_PATTERN } from "../registry/agent-name.ts";
+import { AttentionConfigSchema } from "./attention-config.ts";
 import { CiFixerConfigSchema, HealerConfigSchema } from "./feature-loop-config.ts";
 import { MigrationsConfigSchema } from "./migrations-config.ts";
 import { PrConfigSchema } from "./pr-config.ts";
@@ -81,8 +82,7 @@ export {
 	type ResourcesConfig,
 	ResourcesConfigSchema,
 } from "./resources-config.ts";
-// warren-ac7a / pl-829f step 14: K8s resource + network defaults re-exported
-// from `resources-config.ts` (extracted for the file-size budget).
+// warren-ac7a: K8s resource + network defaults, extracted for the file-size budget.
 export { type TrackerConfig, TrackerConfigSchema } from "./tracker-config.ts";
 
 const TriggerIdSchema = z
@@ -390,6 +390,7 @@ export const DefaultsConfigSchema = z
 		resources: ResourcesConfigSchema.optional(),
 		// warren-b6f2: per-project admission control (K8s, design §3.3).
 		admission: AdmissionConfigSchema.optional(),
+		attention: AttentionConfigSchema.optional(), // warren#27: coordinator stall threshold
 		// Project-wide default spend cap (USD), the weakest source in the
 		// warren-a63d cap chain: dispatch override (a trigger entry's cap or a
 		// POST /runs body field — one slot, mutually exclusive sources) > agent
