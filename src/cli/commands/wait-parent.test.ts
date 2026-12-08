@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { captureContext, routedClient } from "./coordinator.test-helpers.ts";
-import {
-	resolveWaitRequest,
-	runWaitParent,
-	WAIT_PARENT_DEFAULT_TIMEOUT_MS,
-} from "./wait-parent.ts";
+import { resolveWaitRequest, runWaitParent } from "./wait-parent.ts";
 
 const ID = "crd_aaaaaaaaaaaa";
 const WORKER = {
@@ -58,7 +54,6 @@ describe("wait --timeout grammar", () => {
 
 describe("resolveWaitRequest", () => {
 	test("--parent defaults to 30 minutes and forwards --changed-since", () => {
-		expect(WAIT_PARENT_DEFAULT_TIMEOUT_MS).toBe(1_800_000);
 		expect(resolveWaitRequest(undefined, { parent: ID })).toEqual({
 			kind: "parent",
 			parent: ID,

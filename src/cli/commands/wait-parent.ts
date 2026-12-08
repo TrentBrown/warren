@@ -20,9 +20,9 @@ import { type RemoteDeps, runRemote } from "./remote-command.ts";
 import { renderWorkers } from "./runs.ts";
 
 /** `--parent` default budget: 30 minutes. */
-export const WAIT_PARENT_DEFAULT_TIMEOUT_MS = 30 * 60_000;
+const WAIT_PARENT_DEFAULT_TIMEOUT_MS = 30 * 60_000;
 /** `--parent` ceiling: 24 hours. */
-export const WAIT_PARENT_MAX_TIMEOUT_MS = 24 * 60 * 60_000;
+const WAIT_PARENT_MAX_TIMEOUT_MS = 24 * 60 * 60_000;
 
 /**
  * Parse `--timeout`: bare seconds (`30`, `1.5`) or a duration (`90s`, `10m`,
