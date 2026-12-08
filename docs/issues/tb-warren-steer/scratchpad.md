@@ -110,6 +110,11 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** refuse `null` everywhere, which breaks existing
   callers.
 - **Reversibility:** Parse rule.
+- **Superseded (boundary review round 1, codex F1):** The spec's failure
+  model refuses explicit null fields with 400 and no writes, and it names
+  no exception. `priority: null` and `fromActor: null` are now 400 too.
+  The console, the SDK (`JSON.stringify` drops undefined) and the
+  acceptance scenarios never send `null`, so no shipped caller breaks.
 
 ## S9. Settle a delivered steer as soon as the runtime accepts it (2026-12-08)
 
@@ -139,3 +144,20 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** ask for a code-health waiver.
 - **Reversibility:** Refactor only.
+
+## S11. Boundary review round 1 fixes (2026-12-08)
+
+- **Context:** Round 1 found four things: explicit null legacy fields (S8),
+  acceptance scenarios 07 and 38 that still asserted the old delivered
+  body and `fromActor`, no hosted CI plan on the Verification, and
+  receipts from the previous commit (the docs-only scratchpad commit had
+  reused them).
+- **Decision:** Refuse those nulls. Update both scenarios to the
+  attributed body and the `operator:<name>` sender. Declare
+  `validation.ciRequiredChecks` as the six hosted jobs `ci`,
+  `ci-postgres`, `docker-build`, `acceptance-public`, `smoke` and
+  `ui-visual`, and map the local `check:all` and `test:pg` receipts to
+  `ci` and `ci-postgres`. Fresh receipts come from the new head.
+- **Answered by:** agent
+- **Alternatives:** none that meet the spec.
+- **Reversibility:** Code and configuration.

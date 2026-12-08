@@ -103,9 +103,9 @@ function parseQuestionId(raw: unknown): string | null {
 	return raw;
 }
 
-/** Legacy fields keep their old leniency: an explicit null reads as absent. */
+/** An explicit null is refused like on every other field: omit the field instead. */
 function parseFromActor(raw: unknown): string | null {
-	if (raw === undefined || raw === null) return null;
+	if (raw === undefined) return null;
 	if (typeof raw !== "string" || raw.trim() === "") {
 		throw new ValidationError("field 'fromActor' must be a non-blank string when present");
 	}
@@ -118,7 +118,7 @@ function parseFromActor(raw: unknown): string | null {
 }
 
 function parsePriority(raw: unknown): InboxPriority {
-	if (raw === undefined || raw === null) return "normal";
+	if (raw === undefined) return "normal";
 	if (typeof raw !== "string" || !(INBOX_PRIORITIES as readonly string[]).includes(raw)) {
 		throw new ValidationError(`field 'priority' must be one of: ${INBOX_PRIORITIES.join(", ")}`, {
 			recoveryHint: `Use one of: ${INBOX_PRIORITIES.join(", ")}.`,

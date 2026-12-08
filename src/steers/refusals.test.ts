@@ -52,6 +52,8 @@ describe("sendSteer refusals store nothing — 400 malformed", () => {
 		["an oversized workflowId", { body: "x", workflowId: "w".repeat(201) }],
 		["an unknown priority", { body: "x", priority: "CRITICAL" }],
 		["a blank fromActor", { body: "x", fromActor: "" }],
+		["an explicit null fromActor", { body: "x", fromActor: null }],
+		["an explicit null priority", { body: "x", priority: null }],
 	];
 	for (const [label, body] of malformed) {
 		test(`refuses ${label}`, async () => {
