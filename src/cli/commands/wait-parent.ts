@@ -28,7 +28,7 @@ export const WAIT_PARENT_MAX_TIMEOUT_MS = 24 * 60 * 60_000;
  * Parse `--timeout`: bare seconds (`30`, `1.5`) or a duration (`90s`, `10m`,
  * `1h30m`). `null` when it is neither or not positive.
  */
-export function parseTimeoutMs(raw: string): number | null {
+function parseTimeoutMs(raw: string): number | null {
 	const trimmed = raw.trim();
 	if (/^\d+(\.\d+)?$/.test(trimmed)) {
 		const ms = Number(trimmed) * 1_000;

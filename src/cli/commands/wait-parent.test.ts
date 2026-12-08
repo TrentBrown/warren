@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { captureContext, routedClient } from "./coordinator.test-helpers.ts";
 import {
-	parseTimeoutMs,
 	resolveWaitRequest,
 	runWaitParent,
 	WAIT_PARENT_DEFAULT_TIMEOUT_MS,
@@ -38,17 +37,22 @@ const QUIET = {
 	cursor: "c1.AAAAAAAAAAA",
 };
 
-describe("parseTimeoutMs", () => {
+describe("wait --timeout grammar", () => {
+	const parentTimeout = (timeout: string) => {
+		const request = resolveWaitRequest(undefined, { parent: ID, timeout });
+		return typeof request === "string" ? null : request.timeoutMs;
+	};
+
 	test("reads durations and bare seconds", () => {
-		expect(parseTimeoutMs("90s")).toBe(90_000);
-		expect(parseTimeoutMs("10m")).toBe(600_000);
-		expect(parseTimeoutMs("1h30m")).toBe(5_400_000);
-		expect(parseTimeoutMs("30")).toBe(30_000);
-		expect(parseTimeoutMs("1.5")).toBe(1_500);
+		expect(parentTimeout("90s")).toBe(90_000);
+		expect(parentTimeout("10m")).toBe(600_000);
+		expect(parentTimeout("1h30m")).toBe(5_400_000);
+		expect(parentTimeout("30")).toBe(30_000);
+		expect(parentTimeout("1.5")).toBe(1_500);
 	});
 
 	test("refuses zero, negatives and junk", () => {
-		for (const raw of ["0", "0s", "-5", "ten", "", "5x"]) expect(parseTimeoutMs(raw)).toBeNull();
+		for (const raw of ["0", "0s", "-5", "ten", "", "5x"]) expect(parentTimeout(raw)).toBeNull();
 	});
 });
 

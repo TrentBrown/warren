@@ -18,5 +18,3 @@ export const AttentionConfigSchema = z
 		stallAfterMinutes: z.number().int(RANGE).min(1, RANGE).max(1440, RANGE).optional(),
 	})
 	.strict();
-
-export type AttentionConfig = z.infer<typeof AttentionConfigSchema>;

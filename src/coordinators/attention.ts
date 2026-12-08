@@ -58,7 +58,7 @@ function isUnfinished(state: CoordinatorWorkerRow["state"]): boolean {
 }
 
 /** The reasons, in `ATTENTION_REASONS` order. */
-export function attentionReasons(
+function attentionReasons(
 	worker: Pick<CoordinatorWorkerRow, "state" | "prState">,
 	facts: { readonly hasOpenQuestion: boolean; readonly stalled: boolean },
 ): AttentionReason[] {
