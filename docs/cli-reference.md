@@ -320,21 +320,23 @@ warren show [options] <run-id>
 
 ### `warren wait`
 
-poll a run to its terminal state (SDK waitForRun; exit 0 on succeeded)
+poll a run to its terminal state (exit 0 on succeeded), or with --parent until any of a coordinator's workers changes
 
-**`--json`:** one `result` record; `data`: `the terminal run document (--summary: the run summary); exit 1 unless succeeded`. Failures end with an `error` record.
+**`--json`:** one `result` record; `data`: `the terminal run document (--summary: the run summary); exit 1 unless succeeded. --parent: {coordinatorId, runs: [changed worker summaries], total, needsAttention, cursor, timedOut}; exit 0 on a change and on timeout`. Failures end with an `error` record. `wait --parent` polls the worker list every 5 s until a worker changes (state, failureReason, prUrl, prState, endedAt, `attention`, its open questions, or a new Warren lifecycle event such as a steer) or `--timeout` passes (default 30m, at most 24h). Without `--changed-since` the first read is the baseline. On timeout `runs` is empty and `timedOut` is true. Both returns carry `cursor`: pass it to the next `wait --parent --changed-since` or `runs --parent --changed-since`.
 
 ```bash
-warren wait [options] <run-id>
+warren wait [options] [run-id]
 ```
 
 | Argument | Required | Description |
 | --- | --- | --- |
-| `<run-id>` | yes | run id |
+| `[run-id]` |  | run id (or use --parent) |
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
-| `--timeout <seconds>` |  |  | overall wait budget in seconds (default 1800) |
+| `--parent <coordinator-id>` |  |  | wait for any change to this coordinator's workers |
+| `--changed-since <cursor>` |  |  | with --parent: resume from this cursor |
+| `--timeout <duration>` |  |  | overall budget: seconds or a duration such as 90s, 10m, 1h30m (default 30m; with --parent at most 24h) |
 | `--summary` |  |  | emit a compact projection (id, state, failureReason, prUrl, costUsd, endedAt) |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
@@ -446,7 +448,7 @@ warren coordinator list [options]
 
 list runs (GET /runs), or a coordinator's workers and next cursor with --parent
 
-**`--json`:** one `result` record; `data`: `--parent: {coordinatorId, runs: [worker summary], total, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}`. Failures end with an `error` record. Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState or endedAt changed; the cursor is opaque (`c1.`), holds no server state, and survives a restart.
+**`--json`:** one `result` record; `data`: `--parent: {coordinatorId, runs: [worker summary with attention], total, needsAttention, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}`. Failures end with an `error` record. Each worker's `attention` lists what needs a human, in order: `question` (an open question names it), `failed`, `pr_ready` (succeeded with an open PR), `stalled` (unfinished with no run event for the project's `attention.stallAfterMinutes`, default 20). `needsAttention` counts the listed workers with any. Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState, endedAt, attention or open questions changed, or that recorded a new Warren lifecycle event (a namespaced kind such as `steer.sent`); the cursor is opaque (`c1.`), holds no server state, and survives a restart.
 
 ```bash
 warren runs [options]

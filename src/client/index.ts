@@ -20,6 +20,7 @@ export {
 	loadWarrenClientConfigFromEnv,
 	type WarrenClientConfig,
 } from "./config.ts";
+export * from "./coordinator-wait.ts";
 export * from "./coordinators.ts";
 export {
 	WarrenClientError,

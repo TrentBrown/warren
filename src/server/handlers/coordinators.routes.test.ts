@@ -19,6 +19,7 @@ import { API_ROUTE_POLICIES } from "./route-table.ts";
 const COORDINATOR_ID_RE = /^crd_[0-9a-hjkmnp-tv-z]{12}$/;
 const SUMMARY_KEYS = [
 	"agentName",
+	"attention",
 	"branch",
 	"costUsd",
 	"createdAt",
@@ -168,7 +169,13 @@ describe("GET /coordinators/:id/runs", () => {
 		const s = await boot();
 		const id = await startCoordinator(s);
 		const reply = await call(s.base, `/coordinators/${id}/runs`);
-		expect(reply.body).toEqual({ coordinatorId: id, runs: [], total: 0, cursor: "c1." });
+		expect(reply.body).toEqual({
+			coordinatorId: id,
+			runs: [],
+			total: 0,
+			needsAttention: 0,
+			cursor: "c1.",
+		});
 		const again = await call(s.base, `/coordinators/${id}/runs?changedSince=c1.`);
 		expect(again.body.runs).toEqual([]);
 	});

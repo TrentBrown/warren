@@ -207,11 +207,7 @@ describe("infra-lost run auto-retry (warren-4af7)", () => {
 		expect(h.spawnCalls[0]?.coordinatorId).toBe(coordinator.id);
 		const retry = await h.repos.runs.findByRetryOf(original.id);
 		expect(retry?.coordinatorId).toBe(coordinator.id);
-		const workers = await listCoordinatorWorkers(
-			{ coordinators: h.repos.coordinators },
-			coordinator.id,
-			null,
-		);
+		const workers = await listCoordinatorWorkers(h.repos, coordinator.id, null);
 		// Both rows share the harness clock, so compare as a set.
 		expect(workers.runs.map((r) => r.id).sort()).toEqual([original.id, retry?.id ?? ""].sort());
 	});

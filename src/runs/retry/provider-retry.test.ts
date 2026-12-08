@@ -260,11 +260,7 @@ describe("createProviderRetryLifecycleExtension", () => {
 		expect((spawn.calls[0] as SpawnCall).coordinatorId).toBe("crd_retryprov001");
 		const stored = await fixture.repos.runs.require(spawn.newRunId);
 		expect(stored.coordinatorId).toBe("crd_retryprov001");
-		const workers = await listCoordinatorWorkers(
-			{ coordinators: fixture.repos.coordinators },
-			"crd_retryprov001",
-			null,
-		);
+		const workers = await listCoordinatorWorkers(fixture.repos, "crd_retryprov001", null);
 		expect(workers.runs.map((r) => r.id).sort()).toEqual([fixture.runId, spawn.newRunId].sort());
 	});
 });

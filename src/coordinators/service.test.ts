@@ -41,6 +41,10 @@ async function setup(): Promise<{ repos: Repos; db: Db; close: () => Promise<voi
 	return { repos, db: handle.db, close: () => handle.close() };
 }
 
+function workerDeps(repos: Repos) {
+	return { coordinators: repos.coordinators, events: repos.events, questions: repos.questions };
+}
+
 function tag(repos: Repos, coordinatorId: string | null, at: number) {
 	return repos.runs.create({
 		agentName: "claude-code",
@@ -65,7 +69,7 @@ describe("createCoordinator", () => {
 	test("mints a crd_ ID with no body, an empty body and a 200-character label", async () => {
 		const { repos, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			const a = await createCoordinator(deps, null, "operator");
 			const b = await createCoordinator(deps, {}, "operator");
 			const c = await createCoordinator(deps, { label: "x".repeat(200) }, "operator");
@@ -84,7 +88,7 @@ describe("createCoordinator", () => {
 	test("refuses a blank, 201-character, non-string label or an unknown field", async () => {
 		const { repos, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			for (const body of [
 				{ label: "" },
 				{ label: "  " },
@@ -108,7 +112,7 @@ describe("listCoordinators", () => {
 	test("defaults to 50, honors limit, and refuses 0, 501 and non-integers", async () => {
 		const { repos, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			for (let i = 0; i < 51; i++) {
 				await createCoordinator(
 					{ ...deps, now: () => new Date(Date.UTC(2026, 11, 7, 0, 0, i)) },
@@ -135,7 +139,7 @@ describe("assertCoordinatorAccepts", () => {
 	test("passes through an absent ID, accepts a known one, refuses null, malformed, unknown and full", async () => {
 		const { repos, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			const { id } = await createCoordinator(deps, null, "operator");
 			expect(await assertCoordinatorAccepts(deps, undefined)).toBeUndefined();
 			await expect(assertCoordinatorAccepts(deps, null)).rejects.toBeInstanceOf(ValidationError);
@@ -161,7 +165,7 @@ describe("listCoordinatorWorkers", () => {
 	test("lists only this coordinator's workers, oldest first, with a cursor", async () => {
 		const { repos, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			const a = await createCoordinator(deps, null, "operator");
 			const b = await createCoordinator(deps, null, "operator");
 			const w2 = await tag(repos, a.id, 2_000);
@@ -185,10 +189,16 @@ describe("listCoordinatorWorkers", () => {
 	test("an empty coordinator returns no runs and a cursor that lists nothing", async () => {
 		const { repos, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			const { id } = await createCoordinator(deps, null, "operator");
 			const body = await listCoordinatorWorkers(deps, id, null);
-			expect(body).toEqual({ coordinatorId: id, runs: [], total: 0, cursor: "c1." });
+			expect(body).toEqual({
+				coordinatorId: id,
+				runs: [],
+				total: 0,
+				needsAttention: 0,
+				cursor: "c1.",
+			});
 			expect((await listCoordinatorWorkers(deps, id, body.cursor)).runs).toEqual([]);
 		} finally {
 			await close();
@@ -206,7 +216,7 @@ describe("listCoordinatorWorkers", () => {
 		test(`a change to ${field} alone lists exactly that worker`, async () => {
 			const { repos, db, close } = await setup();
 			try {
-				const deps = { coordinators: repos.coordinators };
+				const deps = workerDeps(repos);
 				const { id } = await createCoordinator(deps, null, "operator");
 				const changed = await tag(repos, id, 1_000);
 				await tag(repos, id, 2_000);
@@ -226,7 +236,7 @@ describe("listCoordinatorWorkers", () => {
 	test("a state change plus a new worker lists both; a cost-only change lists none", async () => {
 		const { repos, db, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			const { id } = await createCoordinator(deps, null, "operator");
 			const first = await tag(repos, id, 1_000);
 			const quiet = await tag(repos, id, 2_000);
@@ -245,7 +255,7 @@ describe("listCoordinatorWorkers", () => {
 	test("another coordinator's cursor lists every worker", async () => {
 		const { repos, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			const a = await createCoordinator(deps, null, "operator");
 			const b = await createCoordinator(deps, null, "operator");
 			await tag(repos, a.id, 1_000);
@@ -261,7 +271,7 @@ describe("listCoordinatorWorkers", () => {
 	test("refuses a cursor with no prefix, bad base64url or a 7-byte payload", async () => {
 		const { repos, close } = await setup();
 		try {
-			const deps = { coordinators: repos.coordinators };
+			const deps = workerDeps(repos);
 			const { id } = await createCoordinator(deps, null, "operator");
 			const sevenBytes = `c1.${Buffer.alloc(7).toString("base64url")}`;
 			for (const bad of ["AAAAAAAAAAA", "c1.***", "c1.x", sevenBytes]) {

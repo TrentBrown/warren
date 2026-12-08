@@ -20,9 +20,11 @@ const WORKERS = {
 			createdAt: 1,
 			startedAt: null,
 			endedAt: null,
+			attention: ["stalled"],
 		},
 	],
 	total: 1,
+	needsAttention: 1,
 	cursor: "c1.AAAAAAAAAAA",
 };
 const LIST = { runs: [], total: 0, costPricedCount: 0, limit: 100, offset: 0 };
@@ -59,8 +61,9 @@ describe("warren runs --parent", () => {
 		const { context, out } = captureContext("pretty");
 		await runRuns(context, { client }, { parent: "crd_aaaaaaaaaaaa" });
 		const text = out.join("");
-		expect(text).toContain("coordinator crd_aaaaaaaaaaaa: 1 listed of 1");
-		expect(text).toMatch(/run_1\s+running\s+claude-code\s+prj_1/);
+		expect(text).toContain("coordinator crd_aaaaaaaaaaaa: 1 listed of 1, 1 need attention");
+		expect(text).toMatch(/\battention\b/);
+		expect(text).toMatch(/run_1\s+running\s+stalled\s+claude-code\s+prj_1/);
 		expect(text).toContain("cursor: c1.AAAAAAAAAAA");
 	});
 

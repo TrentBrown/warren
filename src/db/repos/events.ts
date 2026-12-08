@@ -6,7 +6,7 @@
  * replays events in the same order burrow emitted them.
  */
 
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { USAGE_ENVELOPE_TYPES } from "../../core/usage-shape.ts";
 import {
 	instancePersistedEnvSecretPattern,
@@ -182,6 +182,27 @@ export class EventsRepo {
 				.limit(1),
 		);
 		return row !== undefined;
+	}
+
+	/**
+	 * How many of a run's events are Warren lifecycle notices: a namespaced
+	 * `<area>.<action>` kind (contains a `.`) whose origin is not `agent`
+	 * (coordinator change detection, docs/design/coordinators.md). Transcript
+	 * kinds (`text`, `tool_use`, `state_change`, ...) are bare words, and an
+	 * agent-origin line cannot forge a notice. Events are append-only, so a
+	 * newly visible notice always raises the count.
+	 */
+	async countNotices(runId: string): Promise<number> {
+		const e = this.events;
+		const row = await this.adapter.pickOne<{ n: number | string }>(
+			this.db
+				.select({ n: sql<number>`count(*)` })
+				.from(e)
+				.where(
+					and(eq(e.runId, runId), like(e.kind, "%.%"), or(isNull(e.origin), ne(e.origin, "agent"))),
+				),
+		);
+		return Number(row?.n ?? 0);
 	}
 
 	/**
