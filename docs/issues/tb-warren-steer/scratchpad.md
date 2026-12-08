@@ -161,3 +161,21 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** none that meet the spec.
 - **Reversibility:** Code and configuration.
+
+## S12. Evidence for scenario 38 and the GitHub facts (2026-12-08)
+
+- **Context:** Round 2 (codex) still lacked receipts for acceptance
+  scenario 38, which needs a Kubernetes target this host does not have.
+  Its mandate assessment was UNAVAILABLE because the review packet cannot
+  see the PR, the issue comment or the GateReeve follow-up.
+- **Decision:** `src/steers/k8s-delivery.test.ts` exercises scenario 38's
+  Warren-side path without a cluster: the K8s `run_inbox` send and the
+  in-pod poll, with the same body and `fromActor` assertions. The scenario
+  itself is listed in the PR as pending manual verification. The
+  Verification gained two checks: the scenario-07 acceptance run, and a
+  GitHub evidence check that fetches and asserts the PR state, the PR
+  body's links, the warren#28 comment and gatereeve#267.
+- **Answered by:** agent
+- **Alternatives:** stand up a local Kubernetes cluster (none is
+  installed); change the CI triggers (out of scope).
+- **Reversibility:** Test and Verification configuration only.
