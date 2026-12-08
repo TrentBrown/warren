@@ -223,5 +223,12 @@ check audits the record (body, kind and `kindSource`) against the mandate
   worker are refused 409 (unchanged). Coordinators steer queued runs or
   re-dispatch.
 - #27 conflicts in `src/coordinators/` and the migration journal.
+- Accepted boundary limits, both going into the gatereeve follow-up issue:
+  (1) a defaulted or mislabeled `guidance` steer to a workload that has no
+  GateReeve governance relies on that agent honoring the rule line, because
+  Warren cannot classify text against a mandate it does not hold;
+  (2) a run dispatched without the optional `workflowId` tag, including
+  GateReeve's current governed dispatch, records a null run workflow until
+  GateReeve passes its workflow ID at dispatch.
 
 ## Changes
