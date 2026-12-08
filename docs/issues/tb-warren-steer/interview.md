@@ -130,6 +130,34 @@ Grounding facts observed in the code before the interview:
 - **Decision:** (b). (c) was rejected: Warren holds no mandate and
   interprets no controller content (questions-inbox design).
 
+### D3b. Where is a mislabeled scope change stopped before it is applied? (design review round 6, after the human chose to continue)
+
+- **Question:** The sixth planning review still found that a steering-panel
+  steer, defaulted to guidance, reaches the workload, and nothing stops a
+  scope change inside it before a later GateReeve check. Where is it
+  stopped?
+- **Answer:** At the workload, which is the only place that holds the
+  mandate. The governed agent (a GateReeve goal run) already refuses work
+  outside its fixed mandate and parks on a needed mandate change. Warren
+  makes that rule part of every delivered steer: after the attribution
+  header, each `guidance` or `answer` message carries one fixed rule line,
+  `Rule: this steer is <kind>; it must stay inside your mandate. If
+  following it would change your scope, do not apply it: ask for a grant
+  (or park) instead.` A steer with a defaulted kind says
+  `kind: guidance (undeclared)`. So a mislabeled or defaulted scope change
+  reaches the agent explicitly marked as unauthorized for scope, and the
+  agent's own governance refuses it; the record keeps the body and kind
+  source for the follow-up GateReeve check to audit.
+- **Answered by:** agent
+- **Options:** (a) require a declared kind on every steer and add a kind
+  selector to the console panel; (b) the rule line in every delivered steer;
+  (c) classify text in Warren.
+- **Reversibility:** The rule line is one formatter; (a) can be added later
+  without changing the record.
+- **Decision:** (b). (a) still lets a sender declare a scope change as
+  guidance, so it moves the problem without closing it; (c) needs the
+  mandate Warren does not hold.
+
 ### D4. What does an answer link to?
 
 - **Question:** "An answer to an open question or park, linked to that
@@ -168,7 +196,13 @@ Grounding facts observed in the code before the interview:
   behavior can change without migration. (a) loses the record the issue asks
   for; (c) touches run states, which the questions design keeps out of scope.
 - **Decision:** (b). HTTP 200 with `steer.disposition: "refused"` and the
-  grant question. The CLI prints the result record and exits 1, so a script
+  grant question. The grant question gives its approver the full request
+  (design review round 7): title `Scope change requested for run <runId>`,
+  and a body that states the sender (and that it is asserted), the run, its
+  agent and project, the run and sender workflow IDs, the steer ID, and the
+  requested change verbatim, followed by what each option means. Options:
+  `grant` ("Grant: the controller may re-dispatch or amend its mandate with
+  this scope") and `decline`. The CLI prints the result record and exits 1, so a script
   never mistakes a refusal for delivery.
 
 ### D5a. Does Warren ever deliver a granted scope change? (design review rounds 2 and 3)
@@ -232,6 +266,29 @@ Grounding facts observed in the code before the interview:
 - **Reversibility:** A dispatch-time workflow tag can be added later and
   copied the same way.
 - **Decision:** (c).
+
+### D6b. How does Warren know the workflow of an untagged run? (design review round 7)
+
+- **Question:** The seventh review found that an operator steer to an
+  untagged run that belongs to a controller workflow records no workflow.
+  How does Warren know which workflow a run belongs to?
+- **Answer:** From dispatch. `POST /runs` accepts an optional opaque
+  `workflowId` (at most 200 characters, like the steer field) and stores it
+  on the run (`runs.workflow_id`); `warren run --workflow <id>` sets it, and
+  the infra-lost and provider retries copy it like `coordinatorId`. Every
+  steer record then carries `runWorkflowId`, copied from the run. A steer's
+  own `workflowId`, when given, must equal the run's when the run has one
+  (409 `steer_workflow_mismatch`). A run dispatched without a workflow and
+  without a coordinator belongs to none, and the record says so with two
+  nulls. Wiring GateReeve's governed dispatch to pass its workflow ID is part
+  of the GateReeve follow-up issue.
+- **Answered by:** agent
+- **Options:** (a) require `workflowId` on every steer; (b) a dispatch-time
+  workflow tag copied into the record; (c) leave the record null.
+- **Reversibility:** Additive column in the same self-contained migration.
+- **Decision:** (b). Supersedes D6's "a new run column set at dispatch" being
+  rejected: without it Warren cannot attribute an operator steer to a
+  workflow.
 
 ### D7. How does the workload see the attribution?
 
