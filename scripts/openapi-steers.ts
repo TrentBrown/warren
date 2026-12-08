@@ -19,13 +19,7 @@ import {
 	STEER_SENDER_KINDS,
 	WORKFLOW_ID_MAX_CHARS,
 } from "../src/core/wire-steer.ts";
-import {
-	envelope,
-	type JsonSchema,
-	json,
-	ref,
-	withOperationDetails,
-} from "./openapi-coordinators.ts";
+import { envelope, type JsonSchema, json, ref, withOperationDetails } from "./openapi-fragments.ts";
 
 const STRING = { type: "string" } as const;
 const NULLABLE_STRING = { type: ["string", "null"] } as const;

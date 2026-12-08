@@ -11,21 +11,21 @@
 
 import { PULL_REQUEST_LIFECYCLES, RUN_FAILURE_REASONS, RUN_STATES } from "../src/core/wire.ts";
 import { ATTENTION_REASONS } from "../src/core/wire-coordinator.ts";
-
-export type JsonSchema = Record<string, unknown>;
+import {
+	envelope,
+	type JsonSchema,
+	json,
+	type PathItems,
+	ref,
+	withOperationDetails,
+} from "./openapi-fragments.ts";
 
 const STRING = { type: "string" } as const;
 const NULLABLE_STRING = { type: ["string", "null"] } as const;
 const NULLABLE_NUMBER = { type: ["number", "null"] } as const;
-export const ref = (name: string): JsonSchema => ({ $ref: `#/components/schemas/${name}` });
 const nullableEnum = (values: readonly string[]): JsonSchema => ({
 	type: ["string", "null"],
 	enum: [...values, null],
-});
-export const envelope = (properties: Record<string, JsonSchema>): JsonSchema => ({
-	type: "object",
-	properties,
-	required: Object.keys(properties),
 });
 
 const COORDINATOR: JsonSchema = envelope({
@@ -100,10 +100,6 @@ export function withCoordinatorSchemas(
 	};
 }
 
-type Operation = Record<string, unknown> & { responses: Record<string, Record<string, unknown>> };
-type PathItems = Record<string, Partial<Record<string, Operation>>>;
-
-export const json = (schema: JsonSchema) => ({ "application/json": { schema } });
 const query = (name: string, schema: JsonSchema, description: string) => ({
 	name,
 	in: "query",
@@ -176,37 +172,4 @@ const OPERATIONS: Record<string, Record<string, unknown>> = {
 /** The generated paths with the coordinator operations' status, inputs and bodies filled in. */
 export function withCoordinatorOperations<T extends PathItems>(paths: T): T {
 	return withOperationDetails(paths, OPERATIONS);
-}
-
-/**
- * Fill each listed operation's success status, query parameters, request body
- * and response body into the generated paths. Shared with the steer fragment
- * (`./openapi-steers.ts`).
- */
-export function withOperationDetails<T extends PathItems>(
-	paths: T,
-	operations: Record<string, Record<string, unknown>>,
-): T {
-	const out = structuredClone(paths) as PathItems;
-	for (const [key, detail] of Object.entries(operations)) {
-		const [method = "", path = ""] = key.split(" ");
-		const op = out[path]?.[method];
-		// Absent in a synthetic route list (the generator's unit tests); the real
-		// spec is checked by openapi-coordinators.test.ts.
-		if (op === undefined) continue;
-		const status = (detail.status as string | undefined) ?? "200";
-		const ok = {
-			...(op.responses["200"] ?? {}),
-			...(detail.body ? { content: json(detail.body as JsonSchema) } : {}),
-		};
-		const { "200": _ok, ...rest } = op.responses;
-		op.responses = { [status]: ok, ...rest };
-		if (detail.parameters)
-			op.parameters = [
-				...((op.parameters as unknown[]) ?? []),
-				...(detail.parameters as unknown[]),
-			];
-		if (detail.requestBody) op.requestBody = detail.requestBody;
-	}
-	return out as T;
 }

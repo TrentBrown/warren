@@ -38,12 +38,12 @@ export type SteerDisposition = (typeof STEER_DISPOSITIONS)[number];
  * is an assertion by the authenticated principal; a coordinator sender is
  * existence-checked. A later per-sender credential can add `authenticated`.
  */
-export const STEER_SENDER_VERIFICATIONS = ["asserted"] as const;
+const STEER_SENDER_VERIFICATIONS = ["asserted"] as const;
 export type SteerSenderVerification = (typeof STEER_SENDER_VERIFICATIONS)[number];
 
 /** Who a principal says sent a steer: a coordinator, or the human operator. */
 export const STEER_SENDER_KINDS = ["coordinator", "operator"] as const;
-export type SteerSenderKind = (typeof STEER_SENDER_KINDS)[number];
+type SteerSenderKind = (typeof STEER_SENDER_KINDS)[number];
 
 /** The sender a principal asserted. */
 export type SteerSender =

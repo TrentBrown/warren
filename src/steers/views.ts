@@ -13,7 +13,7 @@ import type { RunSteerSummaryRow } from "../db/repos/steers.ts";
 import type { RunSteerRow } from "../db/schema.ts";
 
 /** The asserted sender a row stores in its `sender_*` columns. */
-export function senderOf(row: RunSteerRow): SteerSender {
+function senderOf(row: RunSteerRow): SteerSender {
 	const verification = row.senderVerification as SteerSenderVerification;
 	return row.senderKind === "coordinator"
 		? {
