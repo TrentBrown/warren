@@ -91,3 +91,20 @@ into one line.
 
 **Answered by:** agent
 **Reversibility:** a file move.
+
+## S6. The Postgres lane runs against a local Postgres 16, not Docker
+
+**Question:** `bun run test:pg` needs Docker, and Docker Desktop on this host
+is waiting on a privileged-helper approval that only a human can give (goal
+runs exclude system approval prompts).
+
+**Options:** (a) park for the human to approve Docker; (b) run the same
+command `test:pg` runs (`bun test` with `WARREN_TEST_DIALECT=postgres` and
+`WARREN_TEST_PG_URL`) against a Postgres 16 started from the
+`@embedded-postgres/darwin-arm64` 16.x binaries, and keep hosted
+`ci-postgres` (same env contract, postgres:16 service) as the second proof.
+
+**Answer:** (b). The full suite passed on Postgres 16: 8763 pass, 0 fail.
+
+**Answered by:** agent
+**Reversibility:** rerun `bun run test:pg` once Docker is available.
