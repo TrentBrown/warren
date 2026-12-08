@@ -51,3 +51,21 @@ function readFrontmatter(renderedAgentJson: unknown): Readonly<Record<string, un
 	if (frontmatter === null || typeof frontmatter !== "object") return {};
 	return frontmatter as Readonly<Record<string, unknown>>;
 }
+
+/** Back-link tags a retry carries over, filled only where the parent had one. */
+export interface InheritedTags {
+	readonly seedId?: string;
+	/** The parent coordinator (docs/design/coordinators.md): a retry replaces the same worker. */
+	readonly coordinatorId?: string;
+}
+
+/** The seed and coordinator tags of the run a retry replaces. */
+export function inheritedTags(run: {
+	readonly seedId: string | null;
+	readonly coordinatorId: string | null;
+}): InheritedTags {
+	return {
+		...(run.seedId !== null ? { seedId: run.seedId } : {}),
+		...(run.coordinatorId !== null ? { coordinatorId: run.coordinatorId } : {}),
+	};
+}

@@ -1,4 +1,5 @@
 import { WarrenClientError, WarrenUnreachableError } from "./errors.ts";
+import type { ListRunsFilter } from "./types.ts";
 
 /** Default poll cadence for {@link WarrenClient.waitForRun}. */
 export const DEFAULT_POLL_INTERVAL_MS = 2_000;
@@ -116,4 +117,14 @@ export function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void>
 export function withLimit(path: string, limit: number | undefined): string {
 	if (limit === undefined) return path;
 	return `${path}${path.includes("?") ? "&" : "?"}limit=${String(limit)}`;
+}
+
+/** The `GET /runs` query string for a {@link ListRunsFilter} ("" when empty). */
+export function runsQuery(filter: ListRunsFilter): string {
+	const params = new URLSearchParams();
+	if (filter.project !== undefined) params.set("project", filter.project);
+	if (filter.agent !== undefined) params.set("agent", filter.agent);
+	if (filter.limit !== undefined) params.set("limit", String(filter.limit));
+	const query = params.toString();
+	return query === "" ? "" : `?${query}`;
 }

@@ -12,6 +12,22 @@ Releases **0.9.10 and earlier** live in
 
 ### Added
 
+- **Coordinator identity (warren#23).** `warren coordinator start` (and
+  `POST /coordinators`) returns a durable, Warren-owned coordinator ID
+  (`crd_…`). `warren run --parent <id>` (`POST /runs` `coordinatorId`)
+  tags a run as that coordinator's worker. A malformed, unknown or full
+  coordinator (500 workers) is refused before anything is spawned.
+  `warren runs --parent <id> [--changed-since <cursor>]`
+  (`GET /coordinators/:id/runs`) lists the workers and returns a stateless
+  cursor. The next call with that cursor lists only new workers and
+  workers whose state, failure reason, PR URL, PR state or end time
+  changed. Automatic retries keep the tag. `warren coordinator show|list`
+  and `warren runs` without `--parent` round out the CLI. The coordinator
+  routes are operator-only, and `GET /instance` advertises
+  `capabilities.coordinators`. See `docs/design/coordinators.md`.
+  Generated OpenAPI operationIds now include the handler-map member
+  (`questions.list`), so they are unique.
+
 - **Governed delivery (opt-in).** `POST /runs` takes
   `delivery: { mode: "governed" }`. Such a run pushes nothing at reap
   unless an operator authorized one exact commit to the run's pinned

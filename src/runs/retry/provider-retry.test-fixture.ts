@@ -69,6 +69,8 @@ export async function setup(
 	opts: {
 		trigger?: string;
 		seedId?: string | null;
+		/** Parent coordinator of the failed run (docs/design/coordinators.md). */
+		coordinatorId?: string;
 		providerMessage?: string;
 		httpStatus?: number | null;
 		upstreamBody?: string | null;
@@ -106,6 +108,7 @@ export async function setup(
 		sandboxId: "bur_aaaaaaaaaaaa",
 		sandboxRunId: "run_zzzzzzzzzzzz",
 		...(opts.seedId !== null ? { seedId: opts.seedId ?? "warren-339d" } : {}),
+		...(opts.coordinatorId !== undefined ? { coordinatorId: opts.coordinatorId } : {}),
 		...(ancestorId !== null ? retryLinks(ancestorId) : {}),
 		...(opts.deliveryMode !== undefined ? { deliveryMode: opts.deliveryMode } : {}),
 	});
@@ -223,6 +226,8 @@ export function stubSpawn(repos: Repos, opts: { throw?: Error } = {}): SpawnStub
 			...(input.seedId !== undefined ? { seedId: input.seedId } : {}),
 			...(input.parentRunId !== undefined ? { parentRunId: input.parentRunId } : {}),
 			...(input.cloneKind !== undefined ? { cloneKind: input.cloneKind } : {}),
+			// As spawnRun does (src/runs/spawn/dispatch.ts): the input's tag lands on the row.
+			coordinatorId: input.coordinatorId,
 		});
 		newRunId = row.id;
 		return {

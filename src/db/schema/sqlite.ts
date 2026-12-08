@@ -204,16 +204,12 @@ export const runs = sqliteTable(
 		// primitive (pl-0344 step 3 / warren-1117). Fixed at run-create time.
 		// Defaults to `batch` so legacy rows match the historical shape.
 		mode: text("mode", { enum: RUN_MODES }).notNull().default("batch"),
-		// Continuation back-link (warren-4b11): when an operator re-runs a
-		// terminated run "with a follow-up", the new run is spawned with the
-		// prior run's pushed branch as the workspace base (instead of the
-		// project default branch). This column records which run this one
-		// continues from, so the UI can render a chain indicator and chain
-		// cost/token totals are derivable by walking the link. Cost/tokens on
-		// each run stay independent — they are NOT accumulated with the
-		// parent. Nullable: the overwhelming majority of runs are roots.
-		// Plain text (no FK) for symmetry with the other run back-links and to
-		// keep the column tolerant of a since-deleted parent row.
+		// Continuation back-link (warren-4b11): a re-run "with a follow-up" is
+		// spawned off the prior run's pushed branch, and this column records
+		// which run it continues from (UI chain indicator; chain cost/token
+		// totals by walking the link — each run's own totals stay independent).
+		// Nullable (most runs are roots); plain text, no FK, like the other
+		// back-links, so a since-deleted parent row is tolerated.
 		parentRunId: text("parent_run_id"),
 		// Chain-kind discriminator (warren-e96f). Tells a `parent_run_id`
 		// back-link apart: `continue` (warren-4b11) seeds the workspace from the
@@ -262,6 +258,8 @@ export const runs = sqliteTable(
 			mode: "json",
 		}).$type<RunDeliveryAuthorization>(),
 		deliveryResult: text("delivery_result", { mode: "json" }).$type<RunDeliveryResult>(),
+		// Parent coordinator (docs/design/coordinators.md); null = untagged.
+		coordinatorId: text("coordinator_id"),
 	},
 	(t) => [
 		index(INDEX_NAMES.runsState).on(t.state),
@@ -270,6 +268,7 @@ export const runs = sqliteTable(
 		index(INDEX_NAMES.runsWorkerState).on(t.workerId, t.state),
 		index(INDEX_NAMES.runsMode).on(t.mode),
 		index(INDEX_NAMES.runsPrUrl).on(t.prUrl),
+		index(INDEX_NAMES.runsCoordinatorCreated).on(t.coordinatorId, t.createdAt),
 	],
 );
 
@@ -561,4 +560,5 @@ export type ToolCallRow = typeof toolCalls.$inferSelect;
 export type ToolCallInsert = typeof toolCalls.$inferInsert;
 export type DispatchContextRow = typeof dispatchContext.$inferSelect;
 export type DispatchContextInsert = typeof dispatchContext.$inferInsert;
+export * from "./coordinators-sqlite.ts";
 export * from "./questions-sqlite.ts";

@@ -99,6 +99,25 @@ export const JSON_CONTRACT: readonly JsonContractEntry[] = [
 	},
 	{ command: "cancel", ...ONE_SHOT, result: "{state, alreadyTerminal, sandboxRun}" },
 	{
+		command: "coordinator start",
+		...ONE_SHOT,
+		result: "{coordinator: {id, label, createdAt, createdBy}}",
+	},
+	{
+		command: "coordinator show",
+		...ONE_SHOT,
+		result: "{coordinator: {id, label, createdAt, createdBy}}",
+	},
+	{ command: "coordinator list", ...ONE_SHOT, result: "{coordinators: [...]}, newest first" },
+	{
+		command: "runs",
+		...ONE_SHOT,
+		result:
+			"--parent: {coordinatorId, runs: [worker summary], total, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}",
+		notes:
+			"Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState or endedAt changed; the cursor is opaque (`c1.`), holds no server state, and survives a restart.",
+	},
+	{
 		command: "login",
 		...ONE_SHOT,
 		result: "{command, ok, baseUrl, identity, capabilities, configPath, tokenLength}",

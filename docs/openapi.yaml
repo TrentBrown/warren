@@ -17,6 +17,8 @@ tags:
     description: '`/alerts` routes.'
   - name: analytics
     description: '`/analytics` routes.'
+  - name: coordinators
+    description: '`/coordinators` routes.'
   - name: events
     description: '`/events` routes.'
   - name: extensions
@@ -177,6 +179,138 @@ paths:
         warren-97ae: spectators get the reduced projection — counts, rates and timings survive; USD
         aggregates stay redacted, including the per-agent/per-model/per-provider buckets, because
         ratio × merged count reconstructs spend (instance-wide cost/merged-PR ratio excepted).
+  /coordinators:
+    post:
+      operationId: coord.create
+      tags:
+        - coordinators
+      summary: POST /coordinators
+      responses:
+        '201':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  coordinator:
+                    $ref: '#/components/schemas/Coordinator'
+                required:
+                  - coordinator
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      description: 'Coordinator identity (docs/design/coordinators.md): create is dispatch, reads operator-only.'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+              additionalProperties: false
+    get:
+      operationId: coord.list
+      tags:
+        - coordinators
+      summary: GET /coordinators
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  coordinators:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Coordinator'
+                required:
+                  - coordinators
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+          description: Default 50; newest first.
+  /coordinators/{id}:
+    get:
+      operationId: coord.get
+      tags:
+        - coordinators
+      summary: GET /coordinators/:id
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  coordinator:
+                    $ref: '#/components/schemas/Coordinator'
+                required:
+                  - coordinator
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+  /coordinators/{id}/runs:
+    get:
+      operationId: coord.runs
+      tags:
+        - coordinators
+      summary: GET /coordinators/:id/runs
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoordinatorRuns'
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: changedSince
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 'A `cursor` from an earlier read: list only new and changed workers.'
   /events:
     get:
       operationId: listEventsHandler
@@ -233,8 +367,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
       description: >-
-        warren-1b40: operator-gated reverse proxy to the judge extension's /verdicts.jsonl export.
-        Server-held base URL + export token from env (see ./judge-proxy.ts); never the SPA fallback.
+        warren-1b40: operator-gated proxy to the judge extension's /verdicts.jsonl export;
+        server-held base URL + export token from env (./judge-proxy.ts), never the SPA fallback.
   /forge/repos:
     get:
       operationId: forgeReposHandler
@@ -865,7 +999,7 @@ paths:
             type: string
   /questions:
     get:
-      operationId: questions
+      operationId: questions.list
       tags:
         - questions
       summary: GET /questions
@@ -882,7 +1016,7 @@ paths:
         Questions inbox (docs/design/questions-inbox.md): operator reads, dispatch mutations, never
         public.
     post:
-      operationId: questions
+      operationId: questions.create
       tags:
         - questions
       summary: POST /questions
@@ -897,7 +1031,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
   /questions/{id}:
     get:
-      operationId: questions
+      operationId: questions.get
       tags:
         - questions
       summary: GET /questions/:id
@@ -918,7 +1052,7 @@ paths:
             type: string
   /questions/{id}/answer:
     post:
-      operationId: questions
+      operationId: questions.answer
       tags:
         - questions
       summary: POST /questions/:id/answer
@@ -939,7 +1073,7 @@ paths:
             type: string
   /questions/{id}/outcome:
     post:
-      operationId: questions
+      operationId: questions.outcome
       tags:
         - questions
       summary: POST /questions/:id/outcome
@@ -960,7 +1094,7 @@ paths:
             type: string
   /questions/{id}/withdraw:
     post:
-      operationId: questions
+      operationId: questions.withdraw
       tags:
         - questions
       summary: POST /questions/:id/withdraw
@@ -1043,7 +1177,7 @@ paths:
         - runs
       summary: POST /runs
       responses:
-        '200':
+        '201':
           description: Successful response.
           content:
             application/json:
@@ -1071,6 +1205,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+      description: Body `coordinatorId` tags the run as a coordinator's worker (docs/design/coordinators.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: >-
+                Dispatch fields (agent, project, prompt, ...; see docs/http-api.md). Only
+                `coordinatorId` is modeled here.
+              properties:
+                coordinatorId:
+                  type: string
+                  pattern: ^crd_[0-9a-z]{12}$
+                  description: >-
+                    Tag the run as this coordinator's worker; 400 malformed, 404 unknown, 409 at 500
+                    workers.
+              additionalProperties: true
   /runs/{id}:
     get:
       operationId: getRunHandler
@@ -1399,9 +1551,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-      description: >-
-        warren-48f8: setup-code redemption; anonymous by necessity — the code IS the auth. 404
-        unless the boot armed the handoff (src/server/setup-handoff.ts).
+      description: 'warren-48f8: setup-code redemption, anonymous (the code IS the auth); 404 unless armed.'
   /version:
     get:
       operationId: versionHandler
@@ -1787,6 +1937,11 @@ components:
             - 'null'
         costBasis:
           $ref: '#/components/schemas/RunCostBasis'
+        coordinatorId:
+          type:
+            - string
+            - 'null'
+          description: Parent coordinator (operator view only; `POST /runs` `coordinatorId`).
       required:
         - id
         - agentName
@@ -1904,3 +2059,130 @@ components:
         - state
         - createdAt
         - updatedAt
+    Coordinator:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^crd_[0-9a-z]{12}$
+        label:
+          type:
+            - string
+            - 'null'
+        createdAt:
+          type: string
+        createdBy:
+          type: string
+      required:
+        - id
+        - label
+        - createdAt
+        - createdBy
+    CoordinatorWorker:
+      type: object
+      properties:
+        id:
+          type: string
+        agentName:
+          type: string
+        projectId:
+          type:
+            - string
+            - 'null'
+        state:
+          type: string
+          enum:
+            - queued
+            - running
+            - succeeded
+            - failed
+            - cancelled
+        failureReason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - never_started
+            - no_model_response
+            - sandbox_failed
+            - spawn_failed
+            - crashed
+            - agent_died
+            - timed_out
+            - sandbox_run_lost
+            - sandbox_unreachable
+            - dropped_commit
+            - no_changes
+            - finalize_failed
+            - push_rejected_policy
+            - finalize_unposted
+            - provider_error
+            - oom_killed
+            - evicted
+            - preempted
+            - null
+        prUrl:
+          type:
+            - string
+            - 'null'
+        prState:
+          type:
+            - string
+            - 'null'
+          enum:
+            - open
+            - merged
+            - closed_unmerged
+            - null
+        branch:
+          type:
+            - string
+            - 'null'
+        costUsd:
+          type:
+            - number
+            - 'null'
+        createdAt:
+          type:
+            - number
+            - 'null'
+        startedAt:
+          type:
+            - string
+            - 'null'
+        endedAt:
+          type:
+            - string
+            - 'null'
+      required:
+        - id
+        - agentName
+        - projectId
+        - state
+        - failureReason
+        - prUrl
+        - prState
+        - branch
+        - costUsd
+        - createdAt
+        - startedAt
+        - endedAt
+    CoordinatorRuns:
+      type: object
+      properties:
+        coordinatorId:
+          type: string
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoordinatorWorker'
+        total:
+          type: integer
+        cursor:
+          type: string
+          description: Pass back as `changedSince`; starts with `c1.`.
+      required:
+        - coordinatorId
+        - runs
+        - total
+        - cursor

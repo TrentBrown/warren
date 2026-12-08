@@ -5,6 +5,7 @@
 
 import type { AnyWarrenDb } from "../client.ts";
 import { AgentsRepo } from "./agents.ts";
+import { CoordinatorsRepo } from "./coordinators.ts";
 import { DispatchContextRepo } from "./dispatch-context.ts";
 import { DrizzleAdapter } from "./drizzle-adapter.ts";
 import { EventsRepo } from "./events.ts";
@@ -27,6 +28,7 @@ export interface Repos {
 	toolCalls: ToolCallsRepo;
 	dispatchContext: DispatchContextRepo;
 	questions: QuestionsRepo;
+	coordinators: CoordinatorsRepo;
 }
 
 export function createRepos(db: AnyWarrenDb): Repos {
@@ -42,12 +44,14 @@ export function createRepos(db: AnyWarrenDb): Repos {
 		toolCalls: new ToolCallsRepo(adapter),
 		dispatchContext: new DispatchContextRepo(adapter),
 		questions: new QuestionsRepo(adapter),
+		coordinators: new CoordinatorsRepo(adapter),
 	};
 }
 
 export type { DispatchFacts } from "./dispatch-context.ts";
 export {
 	AgentsRepo,
+	CoordinatorsRepo,
 	DispatchContextRepo,
 	EventsRepo,
 	PlanRunsRepo,

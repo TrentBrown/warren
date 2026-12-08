@@ -46,6 +46,9 @@ export const TABLE_NAMES = {
 	// append-only and cascade with their question.
 	questions: "questions",
 	questionOutcomes: "question_outcomes",
+	// Coordinator identity (docs/design/coordinators.md): the durable ID a
+	// coordinating session tags its worker runs with (runs.coordinator_id).
+	coordinators: "coordinators",
 } as const;
 
 /**
@@ -109,6 +112,9 @@ export const INDEX_NAMES = {
 	questionsStateCreated: "questions_state_created_idx",
 	questionsProject: "questions_project_idx",
 	questionOutcomesQuestionKey: "question_outcomes_question_key_idx",
+	// Coordinators: newest-first list; a coordinator's workers oldest first.
+	coordinatorsCreated: "coordinators_created_idx",
+	runsCoordinatorCreated: "runs_coordinator_created_idx",
 } as const;
 
 /**

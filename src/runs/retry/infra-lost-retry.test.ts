@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { listCoordinatorWorkers } from "../../coordinators/service.ts";
 import { openDatabase, type WarrenDb } from "../../db/client.ts";
 import { createRepos, type Repos } from "../../db/repos/index.ts";
 import type { RunRow } from "../../db/schema.ts";
@@ -57,6 +58,7 @@ interface Harness {
 	run: (over?: {
 		prompt?: string;
 		seedId?: string;
+		coordinatorId?: string;
 		retryOf?: string;
 		costUsd?: number;
 		maxCostUsd?: number;
@@ -95,6 +97,7 @@ async function setup(): Promise<Harness> {
 				},
 				trigger: "manual",
 				...(over.seedId !== undefined ? { seedId: over.seedId } : {}),
+				...(over.coordinatorId !== undefined ? { coordinatorId: over.coordinatorId } : {}),
 				...(over.retryOf !== undefined ? { retryOf: over.retryOf } : {}),
 				...(over.deliveryMode !== undefined ? { deliveryMode: over.deliveryMode } : {}),
 				now: NOW,
@@ -130,6 +133,8 @@ function hookFor(h: Harness) {
 				renderedAgentJson: { frontmatter: {}, sections: {} },
 				trigger: input.trigger ?? "manual",
 				...(input.retryOf !== undefined ? { retryOf: input.retryOf } : {}),
+				// As spawnRun does (src/runs/spawn/dispatch.ts): the input's tag lands on the row.
+				coordinatorId: input.coordinatorId,
 				now: NOW,
 			});
 			return {
@@ -186,6 +191,29 @@ describe("infra-lost run auto-retry (warren-4af7)", () => {
 		const retryEvents = await h.repos.events.listByRun(retry.id);
 		const backlink = retryEvents.find((e) => e.kind === RUN_RETRY_OF_KIND);
 		expect(backlink?.payloadJson).toMatchObject({ retryOf: original.id });
+	});
+
+	test("the stored retry keeps the worker's coordinator and joins its list (coordinators.md)", async () => {
+		const coordinator = await h.repos.coordinators.insert({
+			id: "crd_retryinfra01",
+			label: null,
+			createdAt: NOW.toISOString(),
+			createdBy: "operator",
+		});
+		const original = await h.run({ coordinatorId: coordinator.id });
+
+		await hookFor(h)(original.id);
+
+		expect(h.spawnCalls[0]?.coordinatorId).toBe(coordinator.id);
+		const retry = await h.repos.runs.findByRetryOf(original.id);
+		expect(retry?.coordinatorId).toBe(coordinator.id);
+		const workers = await listCoordinatorWorkers(
+			{ coordinators: h.repos.coordinators },
+			coordinator.id,
+			null,
+		);
+		// Both rows share the harness clock, so compare as a set.
+		expect(workers.runs.map((r) => r.id).sort()).toEqual([original.id, retry?.id ?? ""].sort());
 	});
 
 	test("carries the provider and model the failed run resolved (warren-0d80)", async () => {

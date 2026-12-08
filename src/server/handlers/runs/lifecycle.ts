@@ -120,6 +120,8 @@ export const PUBLIC_RUN_FIELDS = [
  * - `deliveryAuthorization` / `deliveryResult` — governed-delivery control
  *   state and evidence (docs/design/governed-delivery.md). They carry operator
  *   intent and raw push stderr, so they are operator-only.
+ * - `coordinatorId` — the parent coordinator (docs/design/coordinators.md).
+ *   Coordinator records are operator-only, so the tag is too.
  */
 export const REDACTED_RUN_FIELDS = [
 	"renderedAgentJson",
@@ -130,6 +132,7 @@ export const REDACTED_RUN_FIELDS = [
 	"salvagePath",
 	"deliveryAuthorization",
 	"deliveryResult",
+	"coordinatorId",
 ] as const satisfies readonly (keyof RunRow)[];
 
 /** A run row as a `readPublic`-only caller sees it. */

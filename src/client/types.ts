@@ -105,6 +105,8 @@ export interface RunRow {
 	cloneKind: CloneKind | null;
 	/** Infra-lost auto-retry back-link (warren-4af7); null for first-attempt runs. */
 	retryOf: string | null;
+	/** Parent coordinator (docs/design/coordinators.md); operator view only, null = untagged. */
+	coordinatorId?: string | null;
 	mode: RunMode;
 	renderedAgentJson: unknown;
 	state: RunState;
@@ -276,6 +278,8 @@ export interface CreateRunInput {
 	mulch?: "on" | "off";
 	/** Governed delivery (docs/design/governed-delivery.md); omitted ⇒ standard. */
 	delivery?: { mode: RunDeliveryMode };
+	/** Parent coordinator (docs/design/coordinators.md): tag the run as its worker. */
+	coordinatorId?: string;
 }
 
 /** `POST /runs/:id/delivery-authorization` body: one exact commit to the run's branch. */
@@ -455,6 +459,13 @@ export interface CancelRunResponse {
 /** `GET /version` — the running warren build's semver. Auth-exempt. */
 export interface VersionResponse {
 	version: string;
+}
+
+/** `GET /runs` filters; `project` and `agent` are mutually exclusive server-side. */
+export interface ListRunsFilter {
+	project?: string;
+	agent?: string;
+	limit?: number;
 }
 
 export interface ListRunsResponse {

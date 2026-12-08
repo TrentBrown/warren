@@ -66,6 +66,10 @@ const CASES: readonly Case[] = [
 	{ command: "wait", argv: ["wait", "run_1", "--json"] },
 	{ command: "tail", argv: ["tail", "run_1", "--json", "--after", "3:7"] },
 	{ command: "cancel", argv: ["cancel", "run_1", "--json"] },
+	{ command: "coordinator start", argv: ["coordinator", "start", "--json"] },
+	{ command: "coordinator show", argv: ["--json", "coordinator", "show", "crd_000000000000"] },
+	{ command: "coordinator list", argv: ["coordinator", "list", "--json", "--limit", "5"] },
+	{ command: "runs", argv: ["runs", "--parent", "crd_000000000000", "--json"] },
 	{ command: "login", argv: ["login", "--url", UNREACHABLE, "--token", "t", "--json"] },
 	{ command: "prime", argv: ["prime", "--json"] },
 	{ command: "serve", argv: ["serve", "--json"], env: { WARREN_LOG_LEVEL: "debug" } },
@@ -148,6 +152,15 @@ describe("warren --json conformance (warren#22)", () => {
 				expect.objectContaining({ type: "error", exitCode: 2, cursor: "3:7" }),
 			]);
 		}
+	}, 20_000);
+
+	test("runs usage errors print one exit-2 error record before any request", async () => {
+		const outcome = await runCli(["runs", "--changed-since", "c1.x", "--json"]);
+		expect(outcome.exitCode).toBe(2);
+		expectConforming(outcome, "runs");
+		expect(outcome.records[0]).toMatchObject({
+			error: { code: "usage_error", message: "--changed-since requires --parent" },
+		});
 	}, 20_000);
 
 	test("--json with an explicit non-json --output exits 2 with an error record", async () => {

@@ -45,6 +45,8 @@ export interface InstanceCapabilities {
 	readonly governedDelivery: boolean;
 	/** The questions inbox (`/questions`, docs/design/questions-inbox.md). */
 	readonly questions: boolean;
+	/** Coordinator identity (`/coordinators`, docs/design/coordinators.md). */
+	readonly coordinators: boolean;
 }
 
 /** The full operator projection. */
@@ -74,6 +76,8 @@ export interface InstanceFactsInput {
 	readonly governedDelivery?: boolean;
 	/** Whether the questions store is wired; absent ⇒ `false` (fail closed). */
 	readonly questions?: boolean;
+	/** Whether the coordinators store is wired; absent ⇒ `false` (fail closed). */
+	readonly coordinators?: boolean;
 }
 
 /**
@@ -92,6 +96,7 @@ export function buildInstanceFacts(input: InstanceFactsInput): InstanceFacts {
 		capabilities: {
 			governedDelivery: input.governedDelivery === true,
 			questions: input.questions === true,
+			coordinators: input.coordinators === true,
 		},
 	};
 }

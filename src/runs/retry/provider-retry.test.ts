@@ -12,6 +12,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { listCoordinatorWorkers } from "../../coordinators/service.ts";
 import {
 	closeOpenDb,
 	createProviderRetryLifecycleExtension,
@@ -244,5 +245,26 @@ describe("createProviderRetryLifecycleExtension", () => {
 		const failed = events.find((e) => e.kind === PROVIDER_RETRY_EVENTS.retryFailed);
 		expect(failed).toBeDefined();
 		expect(lines.some((l) => l.msg === "provider-retry.failed")).toBe(true);
+	});
+
+	test("the stored retry keeps the worker's coordinator and joins its list (coordinators.md)", async () => {
+		const fixture = await setup({ coordinatorId: "crd_retryprov001" });
+		await fixture.repos.coordinators.insert({
+			id: "crd_retryprov001",
+			label: null,
+			createdAt: "2026-12-07T10:00:00.000Z",
+			createdBy: "operator",
+		});
+		const { spawn } = await fire(fixture);
+
+		expect((spawn.calls[0] as SpawnCall).coordinatorId).toBe("crd_retryprov001");
+		const stored = await fixture.repos.runs.require(spawn.newRunId);
+		expect(stored.coordinatorId).toBe("crd_retryprov001");
+		const workers = await listCoordinatorWorkers(
+			{ coordinators: fixture.repos.coordinators },
+			"crd_retryprov001",
+			null,
+		);
+		expect(workers.runs.map((r) => r.id).sort()).toEqual([fixture.runId, spawn.newRunId].sort());
 	});
 });

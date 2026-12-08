@@ -77,6 +77,19 @@ describe("generate-docs", () => {
 		expect(routes[1]?.comment).toBeUndefined();
 	});
 
+	test("extractRoutes keeps a handler-map member so each operationId is unique", () => {
+		const src = [
+			"const ROUTE_TABLE: readonly RouteEntry[] = [",
+			'\t{ method: "GET", pattern: "/questions", policy: "readOperator", build: questions.list },',
+			'\t{ method: "POST", pattern: "/questions", policy: "dispatch", build: questions.create },',
+			"];",
+		].join("\n");
+		expect(extractRoutes(src).map((r) => r.handler)).toEqual([
+			"questions.list",
+			"questions.create",
+		]);
+	});
+
 	test("extractRoutes throws when ROUTE_TABLE is missing", () => {
 		expect(() => extractRoutes("const SOMETHING_ELSE = [];")).toThrow(/ROUTE_TABLE/);
 	});

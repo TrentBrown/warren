@@ -414,6 +414,13 @@
 			"when": 1796448215666,
 			"tag": "0058_bouncy_blink",
 			"breakpoints": true
+		},
+		{
+			"idx": 59,
+			"version": "6",
+			"when": 1796667439753,
+			"tag": "0059_ambitious_steel_serpent",
+			"breakpoints": true
 		}
 	]
 }

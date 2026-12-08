@@ -9,6 +9,7 @@
  * prj_xxxxxxxxxxxx  project
  * run_xxxxxxxxxxxx  run
  * qst_xxxxxxxxxxxx  question
+ * crd_xxxxxxxxxxxx  coordinator
  * ```
  *
  * Agents are keyed by their canopy prompt name, not a generated ID. The
@@ -29,6 +30,8 @@ const PREFIXES = {
 	finalizeAttempt: "fin",
 	/** One questions-inbox question (docs/design/questions-inbox.md). */
 	question: "qst",
+	/** One coordinator identity (docs/design/coordinators.md). */
+	coordinator: "crd",
 } as const;
 
 export type IdKind = keyof typeof PREFIXES;

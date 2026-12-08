@@ -54,7 +54,7 @@ import type { SpawnRunInput } from "../spawn/types.ts";
 import type { BridgeLogger } from "../stream/index.ts";
 import { bindBridgeLogger } from "../stream/index.ts";
 import type { BridgeRegistry } from "../stream/types.ts";
-import { inheritedDispatchOverrides } from "./inherited-overrides.ts";
+import { inheritedDispatchOverrides, inheritedTags } from "./inherited-overrides.ts";
 
 /**
  * Failure causes that justify one automatic run-level re-dispatch. Today
@@ -188,8 +188,8 @@ function buildRetrySpawnInput(
 		dispatchOrigin: "retry_infra_lost",
 		mode: run.mode,
 		retryOf: run.id,
+		...inheritedTags(run),
 	};
-	if (run.seedId !== null) draft.seedId = run.seedId;
 	if (run.ref !== null) draft.ref = run.ref;
 	if (run.baseCommit !== null) draft.baseCommit = run.baseCommit;
 	if (run.targetBranch !== null) draft.targetBranch = run.targetBranch;

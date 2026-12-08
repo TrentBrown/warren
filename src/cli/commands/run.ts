@@ -99,6 +99,8 @@ export interface RunArgs {
 	 * overrides — the server inherits them from the salvaged source run.
 	 */
 	readonly rescueFrom?: string;
+	/** Parent coordinator (docs/design/coordinators.md), forwarded to `POST /runs` coordinatorId. */
+	readonly coordinatorId?: string;
 }
 
 export interface RunDeps extends RemoteTailDeps {
@@ -154,6 +156,7 @@ export async function runRun(
 			...(args.baseCommit !== undefined ? { baseCommit: args.baseCommit } : {}),
 			...(args.existingBranch !== undefined ? { existingBranch: args.existingBranch } : {}),
 			...(args.rescueFrom !== undefined ? { rescueFromRunId: args.rescueFrom } : {}),
+			...(args.coordinatorId !== undefined ? { coordinatorId: args.coordinatorId } : {}),
 		});
 		runId = spawned.run.id;
 		if (mode === "ndjson") {
@@ -398,6 +401,10 @@ export function registerRunCommand(program: Command, context: CliContext): void 
 			.option(
 				"--rescue-from <runId>",
 				"re-dispatch a salvaged run's recovered work off its warren/rescue/<runId> branch",
+			)
+			.option(
+				"--parent <coordinator-id>",
+				"tag the run as a worker of this coordinator (warren coordinator start)",
 			),
 	).action(
 		async (
@@ -413,6 +420,7 @@ export function registerRunCommand(program: Command, context: CliContext): void 
 				baseCommit?: string;
 				existingBranch?: string;
 				rescueFrom?: string;
+				parent?: string;
 			} & RemoteOpts,
 		) => {
 			const { client, context: ctx } = resolveCommandClient(context, opts);
@@ -431,6 +439,7 @@ export function registerRunCommand(program: Command, context: CliContext): void 
 					...(opts.baseCommit !== undefined ? { baseCommit: opts.baseCommit } : {}),
 					...(opts.existingBranch !== undefined ? { existingBranch: opts.existingBranch } : {}),
 					...(opts.rescueFrom !== undefined ? { rescueFrom: opts.rescueFrom } : {}),
+					...(opts.parent !== undefined ? { coordinatorId: opts.parent } : {}),
 				},
 			);
 			process.exit(result.exitCode);

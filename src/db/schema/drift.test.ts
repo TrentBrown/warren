@@ -16,6 +16,7 @@ import { getTableConfig as getPgTableConfig, type PgTable } from "drizzle-orm/pg
 import { getTableConfig as getSqliteTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import {
 	agents as pgAgents,
+	coordinators as pgCoordinators,
 	dispatchContext as pgDispatchContext,
 	events as pgEvents,
 	planRunChildren as pgPlanRunChildren,
@@ -30,6 +31,7 @@ import {
 } from "./postgres.ts";
 import {
 	agents as sqliteAgents,
+	coordinators as sqliteCoordinators,
 	dispatchContext as sqliteDispatchContext,
 	events as sqliteEvents,
 	planRunChildren as sqlitePlanRunChildren,
@@ -58,6 +60,7 @@ const SQLITE_TABLES: Record<string, SQLiteTable> = {
 	dispatchContext: sqliteDispatchContext,
 	questions: sqliteQuestions,
 	questionOutcomes: sqliteQuestionOutcomes,
+	coordinators: sqliteCoordinators,
 };
 
 const PG_TABLES: Record<string, PgTable> = {
@@ -73,6 +76,7 @@ const PG_TABLES: Record<string, PgTable> = {
 	dispatchContext: pgDispatchContext,
 	questions: pgQuestions,
 	questionOutcomes: pgQuestionOutcomes,
+	coordinators: pgCoordinators,
 };
 
 type AnyTable = keyof typeof SQLITE_TABLES;
@@ -216,6 +220,7 @@ const TABLE_KEYS: AnyTable[] = [
 	"dispatchContext",
 	"questions",
 	"questionOutcomes",
+	"coordinators",
 ];
 
 describe("schema dialect parity (sqlite ↔ postgres)", () => {

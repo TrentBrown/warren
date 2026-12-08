@@ -20,10 +20,9 @@ export {
 	loadWarrenClientConfigFromEnv,
 	type WarrenClientConfig,
 } from "./config.ts";
-
+export * from "./coordinators.ts";
 export {
 	WarrenClientError,
 	WarrenUnreachableError,
 } from "./errors.ts";
-
 export * from "./types.ts";
