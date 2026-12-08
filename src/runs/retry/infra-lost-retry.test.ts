@@ -59,6 +59,7 @@ interface Harness {
 		prompt?: string;
 		seedId?: string;
 		coordinatorId?: string;
+		workflowId?: string;
 		retryOf?: string;
 		costUsd?: number;
 		maxCostUsd?: number;
@@ -97,7 +98,7 @@ async function setup(): Promise<Harness> {
 				},
 				trigger: "manual",
 				...(over.seedId !== undefined ? { seedId: over.seedId } : {}),
-				...(over.coordinatorId !== undefined ? { coordinatorId: over.coordinatorId } : {}),
+				...runTags(over),
 				...(over.retryOf !== undefined ? { retryOf: over.retryOf } : {}),
 				...(over.deliveryMode !== undefined ? { deliveryMode: over.deliveryMode } : {}),
 				now: NOW,
@@ -112,6 +113,13 @@ async function setup(): Promise<Harness> {
 	return h;
 }
 
+/** The coordinator and workflow tags a test run carries, only where set. */
+function runTags(o: { coordinatorId?: string; workflowId?: string }) {
+	return {
+		...(o.coordinatorId !== undefined ? { coordinatorId: o.coordinatorId } : {}),
+		...(o.workflowId !== undefined ? { workflowId: o.workflowId } : {}),
+	};
+}
 function hookFor(h: Harness) {
 	return createInfraLostRetryHook({
 		repos: h.repos,
@@ -135,6 +143,7 @@ function hookFor(h: Harness) {
 				...(input.retryOf !== undefined ? { retryOf: input.retryOf } : {}),
 				// As spawnRun does (src/runs/spawn/dispatch.ts): the input's tag lands on the row.
 				coordinatorId: input.coordinatorId,
+				workflowId: input.workflowId,
 				now: NOW,
 			});
 			return {
@@ -210,6 +219,13 @@ describe("infra-lost run auto-retry (warren-4af7)", () => {
 		const workers = await listCoordinatorWorkers(h.repos, coordinator.id, null);
 		// Both rows share the harness clock, so compare as a set.
 		expect(workers.runs.map((r) => r.id).sort()).toEqual([original.id, retry?.id ?? ""].sort());
+	});
+
+	test("the retry keeps the worker's workflow tag (steering-authority.md)", async () => {
+		const original = await h.run({ workflowId: "wf-infra" });
+		await hookFor(h)(original.id);
+		expect(h.spawnCalls[0]?.workflowId).toBe("wf-infra");
+		expect((await h.repos.runs.findByRetryOf(original.id))?.workflowId).toBe("wf-infra");
 	});
 
 	test("carries the provider and model the failed run resolved (warren-0d80)", async () => {

@@ -246,6 +246,7 @@ export class WarrenClient {
 		if (input.mulch !== undefined) body.mulch = input.mulch;
 		if (input.delivery !== undefined) body.delivery = input.delivery;
 		if (input.coordinatorId !== undefined) body.coordinatorId = input.coordinatorId;
+		if (input.workflowId !== undefined) body.workflowId = input.workflowId;
 		return this.createRun(body);
 	}
 
@@ -255,13 +256,10 @@ export class WarrenClient {
 	 * non-terminal AND a burrow is attached (else `ValidationError`).
 	 */
 	async steer(runId: string, input: SteerRunInput): Promise<SteerRunResponse> {
-		const body: Record<string, unknown> = { body: input.body };
-		if (input.priority !== undefined) body.priority = input.priority;
-		if (input.fromActor !== undefined) body.fromActor = input.fromActor;
 		return this.request<SteerRunResponse>(`/runs/${encodeURIComponent(runId)}/steer`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
-			body: JSON.stringify(body),
+			body: JSON.stringify(input),
 		});
 	}
 

@@ -7,7 +7,8 @@
  * coordinator ID, the run ID and what a coordinator acts on: `state`,
  * `failureReason`, `prUrl`, `prState`, `endedAt`, and (warren#27) the
  * attention reasons, the open question IDs and the Warren lifecycle notice
- * count (`./attention.ts`). A later read lists the workers whose current
+ * count (`./attention.ts`), and the worker's steer count
+ * (docs/design/steering-authority.md). A later read lists the workers whose current
  * fingerprint is not in the set: new workers and changed ones. Cost and token
  * counters and transcript events are left out on purpose, so a running
  * worker does not read as changed on every poll.
@@ -33,6 +34,7 @@ export function workerFingerprint(
 	coordinatorId: string,
 	worker: CoordinatorWorkerRow,
 	attention: WorkerAttention,
+	steerCount = 0,
 ): string {
 	const fields = [
 		worker.state,
@@ -43,6 +45,7 @@ export function workerFingerprint(
 		attention.reasons,
 		attention.openQuestionIds,
 		attention.noticeCount,
+		steerCount,
 	];
 	return createHash("sha256")
 		.update(`${coordinatorId}\0${worker.id}\0${JSON.stringify(fields)}`)

@@ -39,6 +39,7 @@ import { runProjects } from "./commands/projects.ts";
 import { registerRunCommand } from "./commands/run.ts";
 import { registerRunsCommand } from "./commands/runs.ts";
 import { runServe } from "./commands/serve.ts";
+import { registerSteerCommands } from "./commands/steer.ts";
 import { registerUpCommand } from "./commands/up.ts";
 import { withCliDb } from "./context.ts";
 import {
@@ -416,6 +417,7 @@ export function buildProgram(baseContext: CliContext): Command {
 	registerRunCommands(program, context);
 	registerCoordinatorCommands(program, context);
 	registerRunsCommand(program, context);
+	registerSteerCommands(program, context);
 
 	// Session bootstrap pair (warren-fc12, pl-882c step 11): `login` persists
 	// base URL + token; `prime` emits the session context.

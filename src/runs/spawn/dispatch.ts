@@ -223,11 +223,11 @@ async function dispatchRun(input: SpawnRunInput): Promise<SpawnRunResult> {
 		// warren-afeb: freeze the explicit dispatch-supplied clone ref onto the
 		// row so POST /runs and GET /runs/:id can echo that it took.
 		...(baseRefField !== undefined ? { ref: baseRefField } : {}),
-		// warren-aaf7: freeze the base-commit pin so the projections can echo
-		// it; the PR base resolution (reap) reads `ref` only, never this.
+		// warren-aaf7: freeze the base-commit pin for the projections (reap reads `ref` only).
 		...(input.baseCommit !== undefined ? { baseCommit: input.baseCommit } : {}),
 		...(input.deliveryMode !== undefined ? { deliveryMode: input.deliveryMode } : {}),
 		coordinatorId: input.coordinatorId,
+		workflowId: input.workflowId,
 		now: input.now?.(),
 	});
 	// warren-a0a2: expose the run id the instant the row exists so the cron

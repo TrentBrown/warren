@@ -107,7 +107,9 @@ export async function runRuns(
 
 function workerRow(w: CoordinatorWorker): string[] {
 	const attention = w.attention.length === 0 ? "" : w.attention.join(",");
-	return [w.id, w.state, attention, w.agentName, w.projectId ?? "", w.prUrl ?? ""];
+	// A server from before steering authority sends no `steers`.
+	const steers = String((w.steers as CoordinatorWorker["steers"] | undefined)?.length ?? 0);
+	return [w.id, w.state, attention, steers, w.agentName, w.projectId ?? "", w.prUrl ?? ""];
 }
 
 /** The worker table: a head line, one row per listed worker, then the cursor. */
@@ -118,7 +120,10 @@ export function renderWorkers(body: CoordinatorRunsView, empty = "(no workers ch
 	const rows =
 		body.runs.length === 0
 			? empty
-			: table(["id", "state", "attention", "agent", "project", "pr"], body.runs.map(workerRow));
+			: table(
+					["id", "state", "attention", "steers", "agent", "project", "pr"],
+					body.runs.map(workerRow),
+				);
 	return `${head}\n${rows}\ncursor: ${body.cursor}`;
 }
 

@@ -107,6 +107,8 @@ export interface RunRow {
 	retryOf: string | null;
 	/** Parent coordinator (docs/design/coordinators.md); operator view only, null = untagged. */
 	coordinatorId?: string | null;
+	/** Workflow tag (docs/design/steering-authority.md); operator view only, null = none. */
+	workflowId?: string | null;
 	mode: RunMode;
 	renderedAgentJson: unknown;
 	state: RunState;
@@ -280,6 +282,8 @@ export interface CreateRunInput {
 	delivery?: { mode: RunDeliveryMode };
 	/** Parent coordinator (docs/design/coordinators.md): tag the run as its worker. */
 	coordinatorId?: string;
+	/** Opaque workflow tag the run's steers record (docs/design/steering-authority.md). */
+	workflowId?: string;
 }
 
 /** `POST /runs/:id/delivery-authorization` body: one exact commit to the run's branch. */
@@ -425,17 +429,7 @@ export interface InboxMessage {
 	deliveredAt: string | null;
 }
 
-export interface SteerRunInput {
-	/** Steering body — non-empty after trim. */
-	body: string;
-	priority?: InboxPriority;
-	/** Actor identifier recorded on the burrow message. */
-	fromActor?: string;
-}
-
-export interface SteerRunResponse {
-	message: InboxMessage;
-}
+export type { SteerRunInput, SteerRunResponse } from "./steers.ts";
 
 /** Input for {@link WarrenClient.cancelRun} (`POST /runs/:id/cancel`). */
 export interface CancelRunInput {

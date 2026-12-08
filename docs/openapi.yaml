@@ -1223,6 +1223,13 @@ paths:
                   description: >-
                     Tag the run as this coordinator's worker; 400 malformed, 404 unknown, 409 at 500
                     workers.
+                workflowId:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: >-
+                    Opaque controller workflow tag its steers record
+                    (docs/design/steering-authority.md); 400 on null or blank.
               additionalProperties: true
   /runs/{id}:
     get:
@@ -1525,6 +1532,99 @@ paths:
       responses:
         '200':
           description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: >-
+                  `message` for a delivered steer; `grantRequest` (a questions-inbox question) for a
+                  refused scope change.
+                properties:
+                  steer:
+                    $ref: '#/components/schemas/Steer'
+                  message:
+                    type: object
+                  grantRequest:
+                    type: object
+                required:
+                  - steer
+        default:
+          description: Error response (see `src/core/errors.ts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - body
+              properties:
+                body:
+                  type: string
+                  description: 1 byte to 16384 bytes of UTF-8.
+                kind:
+                  type: string
+                  enum:
+                    - answer
+                    - guidance
+                    - scope-change
+                  description: >-
+                    Omitted: operator guidance with `kindSource: default`. Required with
+                    `coordinatorId`. `scope-change` is always refused with a grant request.
+                coordinatorId:
+                  type: string
+                  pattern: ^crd_[0-9a-z]{12}$
+                  description: The sending coordinator; the run must be its worker (409 otherwise).
+                fromActor:
+                  type: string
+                  description: The operator's display name; not with `coordinatorId`.
+                questionId:
+                  type: string
+                  pattern: ^qst_[0-9a-z]{12}$
+                  description: 'Required for `answer`: an open question of this run that is not a grant request.'
+                workflowId:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: The sender's workflow; must equal the run's workflow tag when it has one.
+                priority:
+                  type: string
+                  enum:
+                    - low
+                    - normal
+                    - high
+                    - urgent
+  /runs/{id}/steers:
+    get:
+      operationId: runSteersHandler
+      tags:
+        - runs
+      summary: GET /runs/:id/steers
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  steers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Steer'
+                required:
+                  - steers
         default:
           description: Error response (see `src/core/errors.ts`).
           content:
@@ -1943,6 +2043,11 @@ components:
             - string
             - 'null'
           description: Parent coordinator (operator view only; `POST /runs` `coordinatorId`).
+        workflowId:
+          type:
+            - string
+            - 'null'
+          description: Workflow tag (operator view only; `POST /runs` `workflowId`).
       required:
         - id
         - agentName
@@ -2168,6 +2273,11 @@ components:
             What needs attention, in this order: an open question names the worker, it failed, it
             succeeded with an open PR, or it is unfinished with no run event for the project's
             `attention.stallAfterMinutes` (default 20). Empty when nothing.
+        steers:
+          type: array
+          items:
+            $ref: '#/components/schemas/SteerSummary'
+          description: Every steer of the worker, oldest first (docs/design/steering-authority.md).
       required:
         - id
         - agentName
@@ -2182,6 +2292,7 @@ components:
         - startedAt
         - endedAt
         - attention
+        - steers
     CoordinatorRuns:
       type: object
       properties:
@@ -2208,3 +2319,147 @@ components:
         - total
         - needsAttention
         - cursor
+    Steer:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^stc_[0-9a-z]{12}$
+        runId:
+          type: string
+        sentAt:
+          type: string
+        principal:
+          type: string
+        sender:
+          $ref: '#/components/schemas/SteerSender'
+        kind:
+          type: string
+          enum:
+            - answer
+            - guidance
+            - scope-change
+        kindSource:
+          type: string
+          enum:
+            - declared
+            - default
+        body:
+          type: string
+        questionId:
+          type:
+            - string
+            - 'null'
+        workflowId:
+          type:
+            - string
+            - 'null'
+        runCoordinatorId:
+          type:
+            - string
+            - 'null'
+        runWorkflowId:
+          type:
+            - string
+            - 'null'
+        priority:
+          type: string
+          enum:
+            - low
+            - normal
+            - high
+            - urgent
+        disposition:
+          type: string
+          enum:
+            - delivered
+            - refused
+            - failed
+        messageId:
+          type:
+            - string
+            - 'null'
+        grantQuestionId:
+          type:
+            - string
+            - 'null'
+      required:
+        - id
+        - runId
+        - sentAt
+        - principal
+        - sender
+        - kind
+        - kindSource
+        - body
+        - questionId
+        - workflowId
+        - runCoordinatorId
+        - runWorkflowId
+        - priority
+        - disposition
+        - messageId
+        - grantQuestionId
+    SteerSender:
+      type: object
+      description: >-
+        Who the authenticated principal says sent the steer. `verification` is `asserted`: under one
+        operator token Warren proves only the principal; a coordinator sender is existence-checked.
+      properties:
+        kind:
+          type: string
+          enum:
+            - coordinator
+            - operator
+        coordinatorId:
+          type: string
+        label:
+          type:
+            - string
+            - 'null'
+        name:
+          type:
+            - string
+            - 'null'
+        verification:
+          type: string
+          enum:
+            - asserted
+      required:
+        - kind
+        - verification
+    SteerSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+            - answer
+            - guidance
+            - scope-change
+        disposition:
+          type: string
+          enum:
+            - delivered
+            - refused
+            - failed
+        sentAt:
+          type: string
+        senderKind:
+          type: string
+          enum:
+            - coordinator
+            - operator
+        coordinatorId:
+          type:
+            - string
+            - 'null'
+      required:
+        - id
+        - kind
+        - disposition
+        - sentAt
+        - senderKind
+        - coordinatorId

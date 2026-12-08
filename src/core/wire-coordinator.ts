@@ -13,6 +13,7 @@
 
 import type { PullRequestLifecycle, RunFailureReason, RunState } from "./wire.ts";
 import type { ActorKind } from "./wire-actor.ts";
+import type { SteerSummary } from "./wire-steer.ts";
 
 /** Maximum `label` length, in characters. */
 export const COORDINATOR_LABEL_MAX_CHARS = 200;
@@ -70,6 +71,8 @@ export interface CoordinatorWorker {
 	readonly endedAt: string | null;
 	/** What needs attention, in {@link ATTENTION_REASONS} order; empty when nothing. */
 	readonly attention: readonly AttentionReason[];
+	/** Every steer of the worker, oldest first (docs/design/steering-authority.md). */
+	readonly steers: readonly SteerSummary[];
 }
 
 /** The `GET /coordinators/:id/runs` body. */

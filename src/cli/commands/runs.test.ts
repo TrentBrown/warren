@@ -21,6 +21,7 @@ const WORKERS = {
 			startedAt: null,
 			endedAt: null,
 			attention: ["stalled"],
+			steers: [],
 		},
 	],
 	total: 1,
@@ -63,7 +64,7 @@ describe("warren runs --parent", () => {
 		const text = out.join("");
 		expect(text).toContain("coordinator crd_aaaaaaaaaaaa: 1 listed of 1, 1 need attention");
 		expect(text).toMatch(/\battention\b/);
-		expect(text).toMatch(/run_1\s+running\s+stalled\s+claude-code\s+prj_1/);
+		expect(text).toMatch(/run_1\s+running\s+stalled\s+0\s+claude-code\s+prj_1/);
 		expect(text).toContain("cursor: c1.AAAAAAAAAAA");
 	});
 

@@ -12,17 +12,17 @@
 import { PULL_REQUEST_LIFECYCLES, RUN_FAILURE_REASONS, RUN_STATES } from "../src/core/wire.ts";
 import { ATTENTION_REASONS } from "../src/core/wire-coordinator.ts";
 
-type JsonSchema = Record<string, unknown>;
+export type JsonSchema = Record<string, unknown>;
 
 const STRING = { type: "string" } as const;
 const NULLABLE_STRING = { type: ["string", "null"] } as const;
 const NULLABLE_NUMBER = { type: ["number", "null"] } as const;
-const ref = (name: string): JsonSchema => ({ $ref: `#/components/schemas/${name}` });
+export const ref = (name: string): JsonSchema => ({ $ref: `#/components/schemas/${name}` });
 const nullableEnum = (values: readonly string[]): JsonSchema => ({
 	type: ["string", "null"],
 	enum: [...values, null],
 });
-const envelope = (properties: Record<string, JsonSchema>): JsonSchema => ({
+export const envelope = (properties: Record<string, JsonSchema>): JsonSchema => ({
 	type: "object",
 	properties,
 	required: Object.keys(properties),
@@ -53,6 +53,11 @@ const COORDINATOR_WORKER: JsonSchema = envelope({
 		items: { type: "string", enum: [...ATTENTION_REASONS] },
 		description:
 			"What needs attention, in this order: an open question names the worker, it failed, it succeeded with an open PR, or it is unfinished with no run event for the project's `attention.stallAfterMinutes` (default 20). Empty when nothing.",
+	},
+	steers: {
+		type: "array",
+		items: ref("SteerSummary"),
+		description: "Every steer of the worker, oldest first (docs/design/steering-authority.md).",
 	},
 });
 
@@ -98,7 +103,7 @@ export function withCoordinatorSchemas(
 type Operation = Record<string, unknown> & { responses: Record<string, Record<string, unknown>> };
 type PathItems = Record<string, Partial<Record<string, Operation>>>;
 
-const json = (schema: JsonSchema) => ({ "application/json": { schema } });
+export const json = (schema: JsonSchema) => ({ "application/json": { schema } });
 const query = (name: string, schema: JsonSchema, description: string) => ({
 	name,
 	in: "query",
@@ -154,6 +159,13 @@ const OPERATIONS: Record<string, Record<string, unknown>> = {
 						description:
 							"Tag the run as this coordinator's worker; 400 malformed, 404 unknown, 409 at 500 workers.",
 					},
+					workflowId: {
+						type: "string",
+						minLength: 1,
+						maxLength: 200,
+						description:
+							"Opaque controller workflow tag its steers record (docs/design/steering-authority.md); 400 on null or blank.",
+					},
 				},
 				additionalProperties: true,
 			}),
@@ -163,8 +175,20 @@ const OPERATIONS: Record<string, Record<string, unknown>> = {
 
 /** The generated paths with the coordinator operations' status, inputs and bodies filled in. */
 export function withCoordinatorOperations<T extends PathItems>(paths: T): T {
+	return withOperationDetails(paths, OPERATIONS);
+}
+
+/**
+ * Fill each listed operation's success status, query parameters, request body
+ * and response body into the generated paths. Shared with the steer fragment
+ * (`./openapi-steers.ts`).
+ */
+export function withOperationDetails<T extends PathItems>(
+	paths: T,
+	operations: Record<string, Record<string, unknown>>,
+): T {
 	const out = structuredClone(paths) as PathItems;
-	for (const [key, detail] of Object.entries(OPERATIONS)) {
+	for (const [key, detail] of Object.entries(operations)) {
 		const [method = "", path = ""] = key.split(" ");
 		const op = out[path]?.[method];
 		// Absent in a synthetic route list (the generator's unit tests); the real

@@ -26,4 +26,5 @@ export {
 	WarrenClientError,
 	WarrenUnreachableError,
 } from "./errors.ts";
+export { type ListSteersResponse, listSteers } from "./steers.ts";
 export * from "./types.ts";

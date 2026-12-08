@@ -421,6 +421,13 @@
 			"when": 1796667439753,
 			"tag": "0059_ambitious_steel_serpent",
 			"breakpoints": true
+		},
+		{
+			"idx": 60,
+			"version": "6",
+			"when": 1796745677147,
+			"tag": "0060_watery_korath",
+			"breakpoints": true
 		}
 	]
 }

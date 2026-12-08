@@ -10,6 +10,7 @@
  * run_xxxxxxxxxxxx  run
  * qst_xxxxxxxxxxxx  question
  * crd_xxxxxxxxxxxx  coordinator
+ * stc_xxxxxxxxxxxx  steer
  * ```
  *
  * Agents are keyed by their canopy prompt name, not a generated ID. The
@@ -32,6 +33,8 @@ const PREFIXES = {
 	question: "qst",
 	/** One coordinator identity (docs/design/coordinators.md). */
 	coordinator: "crd",
+	/** One steer record (docs/design/steering-authority.md). */
+	steer: "stc",
 } as const;
 
 export type IdKind = keyof typeof PREFIXES;

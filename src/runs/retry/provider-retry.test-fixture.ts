@@ -65,12 +65,21 @@ export interface Fixture {
 	projectId: string;
 }
 
+/** The coordinator and workflow tags a test run carries, only where set. */
+function runTags(o: { coordinatorId?: string; workflowId?: string }) {
+	return {
+		...(o.coordinatorId !== undefined ? { coordinatorId: o.coordinatorId } : {}),
+		...(o.workflowId !== undefined ? { workflowId: o.workflowId } : {}),
+	};
+}
 export async function setup(
 	opts: {
 		trigger?: string;
 		seedId?: string | null;
 		/** Parent coordinator of the failed run (docs/design/coordinators.md). */
 		coordinatorId?: string;
+		/** Workflow tag of the failed run (docs/design/steering-authority.md). */
+		workflowId?: string;
 		providerMessage?: string;
 		httpStatus?: number | null;
 		upstreamBody?: string | null;
@@ -108,7 +117,7 @@ export async function setup(
 		sandboxId: "bur_aaaaaaaaaaaa",
 		sandboxRunId: "run_zzzzzzzzzzzz",
 		...(opts.seedId !== null ? { seedId: opts.seedId ?? "warren-339d" } : {}),
-		...(opts.coordinatorId !== undefined ? { coordinatorId: opts.coordinatorId } : {}),
+		...runTags(opts),
 		...(ancestorId !== null ? retryLinks(ancestorId) : {}),
 		...(opts.deliveryMode !== undefined ? { deliveryMode: opts.deliveryMode } : {}),
 	});
@@ -228,6 +237,7 @@ export function stubSpawn(repos: Repos, opts: { throw?: Error } = {}): SpawnStub
 			...(input.cloneKind !== undefined ? { cloneKind: input.cloneKind } : {}),
 			// As spawnRun does (src/runs/spawn/dispatch.ts): the input's tag lands on the row.
 			coordinatorId: input.coordinatorId,
+			workflowId: input.workflowId,
 		});
 		newRunId = row.id;
 		return {

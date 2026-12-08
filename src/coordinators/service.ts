@@ -23,7 +23,9 @@ import {
 	type CoordinatorView,
 } from "../core/wire-coordinator.ts";
 import type { CoordinatorsRepo } from "../db/repos/coordinators.ts";
+import type { SteersRepo } from "../db/repos/steers.ts";
 import type { CoordinatorRow } from "../db/schema.ts";
+import { steerSummariesByRun } from "../steers/views.ts";
 import { type AttentionDeps, readAttention, type WorkerAttention } from "./attention.ts";
 import { decodeCursor, encodeCursor, workerFingerprint } from "./cursor.ts";
 import { CoordinatorWorkerLimitError } from "./errors.ts";
@@ -141,8 +143,10 @@ export async function assertCoordinatorAccepts(
 	return raw;
 }
 
-/** The worker list's reads: the coordinator store plus attention's. */
-export interface CoordinatorWorkersDeps extends CoordinatorsDeps, AttentionDeps {}
+/** The worker list's reads: the coordinator store, attention's, and the steer records. */
+export interface CoordinatorWorkersDeps extends CoordinatorsDeps, AttentionDeps {
+	readonly steers: Pick<SteersRepo, "summariesForRuns">;
+}
 
 /**
  * `GET /coordinators/:id/runs?changedSince=`: every worker, or with a cursor
@@ -158,9 +162,14 @@ export async function listCoordinatorWorkers(
 	await requireCoordinator(deps, id);
 	const rows = await deps.coordinators.listWorkers(id);
 	const attention = await readAttention(deps, rows);
-	const workers = rows.map((row, i) => ({ ...row, attention: attention[i]?.reasons ?? [] }));
-	const fingerprints = rows.map((row, i) =>
-		workerFingerprint(id, row, attention[i] ?? EMPTY_ATTENTION),
+	const steers = steerSummariesByRun(await deps.steers.summariesForRuns(rows.map((r) => r.id)));
+	const workers = rows.map((row, i) => ({
+		...row,
+		attention: attention[i]?.reasons ?? [],
+		steers: steers.get(row.id) ?? [],
+	}));
+	const fingerprints = workers.map((worker, i) =>
+		workerFingerprint(id, worker, attention[i] ?? EMPTY_ATTENTION, worker.steers.length),
 	);
 	const runs = seen === null ? workers : workers.filter((_, i) => !seen.has(fingerprints[i] ?? ""));
 	return {

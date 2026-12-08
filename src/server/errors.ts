@@ -49,6 +49,7 @@ import {
 	RuntimeUnreachableError,
 } from "../runtime/errors.ts";
 import { SandboxGitPreflightError } from "../sandbox/git-preflight.ts";
+import { SteerConflictError } from "../steers/errors.ts";
 import { WarrenConfigInvalidError, WarrenConfigUnavailableError } from "../warren-config/errors.ts";
 import { EventStreamCapacityError } from "./stream-limits.ts";
 import type { ErrorEnvelope, RoutePolicy } from "./types.ts";
@@ -233,6 +234,7 @@ function warrenStatusFor(err: WarrenError): number {
 	if (err instanceof QuestionInputRejectedError) return 422;
 	if (err instanceof QuestionOutcomeConflictError) return 409;
 	if (err instanceof CoordinatorWorkerLimitError) return 409;
+	if (err instanceof SteerConflictError) return 409; // docs/design/steering-authority.md
 	// warren-236d: the branch's drizzle migration journal collides with main's
 	// during dispatch preflight — the branch state conflicts with main, so 409.
 	if (err instanceof MigrationPreflightError) return 409;

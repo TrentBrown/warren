@@ -57,15 +57,19 @@ export interface InheritedTags {
 	readonly seedId?: string;
 	/** The parent coordinator (docs/design/coordinators.md): a retry replaces the same worker. */
 	readonly coordinatorId?: string;
+	/** The workflow tag (docs/design/steering-authority.md): the retry stays in it. */
+	readonly workflowId?: string;
 }
 
-/** The seed and coordinator tags of the run a retry replaces. */
+/** The seed, coordinator and workflow tags of the run a retry replaces. */
 export function inheritedTags(run: {
 	readonly seedId: string | null;
 	readonly coordinatorId: string | null;
+	readonly workflowId: string | null;
 }): InheritedTags {
 	return {
 		...(run.seedId !== null ? { seedId: run.seedId } : {}),
 		...(run.coordinatorId !== null ? { coordinatorId: run.coordinatorId } : {}),
+		...(run.workflowId !== null ? { workflowId: run.workflowId } : {}),
 	};
 }

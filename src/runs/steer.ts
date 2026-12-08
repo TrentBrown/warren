@@ -61,6 +61,20 @@ export interface SteerRunInput {
 	readonly runtimeProvider: RuntimeProvider;
 	/** If supplied, the audit event is published here too. */
 	readonly broker?: RunEventBroker;
+	/**
+	 * The text sent to the inbox, when it differs from `body` (the steering
+	 * authority domain, `src/steers/`, adds the attribution header and rule
+	 * line). The `steer.sent` event keeps the sender's `body`.
+	 */
+	readonly messageBody?: string;
+	/** Extra `steer.sent` payload fields (the steer record's ID, kind and sender). */
+	readonly eventFields?: Readonly<Record<string, unknown>>;
+	/**
+	 * Runs after every check passed and before the send: the steering domain
+	 * writes its record here, so a refused steer stores nothing and a delivered
+	 * message always has a record.
+	 */
+	readonly beforeSend?: () => Promise<void>;
 	readonly now?: () => Date;
 }
 
@@ -92,10 +106,11 @@ export async function steerRun(input: SteerRunInput): Promise<SteerRunResult> {
 	// completeness — burrow attributes delivery itself when a turn claims the
 	// message, so a fresh send doesn't need it.
 	const handle = { runId: run.id, sandboxId: sandboxId, providerRunId: run.sandboxRunId ?? "" };
+	await input.beforeSend?.();
 	let message: Message;
 	try {
 		message = await input.runtimeProvider.sendMessage(handle, {
-			body: input.body,
+			body: input.messageBody ?? input.body,
 			...(input.priority !== undefined ? { priority: input.priority } : {}),
 			...(input.fromActor !== undefined ? { fromActor: input.fromActor } : {}),
 		});
@@ -122,25 +137,37 @@ async function emitSteerEvent(
 	runId: string,
 	message: Message,
 ): Promise<void> {
+	await appendSteerEvent(input, runId, "steer.sent", {
+		messageId: message.id,
+		priority: message.priority,
+		fromActor: message.fromActor,
+		body: input.body,
+		...input.eventFields,
+	});
+}
+
+/** Append one Warren-authored `steer.*` event on the run's `system` stream. */
+export async function appendSteerEvent(
+	input: Pick<SteerRunInput, "repos" | "broker" | "now">,
+	runId: string,
+	kind: "steer.sent" | "steer.refused" | "steer.failed",
+	payload: Readonly<Record<string, unknown>>,
+): Promise<void> {
 	const now = input.now ?? (() => new Date());
 	const seq = ((await input.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 	const row = await input.repos.events.append({
 		runId,
 		sandboxEventSeq: seq,
 		ts: now().toISOString(),
-		kind: "steer.sent",
+		kind,
 		stream: "system",
-		payload: {
-			messageId: message.id,
-			priority: message.priority,
-			fromActor: message.fromActor,
-			body: input.body,
-		},
+		payload: { ...payload },
 	});
 	input.broker?.publish(runId, row);
 }
 
-function isTerminal(state: string): boolean {
+/** A run that finished; steering it is refused (400). */
+export function isTerminal(state: string): boolean {
 	return state === "succeeded" || state === "failed" || state === "cancelled";
 }
 

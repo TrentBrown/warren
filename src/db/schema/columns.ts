@@ -49,6 +49,9 @@ export const TABLE_NAMES = {
 	// Coordinator identity (docs/design/coordinators.md): the durable ID a
 	// coordinating session tags its worker runs with (runs.coordinator_id).
 	coordinators: "coordinators",
+	// Steering authority (docs/design/steering-authority.md): one record per
+	// accepted steer request. No foreign key, like the other run back-links.
+	runSteers: "run_steers",
 } as const;
 
 /**
@@ -115,6 +118,9 @@ export const INDEX_NAMES = {
 	// Coordinators: newest-first list; a coordinator's workers oldest first.
 	coordinatorsCreated: "coordinators_created_idx",
 	runsCoordinatorCreated: "runs_coordinator_created_idx",
+	// Steer records: a run's steers oldest first; a question's answer steers.
+	runSteersRunSent: "run_steers_run_sent_idx",
+	runSteersQuestion: "run_steers_question_idx",
 } as const;
 
 /**

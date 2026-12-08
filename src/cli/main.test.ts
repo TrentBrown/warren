@@ -35,6 +35,8 @@ describe("buildProgram", () => {
 			"runs",
 			"serve",
 			"show",
+			"steer",
+			"steers",
 			"tail",
 			"up",
 			"wait",

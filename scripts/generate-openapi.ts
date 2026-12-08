@@ -52,6 +52,7 @@ import {
 } from "../src/core/wire.ts";
 import { extractRoutes, type Route } from "./generate-docs.ts";
 import { withCoordinatorOperations, withCoordinatorSchemas } from "./openapi-coordinators.ts";
+import { withSteerOperations, withSteerSchemas } from "./openapi-steers.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const HANDLERS_PATH = resolve(REPO_ROOT, "src/server/handlers/route-table.ts");
@@ -434,8 +435,8 @@ export function buildDocument(routes: readonly Route[], version: string): OpenAp
 				"canonical handler contracts.",
 		},
 		tags,
-		paths: withCoordinatorOperations(sortedPaths),
-		components: { schemas: withCoordinatorSchemas(buildComponentSchemas()) },
+		paths: withSteerOperations(withCoordinatorOperations(sortedPaths)),
+		components: { schemas: withSteerSchemas(withCoordinatorSchemas(buildComponentSchemas())) },
 	};
 }
 

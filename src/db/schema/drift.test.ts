@@ -25,6 +25,7 @@ import {
 	questionOutcomes as pgQuestionOutcomes,
 	questions as pgQuestions,
 	runInbox as pgRunInbox,
+	runSteers as pgRunSteers,
 	runs as pgRuns,
 	toolCalls as pgToolCalls,
 	triggers as pgTriggers,
@@ -40,6 +41,7 @@ import {
 	questionOutcomes as sqliteQuestionOutcomes,
 	questions as sqliteQuestions,
 	runInbox as sqliteRunInbox,
+	runSteers as sqliteRunSteers,
 	runs as sqliteRuns,
 	toolCalls as sqliteToolCalls,
 	triggers as sqliteTriggers,
@@ -61,6 +63,7 @@ const SQLITE_TABLES: Record<string, SQLiteTable> = {
 	questions: sqliteQuestions,
 	questionOutcomes: sqliteQuestionOutcomes,
 	coordinators: sqliteCoordinators,
+	runSteers: sqliteRunSteers,
 };
 
 const PG_TABLES: Record<string, PgTable> = {
@@ -77,6 +80,7 @@ const PG_TABLES: Record<string, PgTable> = {
 	questions: pgQuestions,
 	questionOutcomes: pgQuestionOutcomes,
 	coordinators: pgCoordinators,
+	runSteers: pgRunSteers,
 };
 
 type AnyTable = keyof typeof SQLITE_TABLES;

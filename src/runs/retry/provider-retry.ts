@@ -378,6 +378,7 @@ async function dispatchProviderRetry(
 		readonly trigger: string;
 		readonly seedId: string | null;
 		readonly coordinatorId: string | null;
+		readonly workflowId: string | null;
 		readonly mode: "batch";
 		/** Frozen at the original dispatch; the retry's overrides are read back off it. */
 		readonly renderedAgentJson: unknown;
@@ -398,8 +399,7 @@ async function dispatchProviderRetry(
 			agentName: run.agentName,
 			projectId: run.projectId,
 			prompt: run.prompt,
-			// trigger is inherited (lossy); dispatchOrigin is the explicit "this
-			// row is a provider retry" stamp (warren-9ce3).
+			// trigger is inherited (lossy); dispatchOrigin stamps a provider retry (warren-9ce3).
 			trigger: run.trigger,
 			dispatchOrigin: "retry_provider",
 			...inheritedTags(run),

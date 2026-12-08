@@ -77,6 +77,7 @@ function workersDeps(deps: ServerDeps): CoordinatorWorkersDeps {
 		...coordinatorsDeps(deps),
 		events: deps.repos.events,
 		questions: deps.repos.questions,
+		steers: deps.repos.steers,
 		stallThreshold,
 	};
 }

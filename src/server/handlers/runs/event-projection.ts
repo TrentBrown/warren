@@ -89,7 +89,31 @@ export const INTERNAL_EVENT_KINDS: ReadonlySet<string> = new Set([
 	"bridge_recovered",
 	"bridge_lost",
 	"bridge_fatal",
+	// docs/design/steering-authority.md: a refused scope change and a failed
+	// delivery name the asserted sender and the grant request, operator-only.
+	"steer.refused",
+	"steer.failed",
 ]);
+
+/**
+ * `steer.sent` fields a spectator never sees: the asserted sender and the
+ * inbox `fromActor` derived from it (both can name the coordinator the run
+ * projection withholds), the question link and the workflow ID. The kind,
+ * body and priority stay.
+ */
+const STEER_SENT_OPERATOR_FIELDS: ReadonlySet<string> = new Set([
+	"sender",
+	"fromActor",
+	"questionId",
+	"workflowId",
+]);
+
+function sanitizeSteerSentPayload(payload: unknown): unknown {
+	if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return payload;
+	return Object.fromEntries(
+		Object.entries(payload).filter(([key]) => !STEER_SENT_OPERATOR_FIELDS.has(key)),
+	);
+}
 
 /**
  * Failure kinds whose payload `message` is raw subprocess stderr and whose
@@ -248,6 +272,8 @@ export function projectEvent<T extends ProjectableEvent>(
 	}
 	const payload = RAW_FAILURE_EVENT_KINDS.has(row.kind)
 		? sanitizeFailurePayload(row.payloadJson)
-		: row.payloadJson;
+		: row.kind === "steer.sent"
+			? sanitizeSteerSentPayload(row.payloadJson)
+			: row.payloadJson;
 	return { ...row, payloadJson: scrubSecrets(payload, instanceEnvSecretPattern()) };
 }
