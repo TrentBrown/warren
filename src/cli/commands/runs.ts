@@ -106,15 +106,19 @@ export async function runRuns(
 }
 
 function workerRow(w: CoordinatorWorker): string[] {
-	return [w.id, w.state, w.agentName, w.projectId ?? "", w.prUrl ?? ""];
+	const attention = w.attention.length === 0 ? "" : w.attention.join(",");
+	return [w.id, w.state, attention, w.agentName, w.projectId ?? "", w.prUrl ?? ""];
 }
 
-function renderWorkers(body: CoordinatorRunsView): string {
-	const head = `coordinator ${body.coordinatorId}: ${body.runs.length} listed of ${body.total}`;
+/** The worker table: a head line, one row per listed worker, then the cursor. */
+export function renderWorkers(body: CoordinatorRunsView, empty = "(no workers changed)"): string {
+	const head =
+		`coordinator ${body.coordinatorId}: ${body.runs.length} listed of ${body.total}` +
+		`, ${body.needsAttention} need attention`;
 	const rows =
 		body.runs.length === 0
-			? "(no workers changed)"
-			: table(["id", "state", "agent", "project", "pr"], body.runs.map(workerRow));
+			? empty
+			: table(["id", "state", "attention", "agent", "project", "pr"], body.runs.map(workerRow));
 	return `${head}\n${rows}\ncursor: ${body.cursor}`;
 }
 

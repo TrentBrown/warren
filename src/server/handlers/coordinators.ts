@@ -11,11 +11,14 @@
 
 import {
 	type CoordinatorsDeps,
+	type CoordinatorWorkersDeps,
 	createCoordinator,
 	listCoordinators,
 	listCoordinatorWorkers,
 	requireCoordinator,
 } from "../../coordinators/service.ts";
+import { createStallThresholdResolver } from "../../coordinators/stall-threshold.ts";
+import { loadWarrenConfig } from "../../warren-config/index.ts";
 import { OPERATOR_ACTOR } from "../auth.ts";
 import { jsonResponse } from "../response.ts";
 import type { RouteHandler, ServerDeps } from "../types.ts";
@@ -57,11 +60,32 @@ export function getCoordinatorHandler(deps: ServerDeps): RouteHandler {
 	};
 }
 
+/**
+ * The worker list's deps: the coordinator store, attention's event and
+ * question reads, and each project's stall threshold from its cached
+ * `.warren/config.yaml` (docs/design/coordinators.md, "Attention and waiting").
+ */
+function workersDeps(deps: ServerDeps): CoordinatorWorkersDeps {
+	const stallThreshold = createStallThresholdResolver({
+		getProject: (id) => deps.repos.projects.get(id),
+		loadConfig: (projectId, projectPath) =>
+			deps.warrenConfigs !== undefined
+				? deps.warrenConfigs.get(projectId, projectPath)
+				: loadWarrenConfig({ projectPath }),
+	});
+	return {
+		...coordinatorsDeps(deps),
+		events: deps.repos.events,
+		questions: deps.repos.questions,
+		stallThreshold,
+	};
+}
+
 /** `GET /coordinators/:id/runs?changedSince=` — the workers and a change cursor. */
 export function listCoordinatorRunsHandler(deps: ServerDeps): RouteHandler {
 	return async (ctx) => {
 		const body = await listCoordinatorWorkers(
-			coordinatorsDeps(deps),
+			workersDeps(deps),
 			requireParam(ctx, "id"),
 			ctx.url.searchParams.get("changedSince"),
 		);

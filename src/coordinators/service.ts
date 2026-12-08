@@ -6,8 +6,8 @@
  * - `requireCoordinator` is the single existence check. Dispatch uses it
  *   through `assertCoordinatorAccepts`; the later steer work uses it to
  *   resolve a steer's sender.
- * - `listCoordinatorWorkers` returns a coordinator's workers and a change
- *   cursor (`./cursor.ts`).
+ * - `listCoordinatorWorkers` returns a coordinator's workers, each with its
+ *   attention reasons (`./attention.ts`), and a change cursor (`./cursor.ts`).
  *
  * Every refusal happens before any write, so a refused request stores
  * nothing.
@@ -24,6 +24,7 @@ import {
 } from "../core/wire-coordinator.ts";
 import type { CoordinatorsRepo } from "../db/repos/coordinators.ts";
 import type { CoordinatorRow } from "../db/schema.ts";
+import { type AttentionDeps, readAttention, type WorkerAttention } from "./attention.ts";
 import { decodeCursor, encodeCursor, workerFingerprint } from "./cursor.ts";
 import { CoordinatorWorkerLimitError } from "./errors.ts";
 
@@ -140,19 +141,35 @@ export async function assertCoordinatorAccepts(
 	return raw;
 }
 
+/** The worker list's reads: the coordinator store plus attention's. */
+export interface CoordinatorWorkersDeps extends CoordinatorsDeps, AttentionDeps {}
+
 /**
  * `GET /coordinators/:id/runs?changedSince=`: every worker, or with a cursor
  * only the new and changed ones, oldest first, plus a fresh cursor over all.
+ * Each worker carries its `attention` reasons (`./attention.ts`).
  */
 export async function listCoordinatorWorkers(
-	deps: CoordinatorsDeps,
+	deps: CoordinatorWorkersDeps,
 	id: string,
 	changedSince: string | null,
 ): Promise<CoordinatorRunsView> {
 	const seen = changedSince === null ? null : decodeCursor(changedSince);
 	await requireCoordinator(deps, id);
-	const workers = await deps.coordinators.listWorkers(id);
-	const fingerprints = workers.map((worker) => workerFingerprint(id, worker));
+	const rows = await deps.coordinators.listWorkers(id);
+	const attention = await readAttention(deps, rows);
+	const workers = rows.map((row, i) => ({ ...row, attention: attention[i]?.reasons ?? [] }));
+	const fingerprints = rows.map((row, i) =>
+		workerFingerprint(id, row, attention[i] ?? EMPTY_ATTENTION),
+	);
 	const runs = seen === null ? workers : workers.filter((_, i) => !seen.has(fingerprints[i] ?? ""));
-	return { coordinatorId: id, runs, total: workers.length, cursor: encodeCursor(fingerprints) };
+	return {
+		coordinatorId: id,
+		runs,
+		total: workers.length,
+		needsAttention: runs.filter((w) => w.attention.length > 0).length,
+		cursor: encodeCursor(fingerprints),
+	};
 }
+
+const EMPTY_ATTENTION: WorkerAttention = { reasons: [], openQuestionIds: [], noticeCount: null };

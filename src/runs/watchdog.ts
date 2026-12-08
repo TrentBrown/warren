@@ -51,6 +51,7 @@ import type { RunRow, RunTerminalState } from "../db/schema.ts";
 import type { RunHandle, RuntimeProvider } from "../runtime/contract.ts";
 import { RuntimeRunNotFoundError } from "../runtime/errors.ts";
 import type { RunEventBroker } from "./events.ts";
+import { heartbeatIdleMs } from "./heartbeat.ts";
 import type { AutoOpenPrConfig } from "./pr.ts";
 import type { ReapRunInput, ReapRunResult } from "./reap/index.ts";
 import { type BridgeLogger, bindBridgeLogger } from "./stream/index.ts";
@@ -167,15 +168,11 @@ export interface WatchdogTickResult {
  * timestamp of its newest event, falling back to `startedAt` when no
  * events have flowed yet. Returns `null` when neither anchor is parseable
  * (a `running` row with no `startedAt` is a programmer error elsewhere; we
- * skip rather than mis-reap it).
+ * skip rather than mis-reap it). The heartbeat itself lives in
+ * `./heartbeat.ts`, shared with the coordinator stall mark.
  */
-export async function computeIdleMs(repos: Repos, run: RunRow, now: Date): Promise<number | null> {
-	const tail = await repos.events.listTail(run.id, 1);
-	const anchor = tail.length > 0 ? tail[tail.length - 1]?.ts : run.startedAt;
-	if (anchor === null || anchor === undefined) return null;
-	const anchorMs = Date.parse(anchor);
-	if (!Number.isFinite(anchorMs)) return null;
-	return now.getTime() - anchorMs;
+export function computeIdleMs(repos: Repos, run: RunRow, now: Date): Promise<number | null> {
+	return heartbeatIdleMs(repos.events, run, now);
 }
 
 /**

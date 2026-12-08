@@ -10,6 +10,7 @@
  */
 
 import { PULL_REQUEST_LIFECYCLES, RUN_FAILURE_REASONS, RUN_STATES } from "../src/core/wire.ts";
+import { ATTENTION_REASONS } from "../src/core/wire-coordinator.ts";
 
 type JsonSchema = Record<string, unknown>;
 
@@ -47,13 +48,27 @@ const COORDINATOR_WORKER: JsonSchema = envelope({
 	createdAt: NULLABLE_NUMBER,
 	startedAt: NULLABLE_STRING,
 	endedAt: NULLABLE_STRING,
+	attention: {
+		type: "array",
+		items: { type: "string", enum: [...ATTENTION_REASONS] },
+		description:
+			"What needs attention, in this order: an open question names the worker, it failed, it succeeded with an open PR, or it is unfinished with no run event for the project's `attention.stallAfterMinutes` (default 20). Empty when nothing.",
+	},
 });
 
 const COORDINATOR_RUNS: JsonSchema = envelope({
 	coordinatorId: STRING,
 	runs: { type: "array", items: ref("CoordinatorWorker") },
 	total: { type: "integer" },
-	cursor: { type: "string", description: "Pass back as `changedSince`; starts with `c1.`." },
+	needsAttention: {
+		type: "integer",
+		description: "How many of the listed `runs` have a non-empty `attention`.",
+	},
+	cursor: {
+		type: "string",
+		description:
+			"Pass back as `changedSince`; starts with `c1.`. A later read lists workers whose state, failure reason, PR, end time, attention or open questions changed, or that recorded a new Warren lifecycle event.",
+	},
 });
 
 /** The component schemas plus the coordinator documents and `Run.coordinatorId`. */

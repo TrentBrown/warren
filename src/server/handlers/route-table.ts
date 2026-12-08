@@ -419,6 +419,7 @@ const ROUTE_TABLE: readonly RouteEntry[] = [
 	{ method: "POST", pattern: "/coordinators", policy: "dispatch", build: coord.create },
 	{ method: "GET", pattern: "/coordinators", policy: "readOperator", build: coord.list },
 	{ method: "GET", pattern: "/coordinators/:id", policy: "readOperator", build: coord.get },
+	// Each worker carries `attention`; the body adds `needsAttention` (warren#27).
 	{ method: "GET", pattern: "/coordinators/:id/runs", policy: "readOperator", build: coord.runs },
 ];
 
@@ -438,7 +439,6 @@ export function buildApiRoutes(deps: ServerDeps): Route[] {
 	}));
 }
 
-// The API prefix list + `isApiPath` live in ./api-paths.ts (file-size budget).
 export { API_PREFIXES, isApiPath } from "./api-paths.ts";
 
 /**
