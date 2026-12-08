@@ -25,21 +25,18 @@ const WAIT_PARENT_DEFAULT_TIMEOUT_MS = 30 * 60_000;
 const WAIT_PARENT_MAX_TIMEOUT_MS = 24 * 60 * 60_000;
 
 /**
- * Parse `--timeout`: bare seconds (`30`, `1.5`) or a duration (`90s`, `10m`,
- * `1h30m`). `null` when it is neither or not positive.
+ * Parse `--timeout`: a duration (`90s`, `10m`, `1h30m`) or, as before this
+ * flag took durations, any positive finite number of seconds (`30`, `1.5`,
+ * `1e3`). `null` when it is neither.
  */
 function parseTimeoutMs(raw: string): number | null {
 	const trimmed = raw.trim();
-	if (/^\d+(\.\d+)?$/.test(trimmed)) {
-		const ms = Number(trimmed) * 1_000;
-		return ms > 0 ? ms : null;
-	}
-	try {
+	if (/^(\d+(ms|s|m|h|d))+$/.test(trimmed)) {
 		const ms = parseDurationMs(trimmed);
 		return ms > 0 ? ms : null;
-	} catch {
-		return null;
 	}
+	const seconds = trimmed === "" ? Number.NaN : Number(trimmed);
+	return Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 : null;
 }
 
 export interface WaitFlags {

@@ -15,8 +15,9 @@
  * - A transient failure (unreachable server, 5xx) is retried on the same
  *   cadence until the deadline, like `waitForRun`; any other error is thrown.
  * - At the deadline the result has `runs: []`, `timedOut: true` and the last
- *   cursor. If no read ever succeeded and there is no cursor to return, the
- *   last transient error is thrown instead.
+ *   cursor. If the last read failed (or no read succeeded and there is no
+ *   cursor to return), the last transient error is thrown instead, so an
+ *   outage is never reported as a quiet window.
  */
 
 import type { CoordinatorRunsView } from "../core/wire-coordinator.ts";
@@ -76,6 +77,7 @@ function absorb(state: WaitState, attempt: Read): CoordinatorWaitResult | null {
 		state.lastError = attempt.transient;
 		return null;
 	}
+	state.lastError = null;
 	if (!state.baseline && attempt.body.runs.length > 0) return { ...attempt.body, timedOut: false };
 	state.baseline = false;
 	state.cursor = attempt.body.cursor;
@@ -102,7 +104,9 @@ export async function waitForCoordinatorChange(
 		if (remaining <= 0) break;
 		await sleep(Math.min(interval, remaining), options.signal);
 	}
-	if (state.cursor === null) throw state.lastError;
+	// The last read failed: report the outage, not a quiet window (the cursor
+	// is unchanged, so the caller can resume once the server answers).
+	if (state.cursor === null || state.lastError !== null) throw state.lastError;
 	return {
 		coordinatorId: id,
 		runs: [],

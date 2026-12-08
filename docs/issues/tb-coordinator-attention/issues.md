@@ -10,36 +10,36 @@ Operational task breakdown derived from the plan. One delivery PR
 
 ## I-1 - Heartbeat, attention rule and cursor
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** unknown
 - **Plan steps:** P1, P2, P3, P4
 - **Rubric criteria:** R1, R2, R3
 - **Depends on:** none
-- **PR:** -
+- **PR:** #30
 
 Shared heartbeat, wire vocabulary, config key, repo reads, attention module,
 fingerprint, service and handler wiring.
 
 ## I-2 - SDK and CLI wait --parent
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** unknown
 - **Plan steps:** P5, P6
 - **Rubric criteria:** R4, R5
 - **Depends on:** I-1
-- **PR:** -
+- **PR:** #30
 
 `waitForCoordinatorChange`, `warren wait --parent`, duration timeouts,
 `runs --parent` attention column, JSON contract entries.
 
 ## I-3 - Docs, gates and delivery
 
-- **Status:** open
+- **Status:** in-review
 - **Estimate:** unknown
 - **Plan steps:** P7, P8
 - **Rubric criteria:** R6, R7, R8
 - **Depends on:** I-2
-- **PR:** -
+- **PR:** #30
 
 Capability flag, design record, regenerated references, gates, PR, reviews,
 issue comment and manager report.

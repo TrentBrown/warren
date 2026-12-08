@@ -21,3 +21,9 @@
 ## Review Log
 
 Append pull-request review boundary entries here.
+
+### Feature-final round 1 (fdfc7a74), 2026-12-07
+
+- codex FAIL: F1 hosted CI not recorded (it is recorded after convergence; all six PR checks already passed on fdfc7a74). Summary also noted a missing withdrawn-question case (R1) and no program-level misuse checks (R5).
+- claude FAIL: F1 the steer wake test was not isolated from a stall change (R3); lows F2 design-review not in the CI plan (no such check runs on this fork's PRs), F3 `--timeout` stopped accepting `1e3`, F4 an outage read as a quiet timeout, F5 issues statuses.
+- Fixes: isolated steer/transcript/agent-origin wake test plus a `countNotices` assertion; withdrawn-question case; `src/cli/register-run-commands.test.ts` runs the 6 misuse cases through the program with `--json`; `--timeout` bare numbers use `Number()` again; a wait whose last read failed throws; issues in review on PR #30.

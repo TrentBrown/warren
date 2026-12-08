@@ -45,6 +45,8 @@ describe("wait --timeout grammar", () => {
 		expect(parentTimeout("1h30m")).toBe(5_400_000);
 		expect(parentTimeout("30")).toBe(30_000);
 		expect(parentTimeout("1.5")).toBe(1_500);
+		expect(parentTimeout("1e3")).toBe(1_000_000);
+		expect(parentTimeout(".5")).toBe(500);
 	});
 
 	test("refuses zero, negatives and junk", () => {

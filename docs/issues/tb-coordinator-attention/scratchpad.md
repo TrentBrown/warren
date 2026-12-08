@@ -57,7 +57,8 @@ seconds (unchanged behavior) or a duration.
 
 **Answer:** (b). Bare seconds still mean seconds, so existing callers are
 unaffected; a single grammar avoids a flag whose meaning depends on the
-argument. Exponent forms such as `1e3` are no longer accepted.
+argument. Every value `Number()` read as positive seconds before (`1e3`,
+`.5`) still parses the same way (boundary review round 1, claude F3).
 
 **Answered by:** agent
 **Reversibility:** a parser change.

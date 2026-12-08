@@ -154,6 +154,15 @@ async function answer(f: Fixture, questionId: string): Promise<void> {
 	});
 }
 
+async function withdraw(f: Fixture, questionId: string): Promise<void> {
+	const at = new Date(T0).toISOString();
+	await f.repos.questions.transitionFromOpen(questionId, {
+		state: "withdrawn",
+		at,
+		withdrawal: { by: "controller", note: null, at },
+	});
+}
+
 function attentionOf(
 	body: Awaited<ReturnType<Fixture["list"]>>,
 ): Record<string, readonly string[]> {
@@ -167,6 +176,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			try {
 				const asked = await worker(f);
 				const answered = await worker(f);
+				const withdrawn = await worker(f);
 				const failed = await worker(f, { state: "failed", failureReason: "timed_out" });
 				const failedAsked = await worker(f, { state: "failed", failureReason: "crashed" });
 				const prOpen = await worker(f, { state: "succeeded", prState: "open", prUrl: "u1" });
@@ -181,6 +191,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				const untagged = await worker(f, {}, { tagged: false });
 				await ask(f, asked);
 				await answer(f, await ask(f, answered));
+				await withdraw(f, await ask(f, withdrawn));
 				await ask(f, failedAsked);
 				await ask(f, untagged);
 				await ask(f, null);
@@ -189,6 +200,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				expect(attentionOf(body)).toEqual({
 					[asked]: ["question"],
 					[answered]: [],
+					[withdrawn]: [],
 					[failed]: ["failed"],
 					[failedAsked]: ["question", "failed"],
 					[prOpen]: ["pr_ready"],
@@ -197,7 +209,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 					[runningPr]: [],
 					[cancelled]: [],
 				});
-				expect(body.total).toBe(9);
+				expect(body.total).toBe(10);
 				expect(body.needsAttention).toBe(4);
 
 				await patchRun(f.db, merged, { state: "failed", failureReason: "crashed" });
@@ -342,6 +354,32 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				}
 				await event(f, id, "steer.sent", f.clock.now, "agent");
 				expect(await listed()).toEqual([]);
+			} finally {
+				await f.close();
+			}
+		});
+
+		test("a steer alone wakes a busy worker; transcript and agent-origin events do not", async () => {
+			const f = await setup(dialect);
+			try {
+				const id = await worker(f);
+				f.clock.now = T0 + MIN;
+				await event(f, id, "tool_use", f.clock.now);
+				let cursor = (await f.list()).cursor;
+				const listed = async () => {
+					const body = await f.list(cursor);
+					cursor = body.cursor;
+					return body.runs.map((r) => ({ id: r.id, attention: r.attention }));
+				};
+				// Nothing about attention changes below: the worker stays busy and unstalled.
+				await event(f, id, "text", f.clock.now);
+				await event(f, id, "steer.sent", f.clock.now, "agent");
+				expect(await listed()).toEqual([]);
+				await event(f, id, "steer.sent", f.clock.now);
+				expect(await listed()).toEqual([{ id, attention: [] }]);
+				await event(f, id, "cancel.requested", f.clock.now);
+				expect(await listed()).toEqual([{ id, attention: [] }]);
+				expect(await f.repos.events.countNotices(id)).toBe(2);
 			} finally {
 				await f.close();
 			}

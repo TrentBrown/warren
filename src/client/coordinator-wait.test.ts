@@ -127,6 +127,29 @@ describe("waitForCoordinatorChange", () => {
 		expect(c.sleeps.length).toBe(2);
 	});
 
+	test("a window whose last read failed throws instead of reporting a quiet timeout", async () => {
+		const { client } = scripted([body("c1.a"), 503, 503, 503]);
+		await expect(
+			waitForCoordinatorChange(client, ID, {
+				changedSince: "c1.a",
+				timeoutMs: 12_000,
+				intervalMs: 5_000,
+				...clock(),
+			}),
+		).rejects.toMatchObject({ status: 503 });
+	});
+
+	test("a failed read followed by a quiet one still times out cleanly", async () => {
+		const { client } = scripted([503, body("c1.a"), body("c1.a")]);
+		const result = await waitForCoordinatorChange(client, ID, {
+			changedSince: "c1.a",
+			timeoutMs: 10_000,
+			intervalMs: 5_000,
+			...clock(),
+		});
+		expect(result.timedOut).toBe(true);
+	});
+
 	test("throws a 404 at once", async () => {
 		const { client } = scripted([404]);
 		await expect(
