@@ -129,7 +129,10 @@ Releases **0.9.10 and earlier** live in
   running maximum. Runs without ties or late events keep every value, and
   no value moves down, so a `since=` position from before the upgrade can
   repeat a few events once but does not skip any. The renumbering is one
-  pass over `events`.
+  pass over `events`, applied at boot before the server starts. Replace
+  the running Warren rather than overlap it (the K8s manifest already uses
+  `Recreate`), and do not run an older Warren against the upgraded
+  database.
 
 - **Credentials stay out of the workspace.** The claude-code adapter wrote
   the forwarded OAuth credential and a generated

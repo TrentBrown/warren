@@ -75,6 +75,23 @@ Coordinators depend on `tail`, `wait --parent` (#27) and steer events (#28).
        passed it before the upgrade still misses it. The window is a single
        autocommit statement.
   3. Drops the plain index and creates the unique one.
+- **Cutover (amendment A4).** Warren applies migrations at boot, in
+  `openDatabase`, inside the drizzle migrator's transaction, before the new
+  server accepts a request or starts a bridge.
+  - Supported deployments run one Warren process and replace it rather than
+    overlap it:
+    - K8s: `deploy/k8s/base/deployment.yaml` is a single replica with
+      `strategy: Recreate`;
+    - compose and local: a single container or process is restarted.
+  - So no old-version writer runs during the backfill and index switch, and
+    the first event the new server stores already uses the new allocation.
+  - If an unsupported second writer did insert during the migration, the
+    transaction fails as a whole (in Postgres the unique-index build
+    blocks writers until commit, and a collision fails the build), the
+    renumbering rolls back with it, and boot fails loudly. Nothing is left
+    half-migrated.
+  - The changelog tells operators not to run an old-version Warren against
+    the database after upgrading.
 
 **Allocation (D2, D12).**
 
@@ -217,6 +234,12 @@ projection change.
   before review round 1 with stable check arguments, stop at a ready unmerged
   PR, call out the tail/JSON contract change, report to the manager thread,
   comment on #26.
+  - "Review round 1" is the first paired boundary review of the code
+    candidate (the round whose check arguments must stay stable). Planning
+    reviews of `design.md` and `spec.md` are not PR rounds. Draft PR #34 is
+    open, so boundary review round 1 will run against an existing PR.
+  - The endpoint is unchanged: a ready, unmerged PR. A goal park is the
+    protocol's interim stop for a human decision, not the endpoint.
 
 ## Open risks
 
@@ -259,6 +282,10 @@ projection change.
   the follow ends (caller abort only, as today) and binds any future
   server-side end to a final discovery and drain (planning review of A2,
   F1).
+- **A4 (2026-12-08, design round 8 F1).** States the migration cutover:
+  boot-time migration in one transaction, single-process replace-not-overlap
+  deployments, and loud whole-transaction failure if a stray writer
+  interferes.
 
 - **A1 (2026-12-08, after approval, before implementation authorization).**
   Appends to one run are serialized in-process by a per-run lock. The unique

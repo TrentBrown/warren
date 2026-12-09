@@ -68,6 +68,12 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   the chosen shape).
 - **Reversibility:** A human `review-rounds continue` (or `amend`) and
   `run.continue` resume the run where it stopped.
+- **Outcome:** Trent answered "Continue (Recommended)", relayed by the
+  manager thread. `review-rounds continue` (planning:design) and
+  `run.continue` are recorded, so the park is cleared. Draft PR #34 was
+  opened before boundary review round 1, which is the round the mandate's
+  "open the PR before review round 1" refers to. The run still ends at a
+  ready, unmerged PR.
 
 ## Evidence notes
 
@@ -76,3 +82,36 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   of the 3 stored rows. The test fails there and is kept in the session
   scratchpad. On this branch the equivalent cases pass in
   `src/runs/events-follow.test.ts`.
+
+## S5. Leave two medium spec-wording findings as recorded (2026-12-08)
+
+- **Context:** Spec review round 5 found two medium wording issues:
+  - AC2 says "one more page" where paging to a short page is meant;
+  - R9 and R12 have Fail columns that list examples rather than every
+    negation.
+
+  In band 4-5 neither blocks, so the review qualified, and implementation
+  was authorized on that revision.
+- **Decision:** Keep the reviewed spec text. Rewording it would change the
+  commitments and need a round-6 human hand-back for wording only. The
+  implementation meets the stronger reading in both cases: the AC2 test
+  drains until a page adds nothing, and every R9/R12 Pass part has
+  evidence.
+- **Answered by:** agent
+- **Alternatives:** amend the spec now (another human round-trip).
+- **Reversibility:** A later spec amendment can reword AC2, R9 and R12.
+
+## S6. Mark PR #34 ready and comment on #26 before boundary round 1 (2026-12-08)
+
+- **Context:** The mandate asks for a stable Verification across review
+  rounds. Its GitHub evidence check asserts that PR #34 is open, unmerged,
+  ready for review, and that #26 links it.
+- **Decision:** Mark #34 ready for review and comment on #26 now, before
+  boundary round 1, so the check passes unchanged in every round. The
+  comment says the PR is in review. A second comment follows when the PR has
+  passed its reviews.
+- **Answered by:** agent
+- **Alternatives:** change the evidence check at the final round (breaks
+  the stable-arguments constraint).
+- **Reversibility:** The PR can go back to draft; a merge still needs
+  Trent's per-PR instruction.
