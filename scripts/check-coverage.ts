@@ -51,6 +51,14 @@ const COVERAGE_DIR = resolve(REPO_ROOT, "coverage");
 const JUNIT_DIR = resolve(REPO_ROOT, "test-results");
 const JUNIT_PATH = resolve(JUNIT_DIR, "junit.xml");
 
+/**
+ * Bytes of bun test output `spawnSync` may capture. Node's default (1 MiB)
+ * kills the child once CI's per-test lines pass it: the run then reports a
+ * signal exit with no bun summary, although every test passed (#33, where
+ * CI captured 1,057,925 bytes). 256 MiB leaves room for growth.
+ */
+export const BUN_TEST_MAX_BUFFER = 256 * 1024 * 1024;
+
 export interface CoverageBudgets {
 	functions: number;
 	lines: number;
@@ -224,16 +232,36 @@ function runBunTest(emitJUnit: boolean): {
 	// Bun writes both progress and the coverage table to stderr. Capture both
 	// streams as strings and tee them through so the user still sees live
 	// output, then parse from the buffered copy.
-	const result = spawnSync("bun", args, { cwd: REPO_ROOT, encoding: "utf8" });
-	const stdout = result.stdout ?? "";
-	const stderr = result.stderr ?? "";
+	const { exitCode, stdout, stderr } = captureOutput("bun", args, REPO_ROOT);
 	// Do NOT write these buffers to the streams in-line here and then call
 	// process.exit(...) on the result later: process.exit does not wait for
 	// stream flushes, so a multi-MB buffer gets clipped and CI logs lose the
 	// failing tail (warren-66a7). The caller replays the output with awaited
 	// writes, then avoids process.exit entirely by setting process.exitCode.
-	const exitCode = result.status ?? (result.signal ? 1 : 0);
 	return { exitCode, stdout, stderr, combined: `${stdout}\n${stderr}` };
+}
+
+/**
+ * Run a command to completion and capture both streams, with room for
+ * {@link BUN_TEST_MAX_BUFFER} bytes. A spawn error (ENOBUFS, ENOENT) would
+ * otherwise surface only as a bare exit 1 with a clipped log, so it is named
+ * at the end of `stderr`. A signal exit is reported as exit 1.
+ */
+export function captureOutput(
+	command: string,
+	args: readonly string[],
+	cwd: string,
+	maxBuffer: number = BUN_TEST_MAX_BUFFER,
+): { exitCode: number; stdout: string; stderr: string } {
+	const result = spawnSync(command, [...args], { cwd, encoding: "utf8", maxBuffer });
+	const spawnError = result.error
+		? `\ncheck-coverage: ${command} spawn error: ${result.error.message}\n`
+		: "";
+	return {
+		exitCode: result.status ?? (result.signal || result.error ? 1 : 0),
+		stdout: result.stdout ?? "",
+		stderr: `${result.stderr ?? ""}${spawnError}`,
+	};
 }
 
 /**

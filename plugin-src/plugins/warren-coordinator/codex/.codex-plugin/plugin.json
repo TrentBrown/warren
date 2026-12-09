@@ -1,0 +1,31 @@
+{
+  "name": "warren-coordinator",
+  "version": "0.1.0",
+  "description": "Run Warren worker runs from a Claude Code or Codex session like sub-agents, through the warren CLI.",
+  "author": {
+    "name": "Warren"
+  },
+  "homepage": "https://github.com/TrentBrown/warren/blob/main/docs/coordinator-skill.md",
+  "repository": "https://github.com/TrentBrown/warren",
+  "license": "MIT",
+  "keywords": [
+    "warren",
+    "coordinator",
+    "agents",
+    "orchestration"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Warren Coordinator",
+    "shortDescription": "Coordinate Warren worker runs like sub-agents",
+    "longDescription": "Start or resume a Warren coordinator, dispatch and watch worker runs, act on questions, failures, ready PRs and stalls, and steer workers with the human's exact words.",
+    "developerName": "Warren",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive"
+    ],
+    "defaultPrompt": [
+      "Start a Warren coordinator and dispatch this task to a worker."
+    ]
+  }
+}

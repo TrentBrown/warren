@@ -21,6 +21,7 @@ This directory holds operator, API, architecture, and contributor documentation.
 
 - [`cli-reference.md`](cli-reference.md) — every `warren` command, flag, output mode, and exit code.
 - [`sdk.md`](sdk.md) — TypeScript client setup, dispatch, events, intervention, and errors.
+- [`coordinator-skill.md`](coordinator-skill.md): the Claude Code and Codex plugin that runs Warren workers from a coordinating session.
 - [`http-api.md`](http-api.md) — generated route catalog and auth posture.
 - [`openapi.yaml`](openapi.yaml) — generated OpenAPI 3.1 schema.
 - [`architecture.md`](architecture.md) — run kernel, harness adapters, runtime providers, seams, storage, and source map.
