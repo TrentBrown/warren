@@ -74,7 +74,8 @@ export function extractCommandLines(markdown: string, file: string): CommandLine
 		}
 		pending = null;
 		out.push({ file, line: start.line, text: joined.replace(/\s+/g, " ").trim() });
-		heredocEnd = joined.match(/<<-?\s*['"]?(\w+)['"]?/)?.[1] ?? null;
+		// A heredoc opener, not a here-string (`<<<`), whose body follows.
+		heredocEnd = joined.match(/(?<!<)<<(?!<)-?\s*['"]?(\w+)['"]?/)?.[1] ?? null;
 	});
 	return out;
 }

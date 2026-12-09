@@ -167,6 +167,11 @@ describe("checkCommandLine", () => {
 			"~/.local/bin/warren coordinator list --json",
 			"cd ~/src/warren && warren runs --json",
 			"time gatereeve warren status wf --json",
+			"if warren coordinator view --json; then",
+			"if ! warren doctor --json; then",
+			"{ warren runs --json; }",
+			"timeout 60 warren runs --json",
+			"sh -c 'warren runs --json'",
 		]) {
 			const problems = check(line);
 			expect(problems).toHaveLength(1);
@@ -203,6 +208,18 @@ describe("checkCommandLine", () => {
 			"doc.md:7: `gatereeve warren status` without --json",
 		]);
 		expect(check('gatereeve warren answer "$WF" --option x --note "y"')).toEqual([]);
+	});
+});
+
+describe("extractCommandLines here-strings", () => {
+	test("does not treat a here-string as a heredoc opener", () => {
+		const md = [
+			"```bash",
+			'warren login --url https://w.example --json <<< "example-token"',
+			"warren coordinator view --json",
+			"```",
+		].join("\n");
+		expect(extractCommandLines(md, "f.md").map((l) => l.line)).toEqual([2, 3]);
 	});
 });
 

@@ -147,3 +147,19 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   example now uses a here-string instead of a pipe.
 - **Answered by:** human
 - **Reversibility:** Script, test and doc changes only.
+
+## S10. Round 7: any bare mention counts (2026-12-08)
+
+- **Context:** Round 7 found that the strict rule only recognised `warren`
+  after known operators and wrappers, so `if warren …`, `{ warren …; }`,
+  `timeout 60 warren …` and `sh -c 'warren …'` were skipped. The doc
+  extractor also read a `<<<` here-string as a heredoc opener.
+- **Decision:** Invert the detection. Any bare or quoted `warren` or
+  `gatereeve` word makes the line a candidate, and only `claude`, `codex`,
+  `git` and `command -v` may name them as arguments. A path-qualified or
+  quoted first word is refused. The extractor's heredoc pattern excludes
+  `<<<`.
+- **Answered by:** agent
+- **Alternatives:** keep adding keywords to the command-position list (the
+  pattern rounds 3 to 7 showed does not converge).
+- **Reversibility:** Script and test changes only.

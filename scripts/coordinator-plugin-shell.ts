@@ -33,13 +33,20 @@ const SHELL_SYNTAX = /[|;&<>()`]|\$\(/;
 const STDIN_FEED = /\s+(?:<<-?\s*(['"]?)\w+\1|<<<\s*(?:"[^"]*"|'[^']*'|\S+))$/;
 
 /**
- * `warren` or `gatereeve` in command position: the first word, or the word
- * after a shell operator, a wrapper (`nohup`, `xargs`, …) or a `VAR=x`
- * assignment, bare, quoted or path-qualified. An argument such as
- * `--marketplace warren` is not a command.
+ * The word `warren` or `gatereeve` anywhere in the line, bare or quoted
+ * (a path such as `~/src/warren` is an argument, and a path-qualified first
+ * word is refused by {@link QUALIFIED_HEAD}). Any such line must be a plain
+ * command, unless its first word is a {@link NAMING_HEADS} command that only
+ * names them as arguments. A larger word (`warren-coordinator@warren`,
+ * `TrentBrown/warren.git`, `src/warren/x`) is not a mention.
  */
-const MENTION =
-	/(?:^|[|;&(`]|\$\(|\b(?:nohup|time|exec|command|env|xargs|sudo|builtin|watch)\s+|\b\w+=\S*\s+)\s*['"]?(?:[^\s'"]*\/)?(?:warren|gatereeve)(?![\w@.-])/;
+const MENTION = /(?<![\w@./-])(?:warren|gatereeve)(?![\w@./-])/;
+
+/** A first word that runs warren or gatereeve by a path or in quotes. */
+const QUALIFIED_HEAD = /(?:^|\/)(?:warren|gatereeve)$/;
+
+/** Commands that may name `warren` as an argument: plugin managers and git. */
+const NAMING_HEADS = new Set(["claude", "codex", "git"]);
 
 /** Index where an unquoted `#` comment starts, or the text length. */
 function commentStart(text: string): number {
@@ -93,7 +100,11 @@ export function classifyLine(text: string): CommandLineKind {
 	const [head, ...rest] = wordsOf(commandText(text));
 	if (head === undefined || isPathProbe(head, rest)) return { kind: "other" };
 	const kind = commandKind(head);
-	if (kind === null && !MENTION.test(commandText(text))) return { kind: "other" };
+	const exempt = !head.quoted && NAMING_HEADS.has(head.text);
+	const qualified = kind === null && QUALIFIED_HEAD.test(head.text);
+	if (kind === null && !qualified && (exempt || !MENTION.test(commandText(text)))) {
+		return { kind: "other" };
+	}
 	if (kind === null) {
 		return {
 			kind: "refused",
