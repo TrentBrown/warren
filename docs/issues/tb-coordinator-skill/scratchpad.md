@@ -236,3 +236,18 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** separate fixes per symptom (the pattern that kept
   producing new gaps).
 - **Reversibility:** Script and test changes only.
+
+## S16. Round 13: one quote-aware scan of the line (2026-12-09)
+
+- **Context:** Round 13 found that the whole-word tokenizer hid an operator
+  attached to a quoted word (`"$URL";`), that `--json=x` counted as
+  `--json`, and that comment detection still used the old tokenizer.
+- **Decision:** Shell syntax and the comment start are found by one scan of
+  the line that tracks quotes as the shell does: an unquoted operator, or a
+  `$(` or backtick outside single quotes, makes the line not plain. Only the
+  exact switch `--json` satisfies the `--json` rule. GateReeve lines use the
+  same argument parser, with GateReeve's valued options.
+- **Answered by:** agent
+- **Alternatives:** keep per-word syntax checks (each tokenizer change left a
+  new gap).
+- **Reversibility:** Script and test changes only.

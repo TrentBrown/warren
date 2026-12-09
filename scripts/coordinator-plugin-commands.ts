@@ -41,6 +41,8 @@ interface ParsedArgs {
 	/** Option names as given (`--reason=x` is `--reason`), option values excluded. */
 	readonly flags: string[];
 	readonly positional: number;
+	/** Whether the exact switch `--json` was given (`--json=x` is not it). */
+	readonly json: boolean;
 }
 
 /**
@@ -51,6 +53,7 @@ interface ParsedArgs {
 function parseArgs(words: readonly string[], valued: (flag: string) => boolean): ParsedArgs {
 	const flags: string[] = [];
 	let positional = 0;
+	let json = false;
 	let endOfOptions = false;
 	for (let i = 0; i < words.length; i++) {
 		const word = words[i] ?? "";
@@ -61,9 +64,10 @@ function parseArgs(words: readonly string[], valued: (flag: string) => boolean):
 		}
 		const name = word.split("=")[0] ?? word;
 		flags.push(name);
+		if (word === "--json") json = true;
 		if (!word.includes("=") && valued(name)) i++;
 	}
-	return { flags, positional };
+	return { flags, positional, json };
 }
 
 function valuedIn(surface: CliSurface, command: string): (flag: string) => boolean {
@@ -85,7 +89,7 @@ function checkWarren(where: string, args: string[], surface: CliSurface): string
 			`${where}: \`warren ${command}\` takes at most ${max} arguments, got ${parsed.positional}`,
 		);
 	}
-	if (!parsed.flags.includes("--json")) {
+	if (!parsed.json) {
 		problems.push(`${where}: \`warren ${command}\` without --json`);
 	}
 	return problems;
@@ -93,24 +97,41 @@ function checkWarren(where: string, args: string[], surface: CliSurface): string
 
 function checkDispatchHelper(where: string, args: string[], surface: CliSurface): string[] {
 	const known = surface.commands.get("run") ?? new Set<string>();
-	const { flags } = parseArgs(args, valuedIn(surface, "run"));
+	const { flags, json } = parseArgs(args, valuedIn(surface, "run"));
 	const problems = flags
 		.filter((flag) => !known.has(flag) && !surface.globalFlags.has(flag))
 		.map((flag) => `${where}: \`warren run\` has no flag ${flag} (dispatch.sh passes it on)`);
-	if (flags.includes("--json")) problems.push(`${where}: dispatch.sh adds --json itself`);
+	if (json || flags.includes("--json")) {
+		problems.push(`${where}: dispatch.sh adds --json itself`);
+	}
 	return problems;
 }
 
 const GATEREEVE_NEEDS_JSON = new Set(["status"]);
 const GATEREEVE_REFUSES_JSON = new Set(["dispatch", "answer"]);
 
+/** GateReeve `warren` options that take a value, so a value is never read as a flag. */
+const GATEREEVE_VALUED = new Set([
+	"--host-config",
+	"--grant",
+	"--request-id",
+	"--cwd",
+	"--ci-remedy-policy",
+	"--timeout-seconds",
+	"--option",
+	"--note",
+	"--label",
+	"--ledger-root",
+]);
+
 function checkGatereeve(where: string, args: string[]): string[] {
 	if (args[0] !== "warren") return [];
 	const sub = args[1] ?? "";
-	if (GATEREEVE_NEEDS_JSON.has(sub) && !args.includes("--json")) {
+	const { flags, json } = parseArgs(args.slice(2), (flag) => GATEREEVE_VALUED.has(flag));
+	if (GATEREEVE_NEEDS_JSON.has(sub) && !json) {
 		return [`${where}: \`gatereeve warren ${sub}\` without --json`];
 	}
-	if (GATEREEVE_REFUSES_JSON.has(sub) && args.includes("--json")) {
+	if (GATEREEVE_REFUSES_JSON.has(sub) && flags.includes("--json")) {
 		return [`${where}: \`gatereeve warren ${sub}\` refuses --json; it prints JSON lines itself`];
 	}
 	return [];

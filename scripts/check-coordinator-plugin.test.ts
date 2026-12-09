@@ -234,6 +234,21 @@ describe("checkCommandLine", () => {
 		]);
 	});
 
+	test("finds operators attached to quoted words and comments after inline quotes", () => {
+		expect(check('git clone "$URL"; warren coordinator lst --json')[0]).toMatch(
+			/not a plain command/,
+		);
+		expect(check('warren runs --json "$X"&& warren steers r --json')[0]).toMatch(
+			/not a plain command/,
+		);
+		expect(check('warren cancel "$RUN" --reason="operator requested #32" --json')).toEqual([]);
+	});
+
+	test("requires the exact --json switch", () => {
+		expect(check("warren runs --json=true")).toEqual(["doc.md:7: `warren runs` without --json"]);
+		expect(check('gatereeve warren answer "$WF" --option x --note "--json"')).toEqual([]);
+	});
+
 	test("treats a quoted --json as --json", () => {
 		expect(
 			check('gatereeve warren dispatch p --host-config c --grant g --request-id r "--json"'),

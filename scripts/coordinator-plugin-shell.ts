@@ -23,11 +23,11 @@ export type CommandLineKind =
 
 type CommandKind = "warren" | "gatereeve" | "dispatch" | "wait-workflow";
 
-/** A word that is a placeholder, such as `<this-skill-dir>/scripts/x`, not a redirection. */
+/** A placeholder at the start of a word, such as `<this-skill-dir>`, not a redirection. */
 const PLACEHOLDER = /^<[\w-]+>/;
 
-/** Characters that make an unquoted word shell syntax rather than a plain argument. */
-const SHELL_SYNTAX = /[|;&<>()`]|\$\(/;
+/** Shell operators that end a simple command or redirect it, outside quotes. */
+const OPERATORS = new Set(["|", ";", "&", "<", ">", "(", ")", "`"]);
 
 /** A trailing stdin feed: a heredoc marker or a here-string. */
 const STDIN_FEED = /\s+(?:<<-?\s*(['"]?)\w+\1|<<<\s*(?:"[^"]*"|'[^']*'|\S+))$/;
@@ -48,13 +48,70 @@ const QUALIFIED_HEAD = /(?:^|\/)(?:warren|gatereeve)$/;
 /** Commands that may name `warren` as an argument: plugin managers and git. */
 const NAMING_HEADS = new Set(["claude", "codex", "git"]);
 
-/** Index where an unquoted `#` comment starts, or the text length. */
-function commentStart(text: string): number {
-	const re = /"(?:[^"\\]|\\.)*"|'[^']*'|(\S+)/g;
-	for (const match of text.matchAll(re)) {
-		if (match[1]?.startsWith("#")) return match.index ?? text.length;
+interface Scan {
+	/** Index where an unquoted `#` comment starts, or the text length. */
+	readonly commentAt: number;
+	/** The first shell syntax outside a plain word (operator or substitution), or null. */
+	readonly syntax: string | null;
+}
+
+/**
+ * Read a line once, tracking quotes as the shell does: the first unquoted
+ * `#` that starts a word begins a comment; an unquoted operator, or a `$(`
+ * or backtick anywhere outside single quotes, is shell syntax.
+ */
+function scanLine(text: string): Scan {
+	let quote: string | null = null;
+	let syntax: string | null = null;
+	for (let i = 0; i < text.length; i++) {
+		const step = scanChar(text, i, quote);
+		if (step.comment) return { commentAt: i, syntax };
+		quote = step.quote;
+		syntax ??= step.syntax;
+		i += step.skip;
 	}
-	return text.length;
+	return { commentAt: text.length, syntax };
+}
+
+interface Step {
+	readonly quote: string | null;
+	readonly syntax: string | null;
+	/** Extra characters this step consumed. */
+	readonly skip: number;
+	readonly comment: boolean;
+}
+
+/** `$(` or a backtick at `i`: a substitution, which runs outside single quotes. */
+function substitutionAt(text: string, i: number): string | null {
+	if (text.startsWith("$(", i)) return "$(";
+	return text[i] === "`" ? "`" : null;
+}
+
+/** One character of {@link scanLine}, given the quote state before it. */
+function scanChar(text: string, i: number, quote: string | null): Step {
+	const ch = text[i] ?? "";
+	const plain = { quote, syntax: null, skip: 0, comment: false };
+	if (quote === "'") return { ...plain, quote: ch === "'" ? null : quote };
+	if (ch === "\\") return { ...plain, skip: 1 };
+	const substitution = substitutionAt(text, i);
+	if (substitution) return { ...plain, syntax: substitution };
+	if (quote === '"') return { ...plain, quote: ch === '"' ? null : quote };
+	if (ch === "'" || ch === '"') return { ...plain, quote: ch };
+	return unquotedChar(text, i, plain);
+}
+
+/** An unquoted character: a comment start, a placeholder, an operator, or plain text. */
+function unquotedChar(text: string, i: number, plain: Step): Step {
+	const ch = text[i] ?? "";
+	const wordStart = i === 0 || /\s/.test(text[i - 1] ?? "");
+	if (ch === "#" && wordStart) return { ...plain, comment: true };
+	const placeholder = wordStart ? text.slice(i).match(PLACEHOLDER)?.[0] : undefined;
+	if (placeholder) return { ...plain, skip: placeholder.length - 1 };
+	return OPERATORS.has(ch) ? { ...plain, syntax: ch } : plain;
+}
+
+function commentStart(text: string): number {
+	return scanLine(text).commentAt;
 }
 
 /**
@@ -89,13 +146,6 @@ function wordsOf(text: string): Word[] {
 	}));
 }
 
-/** Why a word makes the line more than one plain command, or null. */
-function syntaxIn(word: Word): string | null {
-	if (word.quoted) return /\$\(|`/.test(word.text) ? `a substitution in "${word.text}"` : null;
-	if (PLACEHOLDER.test(word.text)) return null;
-	return SHELL_SYNTAX.test(word.text) ? `shell syntax "${word.text}"` : null;
-}
-
 function commandKind(head: Word): CommandKind | null {
 	if (head.quoted) return null;
 	if (head.text === "warren" || head.text === "gatereeve") return head.text;
@@ -113,28 +163,26 @@ function isPathProbe(head: Word, rest: readonly Word[]): boolean {
  * names warren, or a plugin manager or git names it as one plain argument.
  * A naming head joined to more commands (`git pull && warren …`) is not.
  */
-function isNonCommand(head: Word, rest: readonly Word[], text: string): boolean {
+function isNonCommand(head: Word, code: string, syntax: string | null): boolean {
 	if (QUALIFIED_HEAD.test(head.text)) return false;
-	if (!MENTION.test(commandText(text))) return true;
-	const exempt = !head.quoted && NAMING_HEADS.has(head.text);
-	return exempt && rest.every((word) => syntaxIn(word) === null);
+	if (!MENTION.test(code)) return true;
+	return !head.quoted && NAMING_HEADS.has(head.text) && syntax === null;
 }
 
 /** Classify one fenced line under the strict rule. */
 export function classifyLine(text: string): CommandLineKind {
-	const [head, ...rest] = wordsOf(commandText(text));
+	const code = commandText(text);
+	const { syntax } = scanLine(code);
+	const [head, ...rest] = wordsOf(code);
 	if (head === undefined || isPathProbe(head, rest)) return { kind: "other" };
 	const kind = commandKind(head);
-	if (kind === null && isNonCommand(head, rest, text)) return { kind: "other" };
+	if (kind === null && isNonCommand(head, code, syntax)) return { kind: "other" };
 	if (kind === null) {
 		return {
 			kind: "refused",
 			reason: `"${head.text}" is not a bare warren, gatereeve or skill helper`,
 		};
 	}
-	for (const word of rest) {
-		const syntax = syntaxIn(word);
-		if (syntax) return { kind: "refused", reason: syntax };
-	}
+	if (syntax !== null) return { kind: "refused", reason: `shell syntax "${syntax}"` };
 	return { kind, args: rest.map((w) => (w.quoted ? `"${w.text}"` : w.text)) };
 }
