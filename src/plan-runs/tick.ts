@@ -199,11 +199,9 @@ export function buildDefaultPlanRunEmit(
 	now?: () => Date,
 ): CoordinatorEmitFn {
 	return async (runId: string, kind: PlanRunEventKind, payload: Record<string, unknown>) => {
-		const seq = ((await repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		const ts = (now?.() ?? new Date()).toISOString();
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
 			ts,
 			kind,
 			stream: "system",

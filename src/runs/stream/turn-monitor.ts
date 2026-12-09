@@ -391,10 +391,8 @@ async function persistKnownCost(input: TurnTripActionInput): Promise<void> {
 
 async function emitTripEvent(input: TurnTripActionInput): Promise<void> {
 	try {
-		const seq = ((await input.repos.events.maxSeqForRun(input.runId)) ?? 0) + 1;
 		const row = await input.repos.events.append({
 			runId: input.runId,
-			sandboxEventSeq: seq,
 			ts: new Date().toISOString(),
 			kind: tripEventKind(input.trip),
 			stream: "system",

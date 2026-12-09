@@ -82,7 +82,7 @@ describe("computeIdleMs", () => {
 		const runId = await seedRunning("2026-06-05T00:00:00Z");
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-06-05T00:04:00Z",
 			kind: "text",
 			stream: "stdout",

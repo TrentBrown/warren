@@ -337,7 +337,7 @@ describe("GET /runs/:id/events under WARREN_AUTH=public (warren-1cb7)", () => {
 			seq += 1;
 			await repos.events.append({
 				runId,
-				sandboxEventSeq: seq,
+				sourceSeq: seq,
 				ts: "2026-07-27T12:00:00.000Z",
 				kind: "tool_use",
 				stream: "stdout",
@@ -347,7 +347,7 @@ describe("GET /runs/:id/events under WARREN_AUTH=public (warren-1cb7)", () => {
 		seq += 1;
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
+			sourceSeq: seq,
 			ts: "2026-07-27T12:00:01.000Z",
 			kind: "bridge_lost",
 			stream: "system",
@@ -356,7 +356,7 @@ describe("GET /runs/:id/events under WARREN_AUTH=public (warren-1cb7)", () => {
 		seq += 1;
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
+			sourceSeq: seq,
 			ts: "2026-07-27T12:00:02.000Z",
 			kind: "reap.workspace_destroyed",
 			stream: "system",

@@ -323,10 +323,8 @@ async function deleteSidecarSafely(
 
 async function emitEvictedEvent(input: ApplyEvictionInput): Promise<void> {
 	try {
-		const seq = ((await input.repos.events.maxSeqForRun(input.row.runId)) ?? 0) + 1;
 		const event = await input.repos.events.append({
 			runId: input.row.runId,
-			sandboxEventSeq: seq,
 			ts: input.now.toISOString(),
 			kind: "preview_evicted",
 			stream: "system",

@@ -59,7 +59,7 @@ async function appendEvent(ctx: Ctx, runId: string, ev: Record<string, unknown>)
 	const seq = ((await ctx.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 	await ctx.repos.events.append({
 		runId,
-		sandboxEventSeq: seq,
+		sourceSeq: seq,
 		ts: new Date().toISOString(),
 		kind: String(ev.kind),
 		stream: (ev.stream as "system" | "stdout") ?? "system",

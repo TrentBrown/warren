@@ -125,10 +125,8 @@ function makeRunEventEmitter(
 	runId: string,
 ): (kind: string, payload: unknown) => Promise<EventRow> {
 	return async (kind, payload) => {
-		const maxSeq = (await input.repos.events.maxSeqForRun(runId)) ?? 0;
 		const row = await input.repos.events.append({
 			runId,
-			sandboxEventSeq: maxSeq + 1,
 			ts: now().toISOString(),
 			kind,
 			stream: "system",

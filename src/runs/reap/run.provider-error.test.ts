@@ -39,7 +39,7 @@ describe("reapRun provider-error safety net (warren-edc3)", () => {
 			'{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API"}}';
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",
@@ -104,7 +104,7 @@ describe("reapRun provider-error safety net (warren-edc3)", () => {
 		await ctx.repos.runs.markRunning(run.id);
 		await ctx.repos.events.append({
 			runId: run.id,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",
@@ -147,7 +147,7 @@ describe("reapRun provider-error safety net (warren-edc3)", () => {
 		// calls out a diff-shape heuristic for producing.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",
@@ -178,7 +178,7 @@ describe("reapRun provider-error safety net (warren-edc3)", () => {
 			'{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API"}}';
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",
@@ -186,7 +186,7 @@ describe("reapRun provider-error safety net (warren-edc3)", () => {
 		});
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",
@@ -212,7 +212,7 @@ describe("reapRun provider-error safety net (warren-edc3)", () => {
 		const message = "Your credit balance is too low to access the Anthropic API";
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",
@@ -245,7 +245,7 @@ describe("reapRun provider-error safety net (warren-edc3)", () => {
 			'{"type":"error","error":{"type":"invalid_request_error","message":"402: This request requires more credits"}}';
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",
@@ -325,7 +325,7 @@ describe("reapRun provider-error safety net (warren-edc3)", () => {
 		const message = "Provider finish_reason: error";
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",

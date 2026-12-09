@@ -810,7 +810,7 @@
         "progress": [],
         "events": true,
         "result": "{runId, cursor, events, follow, detached}",
-        "notes": "Reads bounded pages (`GET /runs/:id/events?since=&limit=`) in every output mode, polling about once a second until the run is terminal plus one more interval. `cursor` is an opaque string (usually `<seq>:<id>`): pass it to `--after` to resume (a bare `<seq>` also works, like `--from-seq`). Resuming emits each event once, including events that share a `seq` and events stored late, except an event stored after 17 or more newer events of the run (the accepted bound). The terminal record carries `cursor`: the last emitted, else the `--after` value, else `null`. A SIGINT detach ends with a `result` (`detached: true`, exit 130); a read failure with an `error` record that carries `cursor`."
+        "notes": "Reads bounded pages (`GET /runs/:id/events?since=&limit=`) in every output mode, polling about once a second until the run is terminal plus one more interval. `cursor` is an opaque string, today the `seq` of the last emitted event: pass it to `--after` to resume (a bare `<seq>` also works, like `--from-seq`). Resuming emits each later event exactly once, with no window or bound, because each event of a run has a unique `seq` and events become visible in `seq` order. A cursor printed before warren#26 (`<seq>:<ids>`) still resumes without loss; while its listed events remain ahead, cursors take the form `<seq>~<ids>`. The terminal record carries `cursor`: the last emitted, else the `--after` value, else `null`. A SIGINT detach ends with a `result` (`detached: true`, exit 130); a read failure with an `error` record that carries `cursor`."
       },
       {
         "command": "cancel",

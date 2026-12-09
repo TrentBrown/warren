@@ -31,7 +31,7 @@ const BURROW_TERMINAL_STATES = new Set<RunTerminalState>(["succeeded", "failed",
  *
  * SEAM SIGNAL (step 13): `provider.status()` pays an EXTRA burrow events replay
  * to compute its `lastEventSeq` cursor, which this poller does not consume (the
- * warren DB's `maxSeqForRun` is the authoritative resume cursor). The poll
+ * warren DB's `maxSourceSeqForRun` is the authoritative resume cursor). The poll
  * cadence is deliberately light (1 status/run/2s), so the drain cost is
  * acceptable for the LocalProvider; a K8s backend would carry the state as cheap
  * pod metadata instead.

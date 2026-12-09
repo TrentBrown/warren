@@ -8,7 +8,7 @@
 import { type Command, CommanderError } from "commander";
 import { errorBody, errorRecord } from "./json-contract.ts";
 import { EXIT_RUN_FAILED, EXIT_USAGE, type Stdio, writeJsonLine } from "./output.ts";
-import { formatCursor, parseCursor } from "./tail-cursor.ts";
+import { parseCursor } from "./tail-cursor.ts";
 
 /** Commander exit codes that are not failures: `--help` and `--version`. */
 const NON_FAILURE_CODES = new Set([
@@ -71,7 +71,8 @@ export function reportProgramFailure(
 
 /**
  * `tail`'s error records always carry `cursor` (warren#22): the `--after`
- * value when it parses as a cursor, else null. Other commands carry none.
+ * value, as given, when it parses as a cursor, else null. Other commands
+ * carry none.
  */
 export function tailCursorField(
 	command: string,
@@ -80,7 +81,8 @@ export function tailCursorField(
 	if (command !== "tail") return {};
 	if (typeof after !== "string") return { cursor: null };
 	try {
-		return { cursor: formatCursor(parseCursor(after)) };
+		parseCursor(after);
+		return { cursor: after };
 	} catch {
 		return { cursor: null };
 	}

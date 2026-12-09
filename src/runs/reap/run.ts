@@ -19,7 +19,7 @@ import {
 } from "./state.ts";
 import { reapStepError } from "./step-error.ts";
 import type { ReapRunInput, ReapRunResult, ReapStep, ReapStepError } from "./types.ts";
-import { buildAlreadyTerminalResult, createSeqAllocator, defaultExec, defaultFs } from "./util.ts";
+import { buildAlreadyTerminalResult, defaultExec, defaultFs } from "./util.ts";
 
 export async function reapRun(input: ReapRunInput): Promise<ReapRunResult> {
 	const fs = input.fs ?? defaultFs;
@@ -73,12 +73,10 @@ export async function reapRun(input: ReapRunInput): Promise<ReapRunResult> {
 	// project clone on disk, which is gone. Skip them and emit a system so
 	// operators can see why reap was a no-op.
 	const project = run.projectId !== null ? await input.repos.projects.get(run.projectId) : null;
-	const seq = createSeqAllocator((await input.repos.events.maxSeqForRun(run.id)) ?? 0);
 	const errors: ReapStepError[] = [];
 	const emit = async (kind: string, payload: unknown): Promise<EventRow> => {
 		const row = await input.repos.events.append({
 			runId: run.id,
-			sandboxEventSeq: seq.next(),
 			ts: now().toISOString(),
 			kind,
 			stream: "system",

@@ -58,16 +58,6 @@ export function splitLines(body: string): string[] {
 	return out;
 }
 
-export function createSeqAllocator(start: number): { next: () => number } {
-	let cur = start;
-	return {
-		next: () => {
-			cur += 1;
-			return cur;
-		},
-	};
-}
-
 function isEnoent(err: unknown): boolean {
 	return typeof err === "object" && err !== null && (err as { code?: unknown }).code === "ENOENT";
 }

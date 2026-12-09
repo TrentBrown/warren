@@ -125,10 +125,8 @@ async function recordEvent(
 	payload: Record<string, unknown>,
 ): Promise<void> {
 	try {
-		const seq = ((await repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
 			ts: now.toISOString(),
 			kind,
 			stream: "system",

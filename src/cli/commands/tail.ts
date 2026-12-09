@@ -63,8 +63,9 @@ export async function runTail(
 	const start = resolveStart(context, args);
 	if (typeof start === "number") return { exitCode: start, runId: args.runId };
 
-	// Every terminal record carries the resume position, preflight failures included.
-	const startText = start === null ? null : formatCursor(start);
+	// Every terminal record carries the resume position, preflight failures
+	// included. A valid `--after` value is echoed as given.
+	const startText = start === null ? null : (args.after ?? formatCursor(start));
 	const guard = await guardRemoteRun(context, deps.client, args.runId, deps.probeTimeoutMs, {
 		cursor: startText,
 	});
@@ -88,7 +89,7 @@ export async function runTail(
 		...(deps.exit !== undefined ? { exit: deps.exit } : {}),
 	});
 
-	const reached = cursor === null ? null : formatCursor(cursor);
+	const reached = cursor === null ? null : cursor === start ? startText : formatCursor(cursor);
 	if (outcome.kind === "error") {
 		// A rejected token keeps its exit code 4; any other read failure is 1.
 		const auth = exitCodeForError(outcome.err) === EXIT_AUTH_REJECTED;

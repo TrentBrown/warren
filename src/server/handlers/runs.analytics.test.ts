@@ -140,7 +140,7 @@ describe("GET /analytics/runs", () => {
 		await setRunPrState(repos, unsteeredId, "closed_unmerged");
 		await repos.events.append({
 			runId: steeredId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-20T10:02:00.000Z",
 			kind: "steer.sent",
 			payload: { text: "try again" },
@@ -205,14 +205,14 @@ describe("GET /analytics/runs", () => {
 		await setRunPrState(repos, runId, "merged");
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-20T10:05:10.000Z",
 			kind: "reap.branch_pushed",
 			payload: { branch: "warren/x" },
 		});
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: "2026-05-20T10:06:10.000Z",
 			kind: "reap.pr_opened",
 			payload: { prUrl: "https://github.com/o/r/pull/1" },

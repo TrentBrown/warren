@@ -200,10 +200,8 @@ async function armReopenedPr(deps: ReopenPrDeps, target: ReopenedPrArmTarget): P
 			forge,
 			exec: execFromSpawn(projectSpawn),
 			emit: async (kind, payload) => {
-				const seq = ((await repos.events.maxSeqForRun(run.id)) ?? 0) + 1;
 				await repos.events.append({
 					runId: run.id,
-					sandboxEventSeq: seq,
 					ts: (now?.() ?? new Date()).toISOString(),
 					kind,
 					stream: "system",

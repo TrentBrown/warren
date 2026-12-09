@@ -43,7 +43,7 @@ describe("stored-event classification after persistence scrubbing (warren#8)", (
 			await ctx.repos.events.append({
 				...event,
 				runId: ctx.runId,
-				sandboxEventSeq: seq,
+				sourceSeq: seq,
 				ts: new Date(2026, 11, 5, 12, 0, seq).toISOString(),
 			});
 		}

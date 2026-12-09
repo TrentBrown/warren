@@ -248,7 +248,7 @@ describe("maybeWarnMergeStalled", () => {
 		const seq = ((await h.repos.events.maxSeqForRun(fx.runId)) ?? 0) + 1;
 		await h.repos.events.append({
 			runId: fx.runId,
-			sandboxEventSeq: seq,
+			sourceSeq: seq,
 			ts: NOW.toISOString(),
 			kind: "plan_run.merge_stalled",
 			stream: "system",
@@ -289,7 +289,7 @@ describe("hasMergeStalledEvent", () => {
 		const seq = ((await h.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		await h.repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
+			sourceSeq: seq,
 			ts: NOW.toISOString(),
 			kind: "plan_run.merge_stalled",
 			stream: "system",
@@ -320,7 +320,7 @@ describe("hasEmptyPushEvent", () => {
 		const seq = ((await h.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		await h.repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
+			sourceSeq: seq,
 			ts: NOW.toISOString(),
 			kind: "reap.empty_push",
 			stream: "system",

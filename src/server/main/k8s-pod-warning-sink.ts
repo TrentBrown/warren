@@ -8,7 +8,7 @@
  * on infrastructure" instead of a bare `queued` with an empty stream.
  *
  * Mirrors the watchdog-reconcile append pattern
- * (`src/runs/watchdog-reconcile.ts`): seq off `maxSeqForRun`, `system` stream,
+ * (`src/runs/watchdog-reconcile.ts`): repo-assigned seq, `system` stream,
  * structured payload, then `broker.publish` so live subscribers see it. The
  * watcher already dedupes per event object, so this sink appends exactly once
  * per distinct pod condition.
@@ -54,10 +54,8 @@ async function appendPodWarning(deps: PodWarningSinkDeps, signal: PodWarningSign
 	const run = await deps.repos.runs.get(signal.runId);
 	if (run === null) return;
 	const now = deps.now ?? (() => new Date());
-	const seq = ((await deps.repos.events.maxSeqForRun(signal.runId)) ?? 0) + 1;
 	const row = await deps.repos.events.append({
 		runId: signal.runId,
-		sandboxEventSeq: seq,
 		ts: now().toISOString(),
 		kind: K8S_POD_WARNING_KIND,
 		stream: "system",

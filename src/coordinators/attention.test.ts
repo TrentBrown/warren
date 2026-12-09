@@ -112,7 +112,7 @@ async function event(
 	seq += 1;
 	await f.repos.events.append({
 		runId,
-		sandboxEventSeq: seq,
+		sourceSeq: seq,
 		ts: new Date(atMs).toISOString(),
 		kind,
 		stream: kind.includes(".") ? "system" : "stdout",

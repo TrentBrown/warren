@@ -134,7 +134,7 @@ describe("bridgeRunStream — in-stream terminal detection", () => {
 		};
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",

@@ -137,7 +137,7 @@ describe("deleteProject", () => {
 		});
 		await eventsRepo.append({
 			runId: created.id,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-09T00:00:01.000Z",
 			kind: "log",
 			payload: { line: "secret transcript" },

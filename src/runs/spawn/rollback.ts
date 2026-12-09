@@ -160,10 +160,8 @@ async function persistSpawnFailure(
 	const message = errorMessage(err);
 	const now = input.now?.() ?? new Date();
 	try {
-		const seq = ((await input.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		await input.repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
 			ts: now.toISOString(),
 			kind: "spawn_failed",
 			stream: "system",

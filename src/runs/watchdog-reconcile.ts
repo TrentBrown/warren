@@ -240,10 +240,8 @@ async function emitReconciledEvent(
 	now: Date,
 	cancelRequested = false,
 ): Promise<void> {
-	const seq = ((await deps.repos.events.maxSeqForRun(run.id)) ?? 0) + 1;
 	const row = await deps.repos.events.append({
 		runId: run.id,
-		sandboxEventSeq: seq,
 		ts: now.toISOString(),
 		kind: WATCHDOG_TERMINAL_RECONCILED_KIND,
 		stream: "system",

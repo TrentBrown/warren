@@ -47,7 +47,7 @@ export async function appendOrDrop(
 			{
 				runId: input.runId,
 				kind: input.kind,
-				sandboxEventSeq: input.sandboxEventSeq,
+				sourceSeq: input.sourceSeq,
 				consecutiveFailures: guard.consecutiveFailures,
 				err,
 			},
