@@ -147,10 +147,12 @@ function wordsOf(text: string): Word[] {
 }
 
 function commandKind(head: Word): CommandKind | null {
-	if (head.quoted) return null;
-	if (head.text === "warren" || head.text === "gatereeve") return head.text;
+	// A helper may be quoted (`"$DIR/scripts/dispatch.sh"`); warren and
+	// gatereeve must be bare words.
 	if (head.text.endsWith("/dispatch.sh")) return "dispatch";
 	if (head.text.endsWith("/wait-workflow.sh")) return "wait-workflow";
+	if (head.quoted) return null;
+	if (head.text === "warren" || head.text === "gatereeve") return head.text;
 	return null;
 }
 

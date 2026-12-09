@@ -244,8 +244,21 @@ describe("checkCommandLine", () => {
 		expect(check('warren cancel "$RUN" --reason="operator requested #32" --json')).toEqual([]);
 	});
 
+	test("checks a quoted helper path and a value given to a boolean switch", () => {
+		expect(check('"$DIR/scripts/dispatch.sh" claude-code "$P" -p "$B" --nope')).toEqual([
+			"doc.md:7: `warren run` has no flag --nope (dispatch.sh passes it on)",
+		]);
+		expect(check('warren tail "$RUN" --no-follow=true --json')).toEqual([
+			"doc.md:7: `warren tail` flag --no-follow takes no value",
+		]);
+		expect(check('warren wait --parent="$CRD" --timeout=30m --json')).toEqual([]);
+	});
+
 	test("requires the exact --json switch", () => {
-		expect(check("warren runs --json=true")).toEqual(["doc.md:7: `warren runs` without --json"]);
+		expect(check("warren runs --json=true")).toEqual([
+			"doc.md:7: `warren runs` flag --json takes no value",
+			"doc.md:7: `warren runs` without --json",
+		]);
 		expect(check('gatereeve warren answer "$WF" --option x --note "--json"')).toEqual([]);
 	});
 

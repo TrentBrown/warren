@@ -28,11 +28,12 @@ warren doctor --json                      # on failure: data.checks[] where ok i
 command -v gatereeve                      # governed dispatch available?
 ```
 
-Stop and tell the human on a non-zero exit. Exit 2 (`unknown command
-'coordinator'`) means the CLI predates the coordinator commands: point them
-to the install doc (`docs/coordinator-skill.md` in the Warren repository).
-For exit 3 or 4, report each failed doctor check's `name`, `message` and
-`hint`.
+Stop and tell the human when `warren coordinator list` exits non-zero. Exit
+2 (`unknown command 'coordinator'`) means the CLI predates the coordinator
+commands: point them to the install doc (`docs/coordinator-skill.md` in the
+Warren repository). For exit 3 or 4, report each failed doctor check's
+`name`, `message` and `hint`. A missing `gatereeve` is not an error: it only
+means every dispatch is ungoverned.
 
 ## 2. Identity
 

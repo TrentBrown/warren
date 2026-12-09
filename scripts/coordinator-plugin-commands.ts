@@ -43,6 +43,8 @@ interface ParsedArgs {
 	readonly positional: number;
 	/** Whether the exact switch `--json` was given (`--json=x` is not it). */
 	readonly json: boolean;
+	/** Options written `--flag=value`. */
+	readonly assigned: string[];
 }
 
 /**
@@ -54,6 +56,7 @@ function parseArgs(words: readonly string[], valued: (flag: string) => boolean):
 	const flags: string[] = [];
 	let positional = 0;
 	let json = false;
+	const assigned: string[] = [];
 	let endOfOptions = false;
 	for (let i = 0; i < words.length; i++) {
 		const word = words[i] ?? "";
@@ -65,9 +68,10 @@ function parseArgs(words: readonly string[], valued: (flag: string) => boolean):
 		const name = word.split("=")[0] ?? word;
 		flags.push(name);
 		if (word === "--json") json = true;
-		if (!word.includes("=") && valued(name)) i++;
+		if (word.includes("=")) assigned.push(name);
+		else if (valued(name)) i++;
 	}
-	return { flags, positional, json };
+	return { flags, positional, json, assigned };
 }
 
 function valuedIn(surface: CliSurface, command: string): (flag: string) => boolean {
@@ -83,6 +87,12 @@ function checkWarren(where: string, args: string[], surface: CliSurface): string
 	const problems = parsed.flags
 		.filter((flag) => !known.has(flag) && !surface.globalFlags.has(flag))
 		.map((flag) => `${where}: \`warren ${command}\` has no flag ${flag}`);
+	for (const flag of parsed.assigned) {
+		const knownFlag = known.has(flag) || surface.globalFlags.has(flag);
+		if (knownFlag && !valuedIn(surface, command)(flag)) {
+			problems.push(`${where}: \`warren ${command}\` flag ${flag} takes no value`);
+		}
+	}
 	const max = surface.maxArgs.get(command) ?? 0;
 	if (parsed.positional > max) {
 		problems.push(

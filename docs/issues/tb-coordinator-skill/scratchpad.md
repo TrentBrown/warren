@@ -251,3 +251,23 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** keep per-word syntax checks (each tokenizer change left a
   new gap).
 - **Reversibility:** Script and test changes only.
+
+## S17. Round 14: PR evidence and three non-blocking fixes (2026-12-09)
+
+- **Context:** In round 14 Claude passed and Codex returned UNAVAILABLE,
+  because the PR description, which must quote the smoke output, was not in
+  the bound evidence. The non-blocking findings were: the skill's preflight
+  told the session to stop on any non-zero exit, `command -v gatereeve`
+  included, though GateReeve is optional; a quoted helper path bypassed the
+  helper check; and a boolean switch written `--flag=value` passed.
+- **Decision:** Verification gains one check that reads PR #33 and asserts
+  the quoted smoke output, the listed test methods and agent decisions, the
+  open state and the `no-automerge` label. The skill stops only on a
+  non-zero exit of `warren coordinator list`, and a missing `gatereeve`
+  just means ungoverned dispatch. The checker accepts a quoted helper path
+  and reports a value given to a known boolean switch.
+- **Answered by:** agent
+- **Alternatives:** leave the PR description outside the evidence (the
+  reviewer cannot assess it).
+- **Reversibility:** Verification configuration, skill text, script and
+  test changes.
