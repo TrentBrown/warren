@@ -219,3 +219,20 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** leave arity for a follow-up (both reviewers raised it).
 - **Reversibility:** Script and test changes only.
+
+## S15. Round 12: whole shell words and one argument parser (2026-12-09)
+
+- **Context:** Round 12 found two regressions of the round-11 arity check:
+  `--reason="two words"` was split into fragments, and the `--`
+  end-of-options marker was not handled. The Claude reviewer also noted
+  that an option value starting with `-` (or equal to `--json`) was read as
+  a flag.
+- **Decision:** The tokenizer reads whole shell words, including mixed
+  quoted and unquoted parts. One argument parser reads options the way
+  commander does: a valued option takes the next word, `--flag=value` takes
+  none, and every word after `--` is positional. The flag checks, the
+  `--json` check and the arity count all use its result.
+- **Answered by:** agent
+- **Alternatives:** separate fixes per symptom (the pattern that kept
+  producing new gaps).
+- **Reversibility:** Script and test changes only.

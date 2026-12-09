@@ -219,6 +219,21 @@ describe("checkCommandLine", () => {
 		expect(check('warren wait --parent "$CRD" --timeout 30m --json')).toEqual([]);
 	});
 
+	test("reads an inline quoted value and the -- end-of-options marker", () => {
+		expect(check('warren cancel "$RUN" --reason="operator requested stop" --json')).toEqual([]);
+		expect(check('warren show --json -- "$RUN"')).toEqual([]);
+		expect(check('warren show --json -- "$RUN" extra')).toEqual([
+			"doc.md:7: `warren show` takes at most 1 arguments, got 2",
+		]);
+	});
+
+	test("does not read an option value as a flag or as --json", () => {
+		expect(check('warren cancel "$RUN" --reason "-v broke it" --json')).toEqual([]);
+		expect(check('warren cancel "$RUN" --reason "--json"')).toEqual([
+			"doc.md:7: `warren cancel` without --json",
+		]);
+	});
+
 	test("treats a quoted --json as --json", () => {
 		expect(
 			check('gatereeve warren dispatch p --host-config c --grant g --request-id r "--json"'),

@@ -80,10 +80,12 @@ interface Word {
 
 /** The words of a line, quotes removed and marked. */
 function wordsOf(text: string): Word[] {
-	const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
+	// A shell word is a run of quoted and unquoted parts: `--reason="two words"`
+	// is one word, `--reason=two words` once the shell removes the quotes.
+	const re = /(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)+/g;
 	return [...text.matchAll(re)].map((m) => ({
-		text: m[3] ?? m[1] ?? m[2] ?? "",
-		quoted: m[3] === undefined,
+		text: m[0].replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g, (_, d, q) => d ?? q ?? ""),
+		quoted: /["']/.test(m[0]),
 	}));
 }
 

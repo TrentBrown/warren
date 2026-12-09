@@ -36,48 +36,68 @@ function unquote(word: string): string {
 	return word.replace(/^["'](.*)["']$/, "$1");
 }
 
-/** The flags among the (unquoted) words: `--reason=x` is the flag `--reason`. */
-function flagWords(words: readonly string[]): string[] {
-	return words.filter((w) => /^--?[A-Za-z]/.test(w)).map((w) => w.split("=")[0] ?? w);
+/** The options and positional count of the words after a command path. */
+interface ParsedArgs {
+	/** Option names as given (`--reason=x` is `--reason`), option values excluded. */
+	readonly flags: string[];
+	readonly positional: number;
+}
+
+/**
+ * Read words the way commander does: an option that takes a value consumes
+ * the next word unless written `--flag=value`, and every word after `--` is
+ * positional.
+ */
+function parseArgs(words: readonly string[], valued: (flag: string) => boolean): ParsedArgs {
+	const flags: string[] = [];
+	let positional = 0;
+	let endOfOptions = false;
+	for (let i = 0; i < words.length; i++) {
+		const word = words[i] ?? "";
+		if (endOfOptions || !/^--?[A-Za-z]/.test(word)) {
+			if (!endOfOptions && word === "--") endOfOptions = true;
+			else positional++;
+			continue;
+		}
+		const name = word.split("=")[0] ?? word;
+		flags.push(name);
+		if (!word.includes("=") && valued(name)) i++;
+	}
+	return { flags, positional };
+}
+
+function valuedIn(surface: CliSurface, command: string): (flag: string) => boolean {
+	return (flag) =>
+		Boolean(surface.valuedFlags.get(command)?.has(flag) || surface.valuedFlags.get("")?.has(flag));
 }
 
 function checkWarren(where: string, args: string[], surface: CliSurface): string[] {
 	const command = resolveCommand(args, surface);
 	if (command === null) return [`${where}: unknown warren command "${args.join(" ")}"`];
 	const known = surface.commands.get(command) ?? new Set<string>();
-	const problems = flagWords(args)
+	const parsed = parseArgs(args.slice(command.split(" ").length), valuedIn(surface, command));
+	const problems = parsed.flags
 		.filter((flag) => !known.has(flag) && !surface.globalFlags.has(flag))
 		.map((flag) => `${where}: \`warren ${command}\` has no flag ${flag}`);
-	const positional = positionalCount(args.slice(command.split(" ").length), command, surface);
 	const max = surface.maxArgs.get(command) ?? 0;
-	if (positional > max) {
+	if (parsed.positional > max) {
 		problems.push(
-			`${where}: \`warren ${command}\` takes at most ${max} arguments, got ${positional}`,
+			`${where}: \`warren ${command}\` takes at most ${max} arguments, got ${parsed.positional}`,
 		);
 	}
-	if (!args.includes("--json")) problems.push(`${where}: \`warren ${command}\` without --json`);
-	return problems;
-}
-
-/** Positional words after the command path, skipping flags and the values they take. */
-function positionalCount(words: readonly string[], command: string, surface: CliSurface): number {
-	const valued = (flag: string): boolean =>
-		Boolean(surface.valuedFlags.get(command)?.has(flag) || surface.valuedFlags.get("")?.has(flag));
-	let count = 0;
-	for (let i = 0; i < words.length; i++) {
-		const word = words[i] ?? "";
-		if (!/^--?[A-Za-z]/.test(word)) count++;
-		else if (!word.includes("=") && valued(word)) i++;
+	if (!parsed.flags.includes("--json")) {
+		problems.push(`${where}: \`warren ${command}\` without --json`);
 	}
-	return count;
+	return problems;
 }
 
 function checkDispatchHelper(where: string, args: string[], surface: CliSurface): string[] {
 	const known = surface.commands.get("run") ?? new Set<string>();
-	const problems = flagWords(args)
+	const { flags } = parseArgs(args, valuedIn(surface, "run"));
+	const problems = flags
 		.filter((flag) => !known.has(flag) && !surface.globalFlags.has(flag))
 		.map((flag) => `${where}: \`warren run\` has no flag ${flag} (dispatch.sh passes it on)`);
-	if (args.includes("--json")) problems.push(`${where}: dispatch.sh adds --json itself`);
+	if (flags.includes("--json")) problems.push(`${where}: dispatch.sh adds --json itself`);
 	return problems;
 }
 
