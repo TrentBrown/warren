@@ -255,6 +255,12 @@ describe("checkCommandLine", () => {
 		expect(check('sh "$DIR/scripts/dispatch.sh" claude-code "$P" -p "$B" --nope')[0]).toMatch(
 			/not a plain command/,
 		);
+		expect(check('sh dispatch.sh claude-code "$P" -p "$B" --nope')[0]).toMatch(
+			/not a plain command/,
+		);
+		expect(check('./dispatch.sh claude-code "$P" -p "$B" --nope')).toEqual([
+			"doc.md:7: `warren run` has no flag --nope (dispatch.sh passes it on)",
+		]);
 		expect(check('<d>/scripts/dispatch.sh claude-code p -p "$B" --help=yes')).toEqual([
 			"doc.md:7: `warren run` flag --help takes no value",
 		]);

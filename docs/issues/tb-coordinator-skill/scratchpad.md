@@ -284,3 +284,13 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** recognise interpreters (each new form would need one).
 - **Reversibility:** Script and test changes only.
+
+## S19. Round 16: helper basenames (2026-12-09)
+
+- **Context:** Round 16 found that a helper run by its bare name through an
+  interpreter (`sh dispatch.sh …`) still escaped the check.
+- **Decision:** A helper counts as a mention by name or by path, and a first
+  word whose file name is `dispatch.sh` or `wait-workflow.sh` is the helper.
+- **Answered by:** agent
+- **Alternatives:** none worth keeping.
+- **Reversibility:** Script and test changes only.

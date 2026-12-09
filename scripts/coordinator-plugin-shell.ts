@@ -39,11 +39,11 @@ const STDIN_FEED = /\s+(?:<<-?\s*(['"]?)\w+\1|<<<\s*(?:"[^"]*"|'[^']*'|\S+))$/;
  * command, unless its first word is a {@link NAMING_HEADS} command that only
  * names them as arguments. A larger word (`warren-coordinator@warren`,
  * `TrentBrown/warren.git`, `src/warren/x`) is not a mention. A skill
- * helper path (`…/dispatch.sh`) is a mention too, so a helper must be run
+ * helper (`dispatch.sh`, by path or by name) is a mention too, so it must be run
  * directly, never through an interpreter such as `sh`.
  */
 const MENTION =
-	/(?<![\w@./-])(?:warren|gatereeve)(?![\w@./-])|\/(?:dispatch|wait-workflow)\.sh(?![\w.-])/;
+	/(?<![\w@./-])(?:warren|gatereeve)(?![\w@./-])|(?<![\w.-])(?:dispatch|wait-workflow)\.sh(?![\w.-])/;
 
 /** A first word that runs warren or gatereeve by a path or in quotes. */
 const QUALIFIED_HEAD = /(?:^|\/)(?:warren|gatereeve)$/;
@@ -152,8 +152,9 @@ function wordsOf(text: string): Word[] {
 function commandKind(head: Word): CommandKind | null {
 	// A helper may be quoted (`"$DIR/scripts/dispatch.sh"`); warren and
 	// gatereeve must be bare words.
-	if (head.text.endsWith("/dispatch.sh")) return "dispatch";
-	if (head.text.endsWith("/wait-workflow.sh")) return "wait-workflow";
+	const file = head.text.split("/").pop();
+	if (file === "dispatch.sh") return "dispatch";
+	if (file === "wait-workflow.sh") return "wait-workflow";
 	if (head.quoted) return null;
 	if (head.text === "warren" || head.text === "gatereeve") return head.text;
 	return null;
