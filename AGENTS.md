@@ -362,7 +362,8 @@ name.
   and regenerates the matching `biome.jsonc` block with `--write`
 
 `gen:cli-ref:check` rides the same gate and holds the generated CLI
-reference in place.
+reference in place. `gen:plugins:check` rides it too and holds the
+generated plugin marketplace (see "Plugins" below) in place.
 
 `check:design-docs` also rides inside `lint` and enforces these rules:
 
@@ -440,6 +441,11 @@ Details on the additional checks:
 - **`gen:cli-ref:check`** (warren-1caf) — keeps `docs/cli-reference.md`
   in sync with the commander command definitions in `src/cli/main.ts`,
   the canonical CLI surface. Refresh with `bun run gen:cli-ref` and
+  commit the result. The check rides inside the `lint` gate.
+
+- **`gen:plugins:check`** (warren#32) keeps the committed plugin
+  marketplace (`.claude-plugin/`, `.agents/plugins/`, `plugins/`) in sync
+  with its source in `plugin-src/`. Refresh with `bun run gen:plugins` and
   commit the result. The check rides inside the `lint` gate.
 
 Biome's `noExcessiveCognitiveComplexity` rule (warren-d3a6, ceiling 15)
@@ -813,6 +819,29 @@ mutation from Phase 2.
 author had to work around a missing warren surface, and that list is
 the spec for warren's delivery mechanism. Add to it when you hit a new
 one. See [docs/design/extensions.md](docs/design/extensions.md).
+
+## Plugins
+
+This repository is also a plugin marketplace for Claude Code and Codex.
+Its source in `plugin-src/` uses GateReeve's layout:
+
+- `plugin-src/catalogs/` holds one marketplace catalog per harness.
+- `plugin-src/plugins/warren-coordinator/` holds one manifest directory
+  per harness and the shared skill tree.
+
+`bun run gen:plugins` writes the tree the harnesses install:
+`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json` and
+`plugins/`. Edit the source, never the generated tree. Commit both.
+
+The one plugin today is `warren-coordinator` (warren#32). Its `coordinator`
+skill teaches a session to run Warren workers through the CLI. See
+[docs/coordinator-skill.md](docs/coordinator-skill.md).
+
+`scripts/check-coordinator-plugin.ts` runs in `bun test`. It holds each
+command line in the skill and that doc to the commander program.
+
+`bun run smoke:coordinator-plugin --require-both` proves that both
+harnesses load the plugin. It runs locally.
 
 ## Golden snapshots
 

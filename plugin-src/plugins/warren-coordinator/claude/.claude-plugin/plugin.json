@@ -1,0 +1,19 @@
+{
+  "name": "warren-coordinator",
+  "displayName": "Warren Coordinator",
+  "version": "0.1.0",
+  "description": "Run Warren worker runs from a Claude Code or Codex session like sub-agents, through the warren CLI.",
+  "author": {
+    "name": "Warren"
+  },
+  "homepage": "https://github.com/TrentBrown/warren/blob/main/docs/coordinator-skill.md",
+  "repository": "https://github.com/TrentBrown/warren",
+  "license": "MIT",
+  "keywords": [
+    "warren",
+    "coordinator",
+    "agents",
+    "orchestration"
+  ],
+  "skills": "./skills/"
+}

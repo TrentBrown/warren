@@ -1,0 +1,20 @@
+{
+  "name": "warren",
+  "interface": {
+    "displayName": "Warren"
+  },
+  "plugins": [
+    {
+      "name": "warren-coordinator",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex/warren-coordinator"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "warren",
+  "owner": {
+    "name": "Warren"
+  },
+  "description": "Plugins for driving Warren from coding-agent sessions.",
+  "plugins": [
+    {
+      "name": "warren-coordinator",
+      "source": "./plugins/claude/warren-coordinator",
+      "description": "Run Warren worker runs from a Claude Code or Codex session like sub-agents, through the warren CLI."
+    }
+  ]
+}

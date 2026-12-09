@@ -1,0 +1,82 @@
+# Decision Scratchpad - tb-coordinator-skill
+
+**Feature start:** 2026-12-08
+
+Working record of decisions made during this feature's lifetime. Append entries
+across delivery branches and sessions. Triage at each PR boundary; promoted
+entries are appended to `decisions.md`.
+
+Each entry records **Answered by:** `human | agent`. Agent entries also record
+their alternatives and **Reversibility:**; goal runs publish them on the PR.
+
+## S1. Settle design review round 5 by judgment (2026-12-08)
+
+- **Context:** Design review rounds 3, 4 and 5 repeated one finding: the
+  mandate's "--json everywhere" should apply to `gatereeve warren dispatch`
+  and `answer`. Both commands refuse `--json` ("unknown option"). Round 5
+  also asked the Delivery section to list the `done` and `merged` reports.
+  A sixth round would park the run.
+- **Decision:** Approve the design with an autonomous-evaluator judgment:
+  both findings dispositioned `unsupported` with a mandate rebuttal that
+  addresses the goal and all seven constraints. The static check enforces
+  `--json` on every `warren` and `gatereeve warren status` line and refuses
+  it on the two GateReeve commands that would fail with it.
+- **Answered by:** agent
+- **Alternatives:** wrap the two GateReeve commands in a helper that takes
+  and drops `--json` (satisfies the wording, adds a misleading flag); drop
+  governed dispatch from the skill (breaks the goal); run round 6 and park.
+- **Reversibility:** A human can amend the design; the judgment is recorded
+  on the run with its evidence.
+
+## S2. Console origin without reading the client config (2026-12-08)
+
+- **Context:** D11 said the console origin falls back to the base URL that
+  `warren login` stored. That file, `~/.warren/client.json`, also holds the
+  token, and the skill's rules keep the token out of agent reads.
+- **Decision:** The skill uses `$WARREN_CONSOLE_URL`, else
+  `$WARREN_BASE_URL`, else asks the human once. It never reads the client
+  config.
+- **Answered by:** agent
+- **Alternatives:** read only `baseUrl` from the file (the agent still opens
+  a file with the token in it).
+- **Reversibility:** Skill text only.
+
+## S3. Gate guards for the plugin (2026-12-08)
+
+- **Context:** The plugin is Markdown, JSON and shell. Biome only covers
+  `src/` and `scripts/`.
+- **Decision:** The TypeScript scripts follow every repository gate; the
+  plugin files are held by `gen:plugins:check` (in `lint`) and the static
+  check (in `bun test`). The docs page is not added to the prose budget list.
+- **Answered by:** agent
+- **Alternatives:** add the new doc to `scripts/prose-budgets.json`.
+- **Reversibility:** Add the doc to the prose list later.
+
+## S4. Settle spec review round 1 by judgment (2026-12-08)
+
+- **Context:** Spec review round 1 repeated the two design-gate findings:
+  `--json` on `gatereeve warren dispatch` and `answer`, and the `done` and
+  `merged` manager reports.
+- **Decision:** Authorize implementation with an autonomous-evaluator
+  judgment that reuses the design gate's evidence and mandate rebuttal.
+- **Answered by:** agent
+- **Alternatives:** another spec round on the same facts.
+- **Reversibility:** A human can amend the spec; the judgment is on the run.
+
+## S5. Preflight signals corrected by running the CLI (2026-12-08)
+
+- **Context:** The spec's failure model said `warren doctor` exits 3 or 4 and
+  an old CLI prints a `usage_error` record. Running the CLI against a closed
+  port and the released 0.19.3 CLI showed: `doctor --json` exits 1 with
+  failed checks; `coordinator list --json` exits 3 or 4; the old CLI exits 2
+  with plain text and no JSON.
+- **Decision:** The skill's preflight runs `warren coordinator list --limit 1
+  --json` and reads its exit code (2, 3, 4), then `warren doctor --json` for
+  the failed checks. Spec amendment 1 records the corrected signals. The
+  skill also stopped telling the agent to look inside the GateReeve host
+  configuration for `ledgerRoot`; it asks the human, since the rules forbid
+  reading that file.
+- **Answered by:** agent
+- **Alternatives:** keep `doctor` as the only probe (misses the old-CLI
+  signal, which is exit 2 on the command itself).
+- **Reversibility:** Skill text and one spec amendment.
