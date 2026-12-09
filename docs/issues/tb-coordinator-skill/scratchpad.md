@@ -96,3 +96,25 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** a fifth spec round on the same readings; park.
 - **Reversibility:** A human can amend the spec or ask for a different
   reading; the judgment is on the run.
+
+## S7. Boundary review round 1 fixes (2026-12-08)
+
+- **Context:** Both reviewers failed round 1. Findings: a governed worker
+  is refused a `--parent` steer; the full read and the resume step left out
+  governed workflows in Claude Code; `dispatch_no_output` reported exit 1
+  while the helper exited with the CLI's code; the static check accepted an
+  unknown subcommand under a known group and `--output json` in place of
+  `--json`; no hosted-CI plan; and `auto-merge.yml` would arm a squash
+  auto-merge on an owner PR once it is marked ready.
+- **Decision:** Fix each in the skill, the helper and the check, with tests.
+  Add the `no-automerge` label to PR #33 before it is marked ready, so the
+  mandated end state stays a ready, unmerged PR. Bind the hosted `ci` job as
+  the required check (`validation.ciRequiredChecks`); the check commands and
+  their arguments stay the same across rounds. The dispatch race the Claude
+  reviewer rated low is fixed too: a CLI that exits right after spawning is
+  reported as spawned.
+- **Answered by:** agent
+- **Alternatives:** keep the PR in draft (the mandate's end state is a ready
+  PR); rely on the fork having no `AUTO_MERGE_APP_ID` (true today, but not a
+  guarantee).
+- **Reversibility:** Remove the label when the human wants auto-merge.

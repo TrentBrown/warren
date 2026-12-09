@@ -58,7 +58,12 @@ warren runs --parent "$CRD" --json         # the baseline: data.runs[], data.cur
 ```
 
 Keep `data.cursor` as `$CURSOR`. A lost cursor only repeats workers; it never
-misses one.
+misses one. Also reload the governed workflows this coordinator dispatched
+(section 3) and read each one's status before you report:
+
+```bash
+cat "${XDG_STATE_HOME:-$HOME/.local/state}/warren-coordinator/$CRD.workflows"
+```
 
 ## 3. Dispatch
 
@@ -142,10 +147,12 @@ Keep `data.cursor`. Do not sleep in a loop to wait.
 
 ## 5. On every return
 
-The change list tells you when to look. Report from a full read:
+The change list tells you when to look. Report from a full read of both
+kinds of worker, in both harnesses:
 
 ```bash
 warren runs --parent "$CRD" --json     # every worker, its attention, data.needsAttention
+gatereeve warren status "$WF" --json   # each governed workflow in $STATE/$CRD.workflows that has not ended
 ```
 
 Act on each worker's `attention`, in this order:
@@ -181,13 +188,26 @@ warren cancel "$RUN" --reason "$THEIR_EXACT_WORDS" --json
 ## 6. Steer
 
 Send the human's exact words on stdin from a quoted heredoc, so nothing is
-rewritten:
+rewritten. For your own workers:
 
 ```bash
 warren steer "$RUN" - --parent "$CRD" --kind guidance --json <<'EOF'
 <the human's exact words>
 EOF
 ```
+
+A governed worker is not tagged with your coordinator, so `--parent` is
+refused (`steer_not_coordinator_worker`). Steer its current workload run
+(`.lifecycle.workloads[-1].runId`) as the operator, naming yourself:
+
+```bash
+warren steer "$WORKLOAD_RUN" - --from "$CRD" --kind guidance --json <<'EOF'
+<the human's exact words>
+EOF
+```
+
+A decision for a governed worker usually belongs in its park answer
+(section 5), not a steer.
 
 Choose the kind:
 
@@ -205,13 +225,16 @@ Read the result:
 - Exit 1, `disposition: refused`: Warren refused the scope change and filed a
   grant request (`data.grantRequest`). Tell the human. Act only on their
   answer: a new dispatch with the wider brief, or a GateReeve amendment.
+- `error.code: steer_not_coordinator_worker` (409): the run is not your
+  worker; use the operator form above for a governed worker.
 - `error.code: state_transition_error` (409): this worker's harness reads
   steering only at spawn. Tell the human; offer to wait for it to finish, or
   to cancel and re-dispatch with their words in the new brief.
 
 ## 7. Report
 
-Each report comes from the full read in section 5. Plain lines, no padding:
+Each report comes from the full read in section 5: the worker list and the
+status of every active governed workflow. Plain lines, no padding:
 
 ```text
 <run or workflow> — <what happened> — needs: <the decision> — <PR or link>

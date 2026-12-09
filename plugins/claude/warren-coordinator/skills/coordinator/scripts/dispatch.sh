@@ -40,12 +40,18 @@ while :; do
 	if ! kill -0 "$pid" 2>/dev/null; then
 		wait "$pid"
 		code=$?
+		# The CLI may have printed the spawned record and then exited (a tail
+		# that fails just after the spawn): the run exists, so report it.
+		if grep -q '"stage":"spawned"' "$log"; then
+			grep -m 1 '"stage":"spawned"' "$log"
+			exit 0
+		fi
+		[ "$code" -eq 0 ] && code=1
 		if [ -s "$log" ]; then
 			tail -n 1 "$log"
 		else
-			printf '{"schema":"warren.cli/v1","type":"error","command":"run","exitCode":1,"error":{"code":"dispatch_no_output","message":"warren run exited with code %s and printed no record"}}\n' "$code"
+			printf '{"schema":"warren.cli/v1","type":"error","command":"run","exitCode":%s,"error":{"code":"dispatch_no_output","message":"warren run exited with code %s and printed no record"}}\n' "$code" "$code"
 		fi
-		[ "$code" -eq 0 ] && code=1
 		exit "$code"
 	fi
 	if [ "$elapsed" -ge "$timeout" ]; then

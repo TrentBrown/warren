@@ -73,6 +73,9 @@ export function loadCliSurface(): CliSurface {
 	const program = buildProgram(stubContext());
 	const commands = new Map<string, Set<string>>();
 	for (const entry of collectCommandReference(program)) {
+		// A group (`coordinator`) is not runnable; only its subcommands are, so
+		// an unknown subcommand under a known group cannot resolve to the group.
+		if (entry.isGroup) continue;
 		const flags = new Set<string>(entry.options.flatMap((opt) => flagsOf(opt.flags)));
 		for (const opt of entry.options) {
 			if (opt.flags.includes("--no-")) flags.add(opt.flags.match(/--no-[\w-]+/)?.[0] ?? "");
@@ -164,10 +167,6 @@ function flagWords(words: readonly string[]): string[] {
 	return words.filter((w) => /^--?[A-Za-z]/.test(w)).map((w) => w.split("=")[0] ?? w);
 }
 
-function hasJson(words: readonly string[]): boolean {
-	return words.includes("--json") || words.join(" ").includes("--output json");
-}
-
 function checkWarren(where: string, args: string[], surface: CliSurface): string[] {
 	const command = resolveCommand(args, surface);
 	if (command === null) return [`${where}: unknown warren command "${args.join(" ")}"`];
@@ -175,8 +174,7 @@ function checkWarren(where: string, args: string[], surface: CliSurface): string
 	const problems = flagWords(args)
 		.filter((flag) => !known.has(flag) && !surface.globalFlags.has(flag))
 		.map((flag) => `${where}: \`warren ${command}\` has no flag ${flag}`);
-	const meta = args.includes("--help") || args.includes("--version");
-	if (!meta && !hasJson(args)) problems.push(`${where}: \`warren ${command}\` without --json`);
+	if (!args.includes("--json")) problems.push(`${where}: \`warren ${command}\` without --json`);
 	return problems;
 }
 

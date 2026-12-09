@@ -80,7 +80,16 @@ describe("dispatch.sh", () => {
 		const dir = stubDir("warren", "exit 3");
 		const result = run("dispatch.sh", ["x"], dir);
 		expect(result.code).toBe(3);
-		expect(JSON.parse(result.out).error.code).toBe("dispatch_no_output");
+		const record = JSON.parse(result.out);
+		expect(record.error.code).toBe("dispatch_no_output");
+		expect(record.exitCode).toBe(3);
+	});
+
+	test("reports the spawned record when the CLI exits right after spawning", () => {
+		const dir = stubDir("warren", `echo '${SPAWNED}'\nexit 1`);
+		const result = run("dispatch.sh", ["x"], dir);
+		expect(result.code).toBe(0);
+		expect(result.out).toBe(`${SPAWNED}\n`);
 	});
 
 	test("times out with its own error record when nothing is spawned", () => {

@@ -73,6 +73,19 @@ describe("checkCoordinatorPlugin", () => {
 		]);
 	});
 
+	test("fails a planted unknown subcommand under the coordinator group", () => {
+		const root = copyTree();
+		plant(
+			root,
+			SKILL,
+			'warren coordinator show "$CRD" --json',
+			'warren coordinator view "$CRD" --json',
+		);
+		expect(checkCoordinatorPlugin(root, surface)).toEqual([
+			expect.stringMatching(/: unknown warren command "coordinator view/),
+		]);
+	});
+
 	test("fails a planted --json on a GateReeve dispatch line", () => {
 		const root = copyTree();
 		plant(root, SKILL, '--request-id "$REQ"', '--request-id "$REQ" --json');
@@ -114,9 +127,18 @@ describe("checkCommandLine", () => {
 		);
 	});
 
-	test("accepts --output json and a --help line without --json", () => {
-		expect(check("warren runs --output json")).toEqual([]);
-		expect(check("warren steer --help")).toEqual([]);
+	test("requires a literal --json, even with --output json or --help", () => {
+		expect(check("warren runs --output json")).toEqual(["doc.md:7: `warren runs` without --json"]);
+		expect(check("warren steer --help")).toEqual(["doc.md:7: `warren steer` without --json"]);
+	});
+
+	test("rejects an unknown subcommand under a known group", () => {
+		expect(check('warren coordinator shoe "$CRD" --json')).toEqual([
+			'doc.md:7: unknown warren command "coordinator shoe "$CRD" --json"',
+		]);
+		expect(check("warren coordinator --json")).toEqual([
+			'doc.md:7: unknown warren command "coordinator --json"',
+		]);
 	});
 
 	test("checks every warren segment of a pipeline", () => {
