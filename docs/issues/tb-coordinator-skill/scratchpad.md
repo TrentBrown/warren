@@ -80,3 +80,19 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** keep `doctor` as the only probe (misses the old-CLI
   signal, which is exit 2 on the command itself).
 - **Reversibility:** Skill text and one spec amendment.
+
+## S6. Spec reviews 2 to 4, and the amendment (2026-12-08)
+
+- **Context:** Rounds 2 and 3 found real gaps: no criterion for the
+  preflight, the plan's PR order, failed status reads, and the `done` and
+  `merged` reports. Round 4 left only the `--json` reading and a reading of
+  "review round 1" as the first planning review.
+- **Decision:** Fix the gaps (spec amendments 1 to 3, design change 1, plan
+  P8), open draft PR #33 before any boundary review, and record the
+  amendment with an autonomous-evaluator judgment that rebuts the two
+  readings. "Review round 1" with "check arguments stable across rounds"
+  names the boundary review, the only review that takes check arguments.
+- **Answered by:** agent
+- **Alternatives:** a fifth spec round on the same readings; park.
+- **Reversibility:** A human can amend the spec or ask for a different
+  reading; the judgment is on the run.

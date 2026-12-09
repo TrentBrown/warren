@@ -249,8 +249,8 @@ These are this run's own steps, from the mandate, not plugin behaviour:
   and check arguments the same across rounds.
 - Stop at a ready, unmerged pull request. No merge, release, deploy, Playpen
   or remote-host change.
-- At `ready-pr`, `parked`, `question`, `failed` or `blocked`, send the
-  manager thread a report with `t3_thread_send` (title, `STATE`, one or two
+- At `ready-pr`, `done`, `merged`, `parked`, `question`, `failed` or
+  `blocked`, send the manager thread a report with `t3_thread_send` (title, `STATE`, one or two
   lines, `NEEDS`, PR URL and head SHA). When the PR is ready, comment its link
   on warren#32, with no tailnet host and no secret.
 
@@ -274,3 +274,14 @@ These are this run's own steps, from the mandate, not plugin behaviour:
   real; only the trial (next issue in #21) proves the behaviour.
 
 ## Changes
+
+- **2026-12-08, change 1 (agent, with spec amendment 1).** Chosen shape
+  item 1 (Preflight) and D3 named `warren doctor` exits 3 and 4 and a
+  `usage_error` record. Running the CLI showed: `warren coordinator list
+  --limit 1 --json` exits 2 on a CLI without the coordinator commands (plain
+  text, no JSON record), 3 on an unreachable server and 4 on a rejected
+  token; `warren doctor --json` exits 1 and lists the failed checks. The
+  preflight runs `coordinator list` first and reads its exit code, then
+  `doctor --json` for the failed checks. The Delivery section's reports also
+  cover `done` and `merged` (all seven mandated states).
+

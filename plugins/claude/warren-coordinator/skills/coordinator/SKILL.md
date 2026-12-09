@@ -161,6 +161,11 @@ Governed workflows: `.workflow.status` `parked` is a `question`,
 `recorded-ready-pr` a `pr_ready`, `blocked-ci` a `failed`. `running`,
 `awaiting-ci`, `not-ready` and `cancelled` need nothing.
 
+A read that fails (a `warren` command exits non-zero, `gatereeve warren
+status` fails, `wait-workflow.sh` prints an `error` line) means that
+worker's or workflow's state is unknown. Report it, with the error, as
+needing the human.
+
 Answer a park only with the human's answer, in their exact words:
 
 ```bash
@@ -212,9 +217,9 @@ Each report comes from the full read in section 5. Plain lines, no padding:
 <run or workflow> — <what happened> — needs: <the decision> — <PR or link>
 ```
 
-When `data.needsAttention` is 0 and no governed workflow is `parked`,
-`recorded-ready-pr` or `blocked-ci`, say: "Nothing needs you. <N> workers
-running."
+When `data.needsAttention` is 0, no governed workflow is `parked`,
+`recorded-ready-pr` or `blocked-ci`, and no read failed, say: "Nothing needs
+you. <N> workers running."
 
 ## 8. T3 Code (only when its tools are present)
 

@@ -142,7 +142,10 @@ message, never a silent best effort:
   latest events with `warren tail <id> --no-follow --json` and offer wait,
   steer or cancel). It answers a park with `gatereeve warren answer <wf>
   --host-config <cfg> --option <id> --note <the human's exact words>` only on
-  the human's answer.
+  the human's answer. When a read fails (a `warren` command exits non-zero,
+  `gatereeve warren status` fails, or `wait-workflow.sh` prints an `error`
+  line), the skill reports that worker's or workflow's state as unknown,
+  with the error, as a line that needs the human.
 - **AC7. Steering.** The skill sends `warren steer <run> - --parent <id>
   --kind <kind> --json` with the human's exact words on stdin from a quoted
   heredoc. It states the kind rules: `answer` only with `--question` for a
@@ -161,8 +164,9 @@ message, never a silent best effort:
   Each report comes from a full read (`warren runs --parent <id> --json`
   plus `gatereeve warren status <wf> --json` per active workflow), lists
   every worker whose `attention` is non-empty whether or not it changed, and
-  says "Nothing needs you" only when `data.needsAttention` is 0 and no
-  governed workflow is `parked`, `recorded-ready-pr` or `blocked-ci`. Only when T3 Code's tools are present does it
+  says "Nothing needs you" only when `data.needsAttention` is 0, no governed
+  workflow is `parked`, `recorded-ready-pr` or `blocked-ci`, and no read in
+  that report failed. Only when T3 Code's tools are present does it
   add a console link `<console>/#/runs/<runId>` per run; nothing else depends
   on T3.
 - **AC9. The skill's commands stay true to the CLI.** `bun test` runs a check
@@ -182,6 +186,13 @@ message, never a silent best effort:
   the rules; and the smoke test. `docs/README.md` and the plugin's
   `README.md` link it. It names no tailnet host and no secret.
 
+- **AC11. Preflight.** Before it starts or resumes a coordinator, the skill
+  runs `warren coordinator list --limit 1 --json`. On exit 2 it stops and
+  points the human to the install doc (the CLI lacks the coordinator
+  commands). On exit 3 or 4 it stops and reports each failed check of
+  `warren doctor --json` (`name`, `message`, `hint`). It checks
+  `command -v gatereeve` before it offers governed dispatch.
+
 ## Rubric
 
 | # | Criterion | Pass | Fail | Evidence |
@@ -191,12 +202,13 @@ message, never a silent best effort:
 | R3 | AC3 identity and resume | SKILL.md has the start command, the ID report, the 3-step resume order, the ask-on-0-or-2+ rule, and the baseline commands with `--json` | A part missing, or a guess on ambiguity | SKILL.md section; static check |
 | R4 | AC4 dispatch and helper | SKILL.md has the brief template and both dispatch paths with the workflow file; `dispatch.sh` test covers spawned, early error, no output and timeout with the stated record and exit code, and never runs `warren cancel` | A path or helper case missing or wrong | SKILL.md; `dispatch.sh` test output |
 | R5 | AC5 waiting per harness | Claude Code background waits (parent and `wait-workflow.sh`) and Codex once-per-turn reads are stated with `--json` and cursor handling; `wait-workflow.sh` test covers change, timeout and failure with the stated output and exit code | Either harness missing, a sleep loop in Codex, no cursor, or a helper case wrong | SKILL.md section; `wait-workflow.sh` test output |
-| R6 | AC6 attention handling | All four reasons have an action; governed park fields named; answer only on the human's answer | A reason missing, or an unprompted answer | SKILL.md section |
+| R6 | AC6 attention handling | All four reasons have an action; governed park fields named; answer only on the human's answer; a failed read is reported as unknown with its error | A reason missing, or an unprompted answer | SKILL.md section |
 | R7 | AC7 steering rules | Exact-words stdin form, the three kind rules, ask-when-unsure, never scope change as guidance, refused and 409 handling | A rule missing | SKILL.md section |
-| R8 | AC8 rules, reporting, T3 | No merge/release/deploy/cancel/re-dispatch/answer without the human; full read before each report; "Nothing needs you" only on 0 attention and 0 governed workflows needing the human; T3 links only when T3 tools exist | One of them missing | SKILL.md section |
+| R8 | AC8 rules, reporting, T3 | No merge/release/deploy/cancel/re-dispatch/answer without the human; full read before each report; "Nothing needs you" only on 0 attention, 0 governed workflows needing the human and 0 failed reads; T3 links only when T3 tools exist | One of them missing | SKILL.md section |
 | R9 | AC9 drift check | Test passes on the tree and fails on each of the 4 planted defects (unknown flag, unknown command, missing `--json`, `--json` on a GateReeve dispatch line) naming file and line | Passes a planted defect or fails the clean tree | Test output |
 | R10 | AC10 doc | Doc has every listed topic, is linked from both places, and has no tailnet host or secret | A topic or link missing, or a host or secret present | Doc; grep |
 | R11 | Gates | `bun run check:all --bail` 12/12 on the candidate; no `src/` change | A gate red, or a `src/` change | Gate log; `git diff --stat` |
+| R12 | AC11 preflight | SKILL.md runs `warren coordinator list --limit 1 --json` first and states the action for exit 2 (install doc) and exits 3 or 4 (doctor's failed checks), then checks for `gatereeve`; the exit codes match a run of the CLI against a closed port and of the 0.19.3 CLI | A step missing, or an exit code that the CLI does not produce | SKILL.md section 1; recorded CLI runs in scratchpad S5 |
 
 ## Changes
 
@@ -210,3 +222,9 @@ Append spec amendments here. Do not remove or weaken original criteria.
   exits 2 with plain-text `unknown command 'coordinator'` and no JSON record.
   The two failure-model lines now name those observed signals. No criterion
   is removed or weakened.
+- **2026-12-08, amendment 2 (agent, in mandate).** Spec review round 2
+  found the failure model's preflight had no criterion. AC11 and R12 add it.
+- **2026-12-08, amendment 3 (agent, in mandate).** Spec review round 3
+  found no coordinator action for a failed status read. AC6, AC8, R6 and R8
+  now require it to be reported as unknown, and it blocks "Nothing needs
+  you".

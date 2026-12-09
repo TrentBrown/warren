@@ -23,7 +23,10 @@ and the doc true to the commander program. A harness smoke script proves
 both harnesses load the plugin under throwaway homes. Order: plugin source
 and generator, then the skill and helpers with their tests, then the static
 check, then the smoke script, then the doc and index links, then the gate
-run and the smoke run, then the PR.
+run and the smoke run. Draft PR #33 opened right after the first green
+gate, before spec review round 4 and before boundary review round 1. Every
+later review round runs against the open PR, with the same check arguments
+each round.
 
 ## Steps
 
@@ -45,6 +48,14 @@ run and the smoke run, then the PR.
 - **P7. Follow-ups.** File: `warren run --detach`; `warren questions`
   (list, show, answer); GateReeve dispatch passing `coordinatorId` (comment
   on TrentBrown/gatereeve#267).
+
+- **P8. PR and reports.** Push and open the PR before boundary review
+  round 1. Send the manager thread a `t3_thread_send` report at each of the
+  seven mandated states the run reaches: `ready-pr`, `done`, `merged`,
+  `parked`, `question`, `failed`, `blocked`. At `ready-pr`, comment the PR
+  link on warren#32 (no tailnet host, no secret). This run stops at a ready,
+  unmerged PR, so `merged` arrives only if the human later merges and tells
+  the run.
 
 ## Verification
 
