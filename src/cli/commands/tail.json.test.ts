@@ -308,11 +308,11 @@ describe("runTail --json (warren#22, warren#26)", () => {
 		const res = await runTail(context, { client }, { runId: "run-1", after: "5:9" });
 		expect(res.exitCode).toBe(3);
 		expect(records()).toEqual([
-			expect.objectContaining({ type: "error", exitCode: 3, cursor: "5:9" }),
+			expect.objectContaining({ type: "error", exitCode: 3, cursor: "0~9" }),
 		]);
 		const empty = capture();
 		await runTail(empty.context, { client }, { runId: "", after: "5:9" });
-		expect(empty.records()).toEqual([expect.objectContaining({ exitCode: 2, cursor: "5:9" })]);
+		expect(empty.records()).toEqual([expect.objectContaining({ exitCode: 2, cursor: "0~9" })]);
 	});
 
 	test("a-sigint-detach-ends-with-a-detached-result-and-exit-130", async () => {

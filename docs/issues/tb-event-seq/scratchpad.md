@@ -188,3 +188,16 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
     rejected the hosted mirrors as their replacement);
   - leave R13 to adjudication.
 - **Reversibility:** Verification configuration only.
+
+## S11. Normalize the --after value in tail records, as AC9 says (2026-12-09)
+
+- **Context:** Boundary round 4 (Codex) raised the low S3 deviation to
+  high: AC9 says a `tail` record with nothing emitted carries the `--after`
+  value normalized, and S3 echoed it as given.
+- **Decision:** Supersede S3. `tail` and the program-level error records
+  print the normalized cursor. For example, a legacy `5:9` prints as `0~9`;
+  both resume at the same position.
+- **Answered by:** agent
+- **Alternatives:** amend AC9 (needs a planning round past the hand-back
+  limit).
+- **Reversibility:** Two lines in `tail.ts` and `program-failure.ts`.

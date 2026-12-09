@@ -114,7 +114,7 @@ describe("reportProgramFailure", () => {
 			typo,
 		);
 		const records = out.chunks.map((c) => JSON.parse(c));
-		expect(records[0]).toMatchObject({ command: "tail", exitCode: 2, cursor: "3:7" });
+		expect(records[0]).toMatchObject({ command: "tail", exitCode: 2, cursor: "0~7" });
 		expect(records[1]).toMatchObject({ command: "tail", exitCode: 1, cursor: null });
 		expect(records[2]).not.toHaveProperty("cursor");
 	});

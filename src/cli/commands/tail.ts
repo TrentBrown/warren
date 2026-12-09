@@ -64,8 +64,8 @@ export async function runTail(
 	if (typeof start === "number") return { exitCode: start, runId: args.runId };
 
 	// Every terminal record carries the resume position, preflight failures
-	// included. A valid `--after` value is echoed as given.
-	const startText = start === null ? null : (args.after ?? formatCursor(start));
+	// included, as the `--after` value normalized (spec AC9).
+	const startText = start === null ? null : formatCursor(start);
 	const guard = await guardRemoteRun(context, deps.client, args.runId, deps.probeTimeoutMs, {
 		cursor: startText,
 	});
