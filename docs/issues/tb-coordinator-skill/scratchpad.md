@@ -294,3 +294,20 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** none worth keeping.
 - **Reversibility:** Script and test changes only.
+
+## S20. CI's coverage step was clipped by spawnSync's 1 MiB buffer (2026-12-09)
+
+- **Context:** After main (#34) merged in, the hosted `ci` job failed twice
+  with `check:coverage:ci exited with code 1`, no failing test, the floors
+  met and no bun summary. `scripts/check-coverage.ts` captures bun's output
+  with `spawnSync`, whose default `maxBuffer` is 1 MiB. CI prints a line per
+  test; with both PRs' tests the capture reached 1,057,925 bytes, the child
+  was killed, and the signal mapped to exit 1. Each PR alone stayed under.
+  Locally the same command passes (less output per test).
+- **Decision:** Fix it here: `maxBuffer` of 256 MiB, and a spawn error
+  (such as `ENOBUFS`) is named in the output instead of a bare exit 1. The
+  next PR to land on main would otherwise hit the same failure.
+- **Answered by:** agent
+- **Alternatives:** shorten test output; split the PR's tests; leave it for
+  a separate PR (main would stay one test away from a red CI).
+- **Reversibility:** One constant and one message in a repository script.

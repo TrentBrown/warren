@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+	BUN_TEST_MAX_BUFFER,
 	type CoverageBudgets,
 	type CoverageTotals,
 	checkBudgets,
@@ -12,6 +13,12 @@ import {
 	parseAllFilesRow,
 } from "./check-coverage.ts";
 import type { ExtensionPlan, RunCommand } from "./check-extensions.ts";
+
+describe("BUN_TEST_MAX_BUFFER", () => {
+	test("allows far more than the 1 MiB spawnSync default that clipped CI", () => {
+		expect(BUN_TEST_MAX_BUFFER).toBeGreaterThanOrEqual(64 * 1024 * 1024);
+	});
+});
 
 describe("loadBudgets", () => {
 	test("parses valid percentages", () => {

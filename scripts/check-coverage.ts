@@ -51,6 +51,14 @@ const COVERAGE_DIR = resolve(REPO_ROOT, "coverage");
 const JUNIT_DIR = resolve(REPO_ROOT, "test-results");
 const JUNIT_PATH = resolve(JUNIT_DIR, "junit.xml");
 
+/**
+ * Bytes of bun test output `spawnSync` may capture. Node's default (1 MiB)
+ * kills the child once CI's per-test lines pass it: the run then reports a
+ * signal exit with no bun summary, although every test passed (#33, where
+ * CI captured 1,057,925 bytes). 256 MiB leaves room for growth.
+ */
+export const BUN_TEST_MAX_BUFFER = 256 * 1024 * 1024;
+
 export interface CoverageBudgets {
 	functions: number;
 	lines: number;
@@ -224,9 +232,18 @@ function runBunTest(emitJUnit: boolean): {
 	// Bun writes both progress and the coverage table to stderr. Capture both
 	// streams as strings and tee them through so the user still sees live
 	// output, then parse from the buffered copy.
-	const result = spawnSync("bun", args, { cwd: REPO_ROOT, encoding: "utf8" });
+	const result = spawnSync("bun", args, {
+		cwd: REPO_ROOT,
+		encoding: "utf8",
+		maxBuffer: BUN_TEST_MAX_BUFFER,
+	});
 	const stdout = result.stdout ?? "";
-	const stderr = result.stderr ?? "";
+	// A spawn error (ENOBUFS, ENOENT) would otherwise surface only as a bare
+	// exit 1 with a clipped log; name it at the end of the output.
+	const spawnError = result.error
+		? `\ncheck-coverage: bun test spawn error: ${result.error.message}\n`
+		: "";
+	const stderr = `${result.stderr ?? ""}${spawnError}`;
 	// Do NOT write these buffers to the streams in-line here and then call
 	// process.exit(...) on the result later: process.exit does not wait for
 	// stream flushes, so a multi-MB buffer gets clipped and CI logs lose the
