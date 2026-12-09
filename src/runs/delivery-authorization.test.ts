@@ -207,7 +207,7 @@ describe("authorizeDelivery / revokeDeliveryAuthorization", () => {
 		const runId = await createRun();
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: now().toISOString(),
 			kind: "cancel.requested",
 			stream: "system",

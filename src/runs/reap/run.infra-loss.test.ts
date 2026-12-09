@@ -21,7 +21,7 @@ const SYNTH_MESSAGE = "agent exited 137 without emitting a terminal envelope";
 async function appendSynthesizedExit(ctx: Ctx, exitCode = 137): Promise<void> {
 	await ctx.repos.events.append({
 		runId: ctx.runId,
-		sandboxEventSeq: 1,
+		sourceSeq: 1,
 		ts: new Date().toISOString(),
 		kind: "agent_killed",
 		stream: "system",
@@ -29,7 +29,7 @@ async function appendSynthesizedExit(ctx: Ctx, exitCode = 137): Promise<void> {
 	});
 	await ctx.repos.events.append({
 		runId: ctx.runId,
-		sandboxEventSeq: 2,
+		sourceSeq: 2,
 		ts: new Date().toISOString(),
 		kind: "state_change",
 		stream: "system",
@@ -206,7 +206,7 @@ describe("reapRun infra-loss reclassification (warren-a757)", () => {
 	test("a model-authored provider error keeps provider_error even on a preempted pod", async () => {
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",

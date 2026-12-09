@@ -73,7 +73,7 @@ with `tail`:
 ```console
 $ warren run builder prj_1 -p "fix the flaky test" --json
 {"schema":"warren.cli/v1","type":"progress","command":"run","stage":"spawned","data":{"runId":"run_1","agent":"builder","project":"prj_1","sandboxId":"sbx_1"}}
-{"schema":"warren.cli/v1","type":"event","command":"run","runId":"run_1","cursor":"1:101","data":{"id":101,"runId":"run_1","seq":1,"ts":"2026-12-07T18:00:00.000Z","kind":"text","stream":"stdout","origin":null,"payload":{"text":"Reading the test"}}}
+{"schema":"warren.cli/v1","type":"event","command":"run","runId":"run_1","cursor":"1","data":{"id":101,"runId":"run_1","seq":1,"ts":"2026-12-07T18:00:00.000Z","kind":"text","stream":"stdout","origin":null,"payload":{"text":"Reading the test"}}}
 ...
 {"schema":"warren.cli/v1","type":"result","command":"run","data":{"runId":"run_1","state":"succeeded","failureReason":null,"prUrl":"https://github.com/o/r/pull/7"}}
 ```
@@ -84,24 +84,32 @@ Every `event` record carries `cursor`, and so does `tail`'s terminal record.
 Store the last one you saw and resume with it:
 
 ```console
-$ warren tail run_1 --json --after '42:9001.9002-1'
+$ warren tail run_1 --json --after 42
 ```
 
-- **The cursor is opaque.** It is usually `<seq>:<id>`. It grows while
-  events share a `seq` or arrive late. `--after <seq>` with a bare number
-  also works, like `--from-seq`.
-- **No gaps, no repeats.** Resuming emits each event exactly once. This
-  includes events that share a `seq`, in any order. It also includes events
-  stored late, after up to 16 newer events of the run.
-- **One accepted bound.** An event stored after 17 or more newer events of
-  its run would be missed. The server picks an event's `seq` with a read and
-  a later insert. Closing that gap needs a server change, which is tracked
-  separately.
+- **The cursor is opaque.** Today it is the decimal `seq` of the last
+  emitted event, for example `"42"`. Treat it as a string and pass it back
+  unchanged. `--after <seq>` with a bare number works the same as
+  `--from-seq`.
+- **No gaps, no repeats.** Resuming from a cursor `tail` printed emits each
+  later event exactly once, however many events were stored since, by both
+  the agent and Warren (steers, notices). Each event of a run has a unique
+  `seq`, assigned when it is stored, and events become visible in `seq`
+  order (warren#26). There is no window and no bound.
+- **Cursors from before warren#26.** Older versions printed cursors such as
+  `"42:9001.9002-1"`. `--after` still accepts them and keeps their promise:
+  it re-reads the 16 seqs below the cursor and skips the events the cursor
+  lists. While some of those listed events are still ahead, the printed
+  cursor has the form `"<seq>~<id>[.<id>...]"`. Pass it back like any other
+  cursor. Once the listed events are passed, cursors are bare again.
+- **The upgrade caveat.** The upgrade renumbers stored events that shared
+  a `seq` or were stored late, and only moves values up. So a cursor or
+  `since=` value from before the upgrade can repeat a few events once. It
+  also delivers late events that the old cursor had missed. It never skips
+  an event the old cursor covered.
 - **How it reads.** `tail` reads bounded pages
-  (`GET /runs/:id/events?since=&limit=`) instead of the server's follow
-  stream. It polls about once a second until the run is terminal, then once
-  more after one interval. The follow stream skips events that share a
-  `seq`, and bounded pages do not.
+  (`GET /runs/:id/events?since=&limit=`). It polls about once a second
+  until the run is terminal, then once more after one interval.
 - **How it ends.** A SIGINT detach ends with a `result` with
   `detached: true` and exit 130. A read failure ends with an `error` record
   that still carries `cursor`.

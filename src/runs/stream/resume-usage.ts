@@ -29,7 +29,7 @@ export interface BridgeUsage {
 
 /**
  * Build the bridge's usage accumulators, seeded from persisted usage rows
- * with `seq <= resumeSeq`. A fresh stream (`resumeSeq === 0`) reads nothing.
+ * whose sandbox seq (`source_seq`) is `<= resumeSeq`. A fresh stream (`resumeSeq === 0`) reads nothing.
  * Best-effort: a read failure logs and returns empty accumulators (the
  * pre-fix behavior), so accounting never blocks streaming.
  */
@@ -47,7 +47,8 @@ export async function seedResumeUsage(
 	try {
 		const rows = await repos.events.listUsageEvents([runId]);
 		for (const row of rows) {
-			if (row.sandboxEventSeq > resumeSeq) continue;
+			// `resumeSeq` is the sandbox cursor (`source_seq`, warren#26).
+			if (row.sourceSeq !== null && row.sourceSeq > resumeSeq) continue;
 			// Carry `origin` so the provenance gate (warren-6646) refuses the
 			// same agent-authored rows the live bridge refused.
 			const event: UsageEventInput = {

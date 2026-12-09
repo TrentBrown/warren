@@ -275,26 +275,26 @@ export const events = sqliteTable(
 	TABLE_NAMES.events,
 	{
 		id: integer("id").primaryKey({ autoIncrement: true }),
-		// ON DELETE CASCADE (warren-41b3) so a run's event transcript is
-		// removed with the run — including the cascade from a deleted
-		// project (runs.project_id ON DELETE CASCADE).
+		// ON DELETE CASCADE (warren-41b3): the transcript goes with its run (and project).
 		runId: text("run_id")
 			.notNull()
 			.references(() => runs.id, { onDelete: "cascade" }),
+		// The wire `seq`: Warren's per-run order, assigned at insert for every author and
+		// unique per run (warren#26, see EventsRepo.append); no longer the sandbox's seq.
 		sandboxEventSeq: integer("sandbox_event_seq").notNull(),
+		// The sandbox's own seq, on bridge rows only: the bridge's resume cursor (warren#26).
+		sourceSeq: integer("source_seq"),
 		ts: text("ts").notNull(),
 		kind: text("kind").notNull(),
 		stream: text("stream", { enum: EVENT_STREAMS }),
-		// Parse-boundary provenance (warren-5a07) — `"agent"` marks an
-		// unattributed line re-parsed off a transport the agent can write
-		// to; absent reads as warren-authored in the in-memory stream view.
-		// Nullable: historical rows predate the column and read as unknown
-		// — never fold NULL into a real bucket (mixed-semantics rule).
+		// Parse-boundary provenance (warren-5a07): `"agent"` marks an unattributed line
+		// re-parsed off an agent-writable transport. Nullable: historical rows read as
+		// unknown — never fold NULL into a real bucket (mixed-semantics rule).
 		origin: text("origin"),
 		payloadJson: text("payload_json", { mode: "json" }).notNull(),
 	},
 	(t) => [
-		index(INDEX_NAMES.eventsRunSeq).on(t.runId, t.sandboxEventSeq),
+		uniqueIndex(INDEX_NAMES.eventsRunSeq).on(t.runId, t.sandboxEventSeq),
 		index(INDEX_NAMES.eventsRunTs).on(t.runId, t.ts),
 		// warren-55cf: healer attempt history filters by kind + payload
 		// fingerprint at the SQL level; this keeps the kind scan bounded.

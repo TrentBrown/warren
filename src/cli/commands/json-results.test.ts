@@ -173,11 +173,11 @@ describe("plan run --json (warren#22)", () => {
 			"event",
 			"result",
 		]);
-		// Cursors are per child run: run-a's second event extends run-a's cursor only.
+		// Cursors are per child run: each is that child's bare seq (warren#26).
 		expect(all.slice(1, 4).map((r) => [r.runId, r.cursor])).toEqual([
-			["run-a", "1:10"],
-			["run-b", "1:11"],
-			["run-a", "2:10-1.12"],
+			["run-a", "1"],
+			["run-b", "1"],
+			["run-a", "2"],
 		]);
 		expect(all[4]?.data).toEqual({ planRunId: "plnr_1", state: "succeeded" });
 	});

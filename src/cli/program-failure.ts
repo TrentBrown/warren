@@ -71,7 +71,8 @@ export function reportProgramFailure(
 
 /**
  * `tail`'s error records always carry `cursor` (warren#22): the `--after`
- * value when it parses as a cursor, else null. Other commands carry none.
+ * value normalized, when it parses as a cursor, else null. Other commands
+ * carry none.
  */
 export function tailCursorField(
 	command: string,

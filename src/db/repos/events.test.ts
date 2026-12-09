@@ -47,7 +47,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 		) {
 			return events.append({
 				runId,
-				sandboxEventSeq: seq,
+				sourceSeq: seq,
 				ts: new Date(2026, 4, 8, 12, 0, seq).toISOString(),
 				kind,
 				stream,
@@ -73,7 +73,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			try {
 				const row = await events.append({
 					runId,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
 					kind: "tool_result",
 					stream: "stdout",
@@ -99,7 +99,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			try {
 				const row = await events.append({
 					runId,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
 					kind: "tool_result",
 					stream: "stdout",
@@ -136,7 +136,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				const literal = "text with \\u0000 escape";
 				const row = await events.append({
 					runId,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
 					kind: "text",
 					stream: "stdout",
@@ -207,14 +207,16 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			}
 		});
 
-		test("maxSeqForRun returns null when no events exist, else the max seq", async () => {
+		test("maxSeqForRun and maxSourceSeqForRun report the run and sandbox positions", async () => {
 			const { handle, events, runId } = await open();
 			try {
 				expect(await events.maxSeqForRun(runId)).toBeNull();
+				expect(await events.maxSourceSeqForRun(runId)).toBeNull();
 				await append(events, runId, 1);
 				await append(events, runId, 7);
 				await append(events, runId, 3);
-				expect(await events.maxSeqForRun(runId)).toBe(7);
+				expect(await events.maxSeqForRun(runId)).toBe(3);
+				expect(await events.maxSourceSeqForRun(runId)).toBe(7);
 			} finally {
 				await handle.close();
 			}
@@ -236,9 +238,9 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			const { handle, events, runId } = await open();
 			try {
 				await append(events, runId, 1, "text");
-				await append(events, runId, 4, "tool_result");
 				await append(events, runId, 2, "tool_use");
 				await append(events, runId, 3, "thinking");
+				await append(events, runId, 4, "tool_result");
 				const rows = await events.listToolEventsForRun(runId);
 				expect(rows.map((r) => [r.kind, r.sandboxEventSeq])).toEqual([
 					["tool_use", 2],
@@ -268,7 +270,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				const append1 = (seq: number, fingerprint: string, ts: string) =>
 					events.append({
 						runId,
-						sandboxEventSeq: seq,
+						sourceSeq: seq,
 						ts,
 						kind: "heal.dispatched",
 						payload: { fingerprint },
@@ -311,7 +313,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			try {
 				await events.append({
 					runId,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: "2026-05-01T00:00:00.000Z",
 					kind: "other.kind",
 					payload: { fingerprint: "fp-a" },
@@ -334,7 +336,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			try {
 				const row = await events.append({
 					runId,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: "2026-05-08T12:00:00.000Z",
 					kind: "system",
 					payload: {},
@@ -350,7 +352,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 			try {
 				const withOrigin = await events.append({
 					runId,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: "2026-05-08T12:00:00.000Z",
 					kind: "text",
 					origin: "agent",
@@ -358,7 +360,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				});
 				const withoutOrigin = await events.append({
 					runId,
-					sandboxEventSeq: 2,
+					sourceSeq: 2,
 					ts: "2026-05-08T12:00:01.000Z",
 					kind: "text",
 					payload: {},
@@ -385,7 +387,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				for (const [i, type] of types.entries()) {
 					await events.append({
 						runId,
-						sandboxEventSeq: i + 1,
+						sourceSeq: i + 1,
 						ts: new Date(2026, 4, 8, 12, 0, i).toISOString(),
 						kind: "state_change",
 						stream: "system",
@@ -396,7 +398,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				// wrong kind, wrong stream, and another run's envelope.
 				await events.append({
 					runId,
-					sandboxEventSeq: 100,
+					sourceSeq: 100,
 					ts: new Date(2026, 4, 8, 12, 1, 0).toISOString(),
 					kind: "state_change",
 					stream: "stdout",
@@ -404,7 +406,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				});
 				await events.append({
 					runId,
-					sandboxEventSeq: 101,
+					sourceSeq: 101,
 					ts: new Date(2026, 4, 8, 12, 1, 1).toISOString(),
 					kind: "text",
 					stream: "system",

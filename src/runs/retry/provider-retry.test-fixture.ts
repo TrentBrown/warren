@@ -125,7 +125,7 @@ export async function setup(
 	await repos.runs.finalize(run.id, "failed", new Date(), "provider_error");
 	await repos.events.append({
 		runId: run.id,
-		sandboxEventSeq: 1,
+		sourceSeq: 1,
 		ts: new Date().toISOString(),
 		kind: "reap.provider_error",
 		stream: "system",
@@ -176,10 +176,8 @@ async function buildRetryLineage(
 
 /** The lineage stamp `dispatchProviderRetry` appends to a retry's stream. */
 async function stampProviderRetry(repos: Repos, runId: string, fromRunId: string): Promise<void> {
-	const maxSeq = (await repos.events.maxSeqForRun(runId)) ?? 0;
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: maxSeq + 1,
 		ts: new Date().toISOString(),
 		kind: PROVIDER_RETRY_EVENTS.spawnRetry,
 		stream: "system",

@@ -88,7 +88,7 @@ describe("selective restore after a pass (sqlite file)", () => {
 			// ceiling but absent from the backup, so the restore must skip them.
 			await repos.events.append({
 				runId,
-				sandboxEventSeq: 50,
+				sourceSeq: 50,
 				ts: "2026-11-01T00:00:50.000Z",
 				kind: "stdout",
 				payload: { text: "between backup and pass" },
@@ -115,7 +115,7 @@ describe("selective restore after a pass (sqlite file)", () => {
 							seq += 1;
 							await repos.events.append({
 								runId,
-								sandboxEventSeq: seq,
+								sourceSeq: seq,
 								ts: new Date().toISOString(),
 								kind: "stdout",
 								payload: { text: "written after the backup" },

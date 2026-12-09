@@ -219,7 +219,7 @@ export interface BridgeRunStreamInput {
 export interface BridgeRunStreamResult {
 	/** Number of events written to the events table during the bridge run. */
 	readonly written: number;
-	/** Number of events skipped because their seq was at-or-below MAX(seq). */
+	/** Number of events skipped because their seq was at-or-below MAX(source_seq). */
 	readonly skipped: number;
 	/**
 	 * Number of events dropped without persistence: per-delta noise plus

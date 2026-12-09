@@ -54,6 +54,7 @@ describe("tailPlanRunEvents", () => {
 			id: seq,
 			runId,
 			sandboxEventSeq: seq,
+			sourceSeq: null,
 			ts: new Date(seq * 1000).toISOString(),
 			kind,
 			stream: null,
@@ -66,14 +67,14 @@ describe("tailPlanRunEvents", () => {
 		const { planRunId, runId } = await makePlanRunWithRun();
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "stdout",
 			payload: { line: "one" },
 		});
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: new Date().toISOString(),
 			kind: "stdout",
 			payload: { line: "two" },
@@ -97,7 +98,7 @@ describe("tailPlanRunEvents", () => {
 		const { planRunId, runId } = await makePlanRunWithRun();
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "stdout",
 			payload: { line: "history" },

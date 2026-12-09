@@ -304,7 +304,7 @@ describe("infra-lost run auto-retry (warren-4af7)", () => {
 		const cancelled = await h.run({});
 		await h.repos.events.append({
 			runId: cancelled.id,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: NOW.toISOString(),
 			kind: "cancel.requested",
 			stream: "system",

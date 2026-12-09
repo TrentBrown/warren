@@ -300,11 +300,11 @@ describe("steerRun", () => {
 		expect(payload.body).toBe("remember to lint");
 	});
 
-	test("audit event seq starts at MAX(seq) + 1 when prior events exist", async () => {
+	test("audit event takes the run's next seq after a sandbox event (warren#26)", async () => {
 		const runId = await createRunningRun();
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 7,
+			sourceSeq: 7,
 			ts: "2026-05-08T12:00:00Z",
 			kind: "text",
 			stream: "stdout",
@@ -320,7 +320,8 @@ describe("steerRun", () => {
 		const events = await repos.events.listByRun(runId);
 		const sent = events.find((e) => e.kind === "steer.sent");
 		expect(sent).toBeDefined();
-		expect(sent?.sandboxEventSeq).toBe(8);
+		expect(sent?.sandboxEventSeq).toBe(2);
+		expect(sent?.sourceSeq).toBeNull();
 	});
 
 	test("publishes the audit event to the broker for live tailers", async () => {

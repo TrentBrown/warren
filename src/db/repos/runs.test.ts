@@ -339,7 +339,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				await repo.finalize(row.id, "failed", new Date(), "never_started");
 				await events.append({
 					runId: row.id,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: "2026-05-08T13:00:00.000Z",
 					kind: "spawn_failed",
 					stream: "system",

@@ -5,7 +5,7 @@ import { appendOrDrop, MAX_CONSECUTIVE_APPEND_FAILURES, newAppendGuard } from ".
 
 const input: AppendEventInput = {
 	runId: "run_test",
-	sandboxEventSeq: 1,
+	sourceSeq: 1,
 	ts: "2026-05-08T12:00:01.000Z",
 	kind: "text",
 	payload: { seq: 1 },

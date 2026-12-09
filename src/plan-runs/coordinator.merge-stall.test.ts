@@ -189,7 +189,7 @@ describe("advancePlanRun — merge-stall warning (pl-92a3 step 7)", () => {
 		const seq = ((await h.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		await h.repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
+			sourceSeq: seq,
 			ts: NOW.toISOString(),
 			kind: "plan_run.merge_stalled",
 			stream: "system",

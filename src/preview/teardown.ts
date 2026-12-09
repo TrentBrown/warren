@@ -218,10 +218,8 @@ interface EmitTornDownInput {
 
 async function emitTornDownEvent(input: EmitTornDownInput): Promise<void> {
 	try {
-		const seq = ((await input.repos.events.maxSeqForRun(input.runId)) ?? 0) + 1;
 		const row = await input.repos.events.append({
 			runId: input.runId,
-			sandboxEventSeq: seq,
 			ts: input.now.toISOString(),
 			kind: PREVIEW_TORN_DOWN_EVENT_KIND,
 			stream: "system",

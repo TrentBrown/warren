@@ -1,9 +1,13 @@
 /**
  * Repository for the `events` table.
  *
- * Warren's events table is a write-through cache of burrow's stream (docs/design/runtime-and-supervisor.md). Each row carries the burrow-side `seq` so we can resume the stream
- * at MAX(sandbox_event_seq) + 1 after a warren restart mid-run, and so the UI
- * replays events in the same order burrow emitted them.
+ * A run's events come from two authors: the bridge stores the sandbox's stream
+ * (docs/design/runtime-and-supervisor.md), and Warren writers (steer, reap,
+ * watchdog, stamps, ...) append their own notices. `append` assigns every row
+ * the run's next `seq` (column `sandbox_event_seq`, the wire `seq`) at insert
+ * time, so `seq` is unique per run and rows become visible in increasing
+ * `seq` order (warren#26). The bridge's rows also keep the sandbox's own seq
+ * in `source_seq`, which is the bridge's resume cursor.
  */
 
 import { and, asc, desc, eq, gt, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
@@ -18,7 +22,11 @@ import type { DrizzleAdapter } from "./drizzle-adapter.ts";
 
 export interface AppendEventInput {
 	runId: string;
-	sandboxEventSeq: number;
+	/**
+	 * The sandbox's own event seq, set only by the bridge (warren#26). The
+	 * row's `seq` is never chosen by the caller: `append` assigns it.
+	 */
+	sourceSeq?: number | null;
 	ts: string;
 	kind: string;
 	stream?: EventStream | null;
@@ -50,6 +58,32 @@ function sanitizeNulBytes(value: unknown): unknown {
 	return value;
 }
 
+/**
+ * How many times `append` retries after losing the seq race to an insert
+ * from another process (in-process appends to one run are serialized, so
+ * they never race).
+ */
+export const APPEND_SEQ_ATTEMPTS = 8;
+
+/** The tail of each run's in-process append chain (warren#26). */
+const runAppendTails = new Map<string, Promise<unknown>>();
+
+/**
+ * Run `fn` after every earlier append to `runId` in this process settled.
+ * One chain per run; the entry is removed once its last append settles, so
+ * the map holds only runs with an append in flight.
+ */
+function withRunAppendLock<T>(runId: string, fn: () => Promise<T>): Promise<T> {
+	const previous = runAppendTails.get(runId) ?? Promise.resolve();
+	const result = previous.then(fn, fn);
+	const tail = result.catch(() => {});
+	runAppendTails.set(runId, tail);
+	void tail.then(() => {
+		if (runAppendTails.get(runId) === tail) runAppendTails.delete(runId);
+	});
+	return result;
+}
+
 export interface EventsRepoOptions {
 	/**
 	 * The env-value matcher for {@link scrubPersistedPayload}. Absent means
@@ -79,27 +113,53 @@ export class EventsRepo {
 	}
 
 	/**
-	 * Insert one event row. The payload is credential-scrubbed here, once,
-	 * before it reaches the database (warren#8): every caller, current and
-	 * future, stores the scrubbed payload, and the returned row (which callers
-	 * publish to the live broker) carries it too. See
-	 * {@link scrubPersistedPayload} for what is and is not redacted.
+	 * Insert one event row and assign it the run's next `seq` (warren#26).
+	 *
+	 * The seq is computed inside the INSERT (`max(seq) + 1` for the run).
+	 * Appends to one run are serialized within this process
+	 * ({@link withRunAppendLock}), so the Warren server never races itself
+	 * and every insert commits before the next one reads `max`. Across
+	 * processes, the unique `events_run_seq_idx` turns a lost race into a
+	 * no-op (`ON CONFLICT DO NOTHING`), which is retried; a Postgres insert
+	 * waits on the index for the winner to commit before it gives up. Either
+	 * way seq N+1 is only stored once N is visible: a `seq > k` reader never
+	 * later finds a row at or below k that it missed. Callers never pass a
+	 * seq.
+	 *
+	 * The payload is credential-scrubbed here, once, before it reaches the
+	 * database (warren#8): every caller, current and future, stores the
+	 * scrubbed payload, and the returned row (which callers publish to the
+	 * live broker) carries it too. See {@link scrubPersistedPayload} for what
+	 * is and is not redacted.
 	 */
 	async append(input: AppendEventInput): Promise<EventRow> {
 		const payload = scrubPersistedPayload(sanitizeNulBytes(input.payload), this.envSecretPattern());
-		return this.adapter.runReturningOne<EventRow>(
-			this.db
-				.insert(this.events)
-				.values({
-					runId: input.runId,
-					sandboxEventSeq: input.sandboxEventSeq,
-					ts: input.ts,
-					kind: input.kind,
-					stream: input.stream ?? null,
-					origin: input.origin ?? null,
-					payloadJson: payload,
-				})
-				.returning(),
+		return withRunAppendLock(input.runId, () => this.insertWithNextSeq(input, payload));
+	}
+
+	private async insertWithNextSeq(input: AppendEventInput, payload: unknown): Promise<EventRow> {
+		const e = this.events;
+		for (let attempt = 1; attempt <= APPEND_SEQ_ATTEMPTS; attempt += 1) {
+			const [row] = await this.adapter.runReturningAll<EventRow>(
+				this.db
+					.insert(e)
+					.values({
+						runId: input.runId,
+						sandboxEventSeq: sql`(SELECT coalesce(max(${sql.identifier("sandbox_event_seq")}), 0) + 1 FROM ${e} WHERE ${sql.identifier("run_id")} = ${input.runId})`,
+						sourceSeq: input.sourceSeq ?? null,
+						ts: input.ts,
+						kind: input.kind,
+						stream: input.stream ?? null,
+						origin: input.origin ?? null,
+						payloadJson: payload,
+					})
+					.onConflictDoNothing({ target: [e.runId, e.sandboxEventSeq] })
+					.returning(),
+			);
+			if (row !== undefined) return row;
+		}
+		throw new Error(
+			`events.append: no free seq for run ${input.runId} after ${APPEND_SEQ_ATTEMPTS} attempts`,
 		);
 	}
 
@@ -206,14 +266,29 @@ export class EventsRepo {
 	}
 
 	/**
-	 * Highest sandbox_event_seq we've persisted for a run, or null if none.
-	 * Used at warren startup to compute the resume offset for live runs
-	 * ("MAX(events.sandbox_event_seq) + 1", docs/design/runtime-and-supervisor.md).
+	 * Highest `seq` stored for a run, or null if none: the run's current
+	 * position across both authors (warren#26).
 	 */
 	async maxSeqForRun(runId: string): Promise<number | null> {
+		return this.maxColumnForRun(runId, this.events.sandboxEventSeq);
+	}
+
+	/**
+	 * Highest sandbox seq the bridge stored for a run (`source_seq`), or null
+	 * if none. The bridge's resume cursor: Warren-authored rows never move it
+	 * (warren#26), so a reconnect cannot skip sandbox events.
+	 */
+	async maxSourceSeqForRun(runId: string): Promise<number | null> {
+		return this.maxColumnForRun(runId, this.events.sourceSeq);
+	}
+
+	private async maxColumnForRun(
+		runId: string,
+		column: typeof this.events.sandboxEventSeq | typeof this.events.sourceSeq,
+	): Promise<number | null> {
 		const row = await this.adapter.pickOne<{ max: number | null }>(
 			this.db
-				.select({ max: sql<number | null>`max(${this.events.sandboxEventSeq})` })
+				.select({ max: sql<number | null>`max(${column})` })
 				.from(this.events)
 				.where(eq(this.events.runId, runId)),
 		);

@@ -83,14 +83,14 @@ describe("makePodWarningRunEventSink (warren-32f8)", () => {
 		}
 	});
 
-	test("advances seq off the run's existing events", async () => {
+	test("takes the run's next seq after existing events (warren#26)", async () => {
 		const handle = await withDb({ dialect: "sqlite" });
 		try {
 			const repos = createRepos(handle.db);
 			const runId = await openRun(repos);
 			await repos.events.append({
 				runId,
-				sandboxEventSeq: 41,
+				sourceSeq: 41,
 				ts: new Date().toISOString(),
 				kind: "text",
 				stream: "stdout",
@@ -101,7 +101,8 @@ describe("makePodWarningRunEventSink (warren-32f8)", () => {
 			await flush();
 			const rows = await repos.events.listByRun(runId);
 			const warning = rows.find((r) => r.kind === K8S_POD_WARNING_KIND);
-			expect(warning?.sandboxEventSeq).toBe(42);
+			expect(warning?.sandboxEventSeq).toBe(2);
+			expect(warning?.sourceSeq).toBeNull();
 			expect(warning?.payloadJson).toMatchObject({ reason: "FailedScheduling" });
 		} finally {
 			await handle.close();

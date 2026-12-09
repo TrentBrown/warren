@@ -167,7 +167,7 @@ describe("POST /alerts/heal", () => {
 		for (let i = 0; i < 600; i++) {
 			await repos.events.append({
 				runId,
-				sandboxEventSeq: 10_000 + i,
+				sourceSeq: 10_000 + i,
 				ts: `2099-01-01T00:00:00.${String(i).padStart(3, "0")}Z`,
 				kind: "heal.dispatched",
 				payload: { fingerprint: `fp-noise-${i}`, source: "sentry", title: "noise" },

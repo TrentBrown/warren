@@ -122,7 +122,7 @@ export function runningRunEvents(runId: string, startedMs: number): AppendEventI
 	const push = (kind: string, stream: AppendEventInput["stream"], payload: unknown): void => {
 		const seq = out.length + 1;
 		const ts = new Date(startedMs + seq * EVENT_SPACING_S * 1000).toISOString();
-		out.push({ runId, sandboxEventSeq: seq, ts, kind, stream, payload });
+		out.push({ runId, sourceSeq: seq, ts, kind, stream, payload });
 	};
 	push("agent_start", "system", { runtime: "claude-code", model: "claude-sonnet-4-5" });
 	push("state_change", "system", {
@@ -197,7 +197,7 @@ export function historyRunEvents(input: HistoryEventInput): AppendEventInput[] {
 	const push = (kind: string, stream: AppendEventInput["stream"], payload: unknown): void => {
 		const seq = out.length + 1;
 		const ts = new Date(input.startedMs + Math.round((span * seq) / 14)).toISOString();
-		out.push({ runId: input.runId, sandboxEventSeq: seq, ts, kind, stream, payload });
+		out.push({ runId: input.runId, sourceSeq: seq, ts, kind, stream, payload });
 	};
 	push("agent_start", "system", { runtime: "claude-code" });
 	for (let k = 0; k < 4; k++) {
@@ -251,8 +251,8 @@ export async function appendWithToolCalls(
 	events: readonly AppendEventInput[],
 ): Promise<number> {
 	for (const e of events) {
-		await repos.events.append(e);
-		await mirrorToolCall(repos, e);
+		const row = await repos.events.append(e);
+		await mirrorToolCall(repos, e, row.sandboxEventSeq);
 	}
 	return events.length;
 }
@@ -262,14 +262,14 @@ function str(value: unknown): string | null {
 }
 
 /** Mirror a tool_use / tool_result event into the `tool_calls` table. */
-async function mirrorToolCall(repos: Repos, e: AppendEventInput): Promise<void> {
+async function mirrorToolCall(repos: Repos, e: AppendEventInput, seq: number): Promise<void> {
 	const p = e.payload as Record<string, unknown>;
 	if (e.kind === "tool_use") {
 		const input = (p.input ?? {}) as Record<string, unknown>;
 		const file = str(input.file_path);
 		await repos.toolCalls.recordUse({
 			runId: e.runId,
-			seq: e.sandboxEventSeq,
+			seq,
 			ts: e.ts,
 			toolName: str(p.name),
 			command: str(input.command),

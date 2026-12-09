@@ -184,7 +184,7 @@ describe("reapRun governed delivery", () => {
 		await authorize(ctx, runId);
 		await ctx.repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "cancel.requested",
 			stream: "system",

@@ -201,7 +201,7 @@ describe("runWithReconnect bridge_stalled/bridge_recovered (warren-6376)", () =>
 		await repos.runs.markRunning(runId, new Date());
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "cancel.requested",
 			stream: "system",

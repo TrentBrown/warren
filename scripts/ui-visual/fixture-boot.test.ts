@@ -179,37 +179,47 @@ describe("bootFixture", () => {
 	});
 });
 
+/**
+ * Seeds two databases end to end (hundreds of rows each). Under coverage
+ * instrumentation on a loaded host this runs past bun's 5 s default.
+ */
+const SEED_TWICE_TIMEOUT_MS = 20_000;
+
 describe("seedFixtureDb", () => {
-	test("writes byte-identical rows on every seed", async () => {
-		const roots = await Promise.all([0, 1].map(() => mkdtemp(join(tmpdir(), "warren-fx-seed-"))));
-		try {
-			const dumps: string[] = [];
-			for (const root of roots) {
-				const project = join(tmpdir(), "warren-fx-seed-shared-path");
-				const result = await seedFixtureDb({
-					dbPath: join(root, "warren.db"),
-					seedsProjectPath: project,
-					plainProjectPath: project,
-				});
-				const db = await openDatabase({ path: join(root, "warren.db"), skipMigrations: true });
-				try {
-					const repos = createRepos(db);
-					const runs = await repos.runs.listByIds([
-						...Object.values(result.ids.runs),
-						...result.ids.telemetry.historyRunIds,
-					]);
-					const events = await repos.events.listByRun(result.ids.events.runId);
-					dumps.push(JSON.stringify({ ids: result.ids, runs, events }));
-				} finally {
-					await db.close();
+	test(
+		"writes byte-identical rows on every seed",
+		async () => {
+			const roots = await Promise.all([0, 1].map(() => mkdtemp(join(tmpdir(), "warren-fx-seed-"))));
+			try {
+				const dumps: string[] = [];
+				for (const root of roots) {
+					const project = join(tmpdir(), "warren-fx-seed-shared-path");
+					const result = await seedFixtureDb({
+						dbPath: join(root, "warren.db"),
+						seedsProjectPath: project,
+						plainProjectPath: project,
+					});
+					const db = await openDatabase({ path: join(root, "warren.db"), skipMigrations: true });
+					try {
+						const repos = createRepos(db);
+						const runs = await repos.runs.listByIds([
+							...Object.values(result.ids.runs),
+							...result.ids.telemetry.historyRunIds,
+						]);
+						const events = await repos.events.listByRun(result.ids.events.runId);
+						dumps.push(JSON.stringify({ ids: result.ids, runs, events }));
+					} finally {
+						await db.close();
+					}
 				}
+				expect(dumps[0]).toBe(dumps[1]);
+			} finally {
+				for (const root of roots) await rm(root, { recursive: true, force: true });
+				await rm(join(tmpdir(), "warren-fx-seed-shared-path"), { recursive: true, force: true });
 			}
-			expect(dumps[0]).toBe(dumps[1]);
-		} finally {
-			for (const root of roots) await rm(root, { recursive: true, force: true });
-			await rm(join(tmpdir(), "warren-fx-seed-shared-path"), { recursive: true, force: true });
-		}
-	});
+		},
+		SEED_TWICE_TIMEOUT_MS,
+	);
 });
 
 describe("FixtureBootHandle.stop", () => {

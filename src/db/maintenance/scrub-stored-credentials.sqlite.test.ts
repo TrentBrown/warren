@@ -69,7 +69,7 @@ describe("scrubStoredCredentials beside a live server (sqlite file)", () => {
 						seq += 1;
 						await serverEvents.append({
 							runId,
-							sandboxEventSeq: seq,
+							sourceSeq: seq,
 							ts: new Date().toISOString(),
 							kind: "stdout",
 							payload: { text: `live ${SHAPED_TOKEN}` },

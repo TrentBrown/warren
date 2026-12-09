@@ -112,7 +112,7 @@ describe.skipIf(!pgEnabled)("runMigrateToPostgres", () => {
 		});
 		await sourceRepos.events.append({
 			runId: run.id,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-14T00:00:00.000Z",
 			kind: "burrow.stream.line",
 			stream: "stdout",
@@ -120,7 +120,7 @@ describe.skipIf(!pgEnabled)("runMigrateToPostgres", () => {
 		});
 		await sourceRepos.events.append({
 			runId: run.id,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: "2026-05-14T00:00:01.000Z",
 			kind: "burrow.stream.line",
 			stream: "stdout",

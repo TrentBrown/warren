@@ -105,7 +105,7 @@ describe("GET /events", () => {
 		for (const e of events)
 			await repos.events.append({
 				runId: e.runId,
-				sandboxEventSeq: e.seq,
+				sourceSeq: e.seq,
 				ts: e.ts,
 				kind: e.kind,
 				stream: e.stream ?? null,

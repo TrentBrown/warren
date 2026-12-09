@@ -341,10 +341,8 @@ async function emitTimedOutEvent(
 	idleMs: number,
 	now: Date,
 ): Promise<void> {
-	const seq = ((await deps.repos.events.maxSeqForRun(run.id)) ?? 0) + 1;
 	const row = await deps.repos.events.append({
 		runId: run.id,
-		sandboxEventSeq: seq,
 		ts: now.toISOString(),
 		kind: WATCHDOG_TIMED_OUT_KIND,
 		stream: "system",

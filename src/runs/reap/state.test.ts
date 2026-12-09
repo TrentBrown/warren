@@ -65,7 +65,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// the warren-5165 no-output shape.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stdout",
@@ -95,7 +95,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// events.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "state_change",
 			stream: "system",
@@ -124,7 +124,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// credential fault.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stderr",
@@ -151,7 +151,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// not reclassify its own credential failure.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stderr",
@@ -178,7 +178,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// no_model_response, which reads as "the model said nothing".
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "error",
 			stream: "system",
@@ -203,7 +203,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// K8s entrypoint preflight refusal, zero model turns (was no_model_response).
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "error",
 			stream: "system",
@@ -233,7 +233,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// An agent PRINTING the message in stdout prose must not reclassify.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stdout",
@@ -256,7 +256,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 	test("matches the node-style spawn ENOENT shape as spawn_failed (warren-4e2a)", async () => {
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "error",
 			stream: "system",
@@ -281,7 +281,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// if some later system error line happens to match the pattern.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stdout",
@@ -289,7 +289,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		});
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: new Date().toISOString(),
 			kind: "error",
 			stream: "system",
@@ -317,7 +317,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// and the push pollutes the repo.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "error",
 			stream: "system",
@@ -356,7 +356,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// gated on the no-model-turn shape, same as the classifier.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stdout",
@@ -364,7 +364,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		});
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: new Date().toISOString(),
 			kind: "error",
 			stream: "system",
@@ -391,7 +391,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// credential-shaped failure into spawn_failed.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stderr",
@@ -417,7 +417,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// not no_model_response.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "tool_use",
 			stream: "stdout",
@@ -469,7 +469,7 @@ describe("reapRun failure-reason inference (warren-3c40 / warren-5165)", () => {
 		// output would now classify as no_model_response).
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stdout",

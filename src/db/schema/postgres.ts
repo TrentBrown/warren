@@ -203,7 +203,15 @@ export const events = pgTable(
 		runId: text("run_id")
 			.notNull()
 			.references(() => runs.id, { onDelete: "cascade" }),
+		// Warren's per-run event order, the wire `seq` (warren#26). Assigned by
+		// `EventsRepo.append` at insert time for every author, unique per run
+		// (`events_run_seq_idx`) and visible in increasing order. The name
+		// predates the change: it no longer holds the sandbox's own seq.
 		sandboxEventSeq: integer("sandbox_event_seq").notNull(),
+		// The sandbox's own event seq (warren#26): set only on rows the bridge
+		// stores, NULL on Warren-authored rows. The bridge resumes the sandbox
+		// stream from MAX(source_seq).
+		sourceSeq: integer("source_seq"),
 		ts: text("ts").notNull(),
 		kind: text("kind").notNull(),
 		stream: text("stream", { enum: EVENT_STREAMS }),
@@ -213,7 +221,7 @@ export const events = pgTable(
 		payloadJson: jsonb("payload_json").notNull(),
 	},
 	(t) => [
-		index(INDEX_NAMES.eventsRunSeq).on(t.runId, t.sandboxEventSeq),
+		uniqueIndex(INDEX_NAMES.eventsRunSeq).on(t.runId, t.sandboxEventSeq),
 		index(INDEX_NAMES.eventsRunTs).on(t.runId, t.ts),
 		// warren-55cf: healer attempt history filters by kind + payload
 		// fingerprint at the SQL level; this keeps the kind scan bounded.

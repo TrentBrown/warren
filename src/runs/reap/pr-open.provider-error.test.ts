@@ -25,7 +25,7 @@ const AUTO_OPEN = { enabled: true, token: "ghp_xyz", warrenBaseUrl: null } as co
 async function appendProviderErrorEvent(ctx: Ctx): Promise<void> {
 	await ctx.repos.events.append({
 		runId: ctx.runId,
-		sandboxEventSeq: 1,
+		sourceSeq: 1,
 		ts: new Date().toISOString(),
 		kind: "state_change",
 		stream: "system",

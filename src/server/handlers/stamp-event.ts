@@ -4,9 +4,8 @@
  * salvage stamp stop being two drifting copies — jscpd flagged the pair).
  *
  * Fire-and-log: a failed event write must not turn the request that triggered
- * it into a 500, so the error is logged (at `level`) and swallowed. The seq
- * is `maxSeqForRun + 1` read at write time; a collision with a concurrent
- * writer lands in the log, not the response.
+ * it into a 500, so the error is logged (at `level`) and swallowed. The
+ * events repo assigns the row's seq (warren#26).
  */
 
 import type { ServerDeps } from "../types.ts";
@@ -33,11 +32,9 @@ export async function stampRunSystemEvent(
 	input: StampRunEventInput,
 ): Promise<void> {
 	try {
-		const seq = ((await deps.repos.events.maxSeqForRun(input.runId)) ?? 0) + 1;
 		const now = (deps.now ?? (() => new Date()))();
 		await deps.repos.events.append({
 			runId: input.runId,
-			sandboxEventSeq: seq,
 			ts: now.toISOString(),
 			kind: input.kind,
 			stream: "system",

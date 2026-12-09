@@ -83,8 +83,7 @@ export async function pollRunInbox(input: PollRunInboxInput): Promise<PollRunInb
  * handed-to-the-harness, not acted-on-by-the-agent; a harness that drains and
  * drops still emits this (that class needs agent-side acknowledgement, which
  * no builtin runtime exposes today). One event per message keeps the
- * analytics `kind`-based queries simple. Seq allocation mirrors
- * `emitSteerEvent` in `./steer.ts`.
+ * analytics `kind`-based queries simple. The events repo assigns each seq.
  */
 async function emitSteerDeliveredEvents(
 	input: PollRunInboxInput,
@@ -92,12 +91,9 @@ async function emitSteerDeliveredEvents(
 ): Promise<void> {
 	if (messageIds.length === 0) return;
 	const now = input.now ?? (() => new Date());
-	let seq = (await input.repos.events.maxSeqForRun(input.runId)) ?? 0;
 	for (const messageId of messageIds) {
-		seq += 1;
 		const row = await input.repos.events.append({
 			runId: input.runId,
-			sandboxEventSeq: seq,
 			ts: now().toISOString(),
 			kind: "steer.delivered",
 			stream: "system",
