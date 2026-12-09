@@ -2,7 +2,7 @@
  * The coordinator skill's shell helpers (warren#32), run against stub
  * `warren` and `gatereeve` commands on PATH.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,6 +12,10 @@ const SCRIPTS = resolve(
 	"../plugin-src/plugins/warren-coordinator/shared/skills/coordinator/scripts",
 );
 const dirs: string[] = [];
+
+// Each case runs a real shell script that polls once a second; a loaded host
+// can push one past Bun's 5 s default.
+setDefaultTimeout(30_000);
 
 function stubDir(name: string, body: string): string {
 	const dir = mkdtempSync(join(tmpdir(), "coordinator-helpers-"));
@@ -44,7 +48,7 @@ describe("dispatch.sh", () => {
 				'case "$1" in cancel) touch "$STUB_DIR/cancelled";; esac',
 				`echo '${SPAWNED}'`,
 				"trap 'touch \"$STUB_DIR/stopped\"; exit 143' TERM",
-				"while :; do sleep 1; done",
+				"while :; do sleep 0.2; done",
 			].join("\n"),
 		);
 		const result = run(
@@ -58,7 +62,6 @@ describe("dispatch.sh", () => {
 			"run claude-code prj_1 -p brief --parent crd_1 --json",
 		);
 		expect(existsSync(join(dir, "cancelled"))).toBe(false);
-		Bun.sleepSync(1500);
 		expect(existsSync(join(dir, "stopped"))).toBe(true);
 	});
 

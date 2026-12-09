@@ -118,3 +118,18 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   PR); rely on the fork having no `AUTO_MERGE_APP_ID` (true today, but not a
   guarantee).
 - **Reversibility:** Remove the label when the human wants auto-merge.
+
+## S8. Rounds 3 and 4: close the drift-check parsing class (2026-12-08)
+
+- **Context:** Rounds 3 and 4 each found another shell form the drift check
+  parsed wrongly: words after a redirection, a command after an attached
+  `;`, and commands inside `$(…)` or behind `nohup` or `VAR=x`. None of
+  these forms appears in the skill or the doc today.
+- **Decision:** Fix the parser for those forms and make it fail closed: a
+  `warren` or `gatereeve` command the parser cannot attribute is reported,
+  never passed. Also give the helper tests a 30 s default timeout, after
+  one hit Bun's 5 s default under host load inside the verification runner.
+- **Answered by:** agent
+- **Alternatives:** a full shell parser dependency (a new runtime
+  dependency for a doc check).
+- **Reversibility:** Script and test changes only.
