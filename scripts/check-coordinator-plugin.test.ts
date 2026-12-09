@@ -9,8 +9,8 @@ import {
 	checkPackages,
 	extractCommandLines,
 	loadCliSurface,
-	shellSegments,
 } from "./check-coordinator-plugin.ts";
+import { shellSegments } from "./coordinator-plugin-shell.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const surface = loadCliSurface();
@@ -188,9 +188,39 @@ describe("checkCommandLine", () => {
 		]);
 	});
 
+	test("keeps the outer command's options after a substitution", () => {
+		expect(check("warren runs --json --changed-since $(cat cursor.txt) --bogus")).toEqual([
+			"doc.md:7: `warren runs` has no flag --bogus",
+		]);
+		expect(check('warren steers "$(cat run.txt)" --json')).toEqual([]);
+		expect(check("warren steers `cat run.txt` --nope --json")).toEqual([
+			"doc.md:7: `warren steers` has no flag --nope",
+		]);
+	});
+
+	test("does not count a comment's words as commands", () => {
+		expect(check("warren runs --json # warren runs lists workers")).toEqual([]);
+	});
+
+	test("reads &> and >| redirections and a path-invoked warren", () => {
+		expect(check("warren runs --json &>out.json --bogus")).toEqual([
+			"doc.md:7: `warren runs` has no flag --bogus",
+		]);
+		expect(check("warren runs --json >|out.json --nope")).toEqual([
+			"doc.md:7: `warren runs` has no flag --nope",
+		]);
+		expect(check("~/.local/bin/warren coordinator list --bogus --json")).toEqual([
+			"doc.md:7: `warren coordinator list` has no flag --bogus",
+		]);
+	});
+
 	test("fails closed on a warren command it cannot attribute", () => {
-		expect(check('echo "$(warren runs --bogus)"')).toEqual([
+		expect(check("ls run_* | xargs warren show --bogus")).toEqual([
 			"doc.md:7: a `warren` command the check cannot parse; write it as a plain command",
+		]);
+		expect(check('echo "$(warren runs --bogus)"')).toEqual([
+			"doc.md:7: `warren runs` has no flag --bogus",
+			"doc.md:7: `warren runs` without --json",
 		]);
 		expect(check("git clone https://github.com/TrentBrown/warren.git ~/src/warren")).toEqual([]);
 	});
