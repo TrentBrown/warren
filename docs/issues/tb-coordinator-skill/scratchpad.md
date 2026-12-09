@@ -193,3 +193,14 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** keep reading every body (false positives on steer
   messages); skip every body (round 8's false pass).
 - **Reversibility:** Script and test changes only.
+
+## S13. Round 10: quoted --json (2026-12-09)
+
+- **Context:** Round 10 found that a quoted `"--json"` reached the
+  `--json` checks still quoted, so `gatereeve warren dispatch … "--json"`
+  passed although the command refuses the flag.
+- **Decision:** The check removes quotes from every argument once, as the
+  shell does, before all flag and `--json` checks.
+- **Answered by:** agent
+- **Alternatives:** none worth keeping; the shell semantics are clear.
+- **Reversibility:** Script and test changes only.

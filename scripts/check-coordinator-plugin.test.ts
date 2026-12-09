@@ -140,7 +140,7 @@ describe("checkCommandLine", () => {
 
 	test("rejects an unknown subcommand under a known group", () => {
 		expect(check('warren coordinator shoe "$CRD" --json')).toEqual([
-			'doc.md:7: unknown warren command "coordinator shoe "$CRD" --json"',
+			'doc.md:7: unknown warren command "coordinator shoe $CRD --json"',
 		]);
 		expect(check("warren coordinator --json")).toEqual([
 			'doc.md:7: unknown warren command "coordinator --json"',
@@ -203,6 +203,15 @@ describe("checkCommandLine", () => {
 		expect(check("<dir>/scripts/dispatch.sh a p --json")).toEqual([
 			"doc.md:7: dispatch.sh adds --json itself",
 		]);
+	});
+
+	test("treats a quoted --json as --json", () => {
+		expect(
+			check('gatereeve warren dispatch p --host-config c --grant g --request-id r "--json"'),
+		).toEqual([
+			"doc.md:7: `gatereeve warren dispatch` refuses --json; it prints JSON lines itself",
+		]);
+		expect(check('warren runs "--json"')).toEqual([]);
 	});
 
 	test("checks a whole quoted option word", () => {

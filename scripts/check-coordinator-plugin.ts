@@ -94,12 +94,14 @@ function resolveCommand(words: readonly string[], surface: CliSurface): string |
 	return best;
 }
 
-/** The flags among the words, quoted or not (`"--reason=x"` is the flag `--reason`). */
+/** A word as the program receives it, without the quotes the shell removes. */
+function unquote(word: string): string {
+	return word.replace(/^["'](.*)["']$/, "$1");
+}
+
+/** The flags among the (unquoted) words: `--reason=x` is the flag `--reason`. */
 function flagWords(words: readonly string[]): string[] {
-	return words
-		.map((w) => w.replace(/^["']|["']$/g, ""))
-		.filter((w) => /^--?[A-Za-z]/.test(w))
-		.map((w) => w.split("=")[0] ?? w);
+	return words.filter((w) => /^--?[A-Za-z]/.test(w)).map((w) => w.split("=")[0] ?? w);
 }
 
 function checkWarren(where: string, args: string[], surface: CliSurface): string[] {
@@ -141,13 +143,16 @@ function checkGatereeve(where: string, args: string[]): string[] {
 export function checkCommandLine(entry: CommandLine, surface: CliSurface): string[] {
 	const where = `${entry.file}:${entry.line}`;
 	const line = classifyLine(entry.text);
+	// The words the program receives: the shell removes quotes, so `"--json"`
+	// is the flag `--json` for every check below.
+	const args = "args" in line ? line.args.map(unquote) : [];
 	switch (line.kind) {
 		case "warren":
-			return checkWarren(where, line.args, surface);
+			return checkWarren(where, args, surface);
 		case "gatereeve":
-			return checkGatereeve(where, line.args);
+			return checkGatereeve(where, args);
 		case "dispatch":
-			return checkDispatchHelper(where, line.args, surface);
+			return checkDispatchHelper(where, args, surface);
 		case "refused":
 			return [
 				`${where}: not a plain command (${line.reason}); write one bare warren or gatereeve command`,
