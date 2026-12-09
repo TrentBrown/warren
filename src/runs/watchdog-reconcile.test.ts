@@ -138,7 +138,7 @@ describe("tickWatchdog — terminal-reconcile net (warren-c433)", () => {
 		// reconciliation must NOT override the operator's cancel.
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-06-05T00:04:30Z",
 			kind: "cancel.requested",
 			stream: "system",
@@ -174,7 +174,7 @@ describe("tickWatchdog — terminal-reconcile net (warren-c433)", () => {
 		const runId = await seedRunningWithBurrow("2026-06-05T00:00:00Z");
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-06-05T00:00:20Z",
 			kind: "cancel.requested",
 			stream: "system",
@@ -289,7 +289,7 @@ describe("tickWatchdog — terminal-reconcile net (warren-c433)", () => {
 		const runId = await seedRunningWithBurrow("2026-06-05T00:00:00Z");
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-06-05T00:02:00Z",
 			kind: "stdin_hold_timeout",
 			stream: "system",
@@ -329,7 +329,7 @@ describe("tickWatchdog — terminal-reconcile net (warren-c433)", () => {
 		const runId = await seedRunningWithBurrow("2026-06-05T00:00:00Z");
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-06-05T00:02:00Z",
 			kind: "stdin_hold_timeout",
 			stream: "stdout",

@@ -284,10 +284,8 @@ async function emitRecoveryEvent(
 	classified: ClassifiedOutcome,
 	now: Date,
 ): Promise<void> {
-	const seq = ((await deps.repos.events.maxSeqForRun(run.id)) ?? 0) + 1;
 	const row = await deps.repos.events.append({
 		runId: run.id,
-		sandboxEventSeq: seq,
 		ts: now.toISOString(),
 		kind: FINALIZE_RECOVERY_KIND,
 		stream: "system",

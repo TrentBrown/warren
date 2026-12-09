@@ -109,7 +109,7 @@ describe("analytics GET bodies — __golden__ snapshots (warren-ea4e)", () => {
 		] as const) {
 			await repos.events.append({
 				runId,
-				sandboxEventSeq: seq,
+				sourceSeq: seq,
 				ts: "2026-08-07T00:04:00.000Z",
 				kind: "budget.exceeded",
 				stream: "system",

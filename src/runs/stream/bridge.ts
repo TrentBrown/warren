@@ -63,7 +63,9 @@ export async function bridgeRunStream(input: BridgeRunStreamInput): Promise<Brid
 		else input.signal.addEventListener("abort", onAbort, { once: true });
 	}
 
-	const resumeSeq = (await repos.events.maxSeqForRun(runId)) ?? 0;
+	// The sandbox's own position (warren#26): Warren-authored rows leave
+	// `source_seq` NULL, so they never move this cursor.
+	const resumeSeq = (await repos.events.maxSourceSeqForRun(runId)) ?? 0;
 
 	// Runtime-provider seam (warren-1f56, warren-1fce). The bridge's backend
 	// touchpoints — the event stream, the run-state poller, and the budget-cap
@@ -253,7 +255,7 @@ export async function bridgeRunStream(input: BridgeRunStreamInput): Promise<Brid
 				repos.events,
 				{
 					runId,
-					sandboxEventSeq: event.seq,
+					sourceSeq: event.seq,
 					ts: toIsoString(event.ts),
 					kind: event.kind,
 					stream: normalizeStream(event.stream),

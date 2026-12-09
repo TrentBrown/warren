@@ -1,32 +1,31 @@
 /**
- * The resumable event cursor for `warren tail` (warren#22).
+ * The resumable event cursor for `warren tail` (warren#22, warren#26).
  *
- * Two facts about stored run events shape it:
+ * A run's event `seq` is unique and assigned at insert, and rows become
+ * visible in increasing `seq` order (warren#26). So "every event after seq
+ * N" is a lossless position, and the cursor this version prints is the bare
+ * decimal `seq` of the last emitted event: `"<seq>"`. Readers treat it as
+ * opaque.
  *
- *   - `seq` is not unique per run. Sandbox events keep the sandbox's own
- *     `seq`, while warren-authored events (`steer.sent`, stamps) take
- *     `max(seq)+1` at write time, so a steer usually collides with the
- *     agent's next event.
- *   - A row can be committed late: its writer reads `max(seq)` one database
- *     round trip before the insert, so newer rows may already be stored.
+ * Two other forms exist only to carry cursors from before warren#26 across
+ * the upgrade without loss:
  *
- * The cursor therefore names the highest emitted `seq` plus the id of every
- * emitted event within the last {@link CURSOR_WINDOW} seqs:
- * `"<seq>:<id>[.<id>...]"`. Readers treat it as opaque. Resuming asks for
- * every event after `seq - WINDOW - 1` and drops events below the window
- * and events whose id the cursor holds, so ties (in any arrival order) and
- * late rows inside the window are emitted exactly once. A row committed
- * after WINDOW or more newer seqs were stored would be missed; that bound is
- * part of the documented contract.
- *
- * A bare `"<seq>"` (from `--after <seq>`) means "every event after this
- * seq", the same as `--from-seq`.
+ *   - **Legacy** `"<seq>:<part>[.<part>...][/<floor>]"` (#22): a part is
+ *     `<id>` for an event at `seq` or `<id>-<offset>` for one `offset` seqs
+ *     below. Resuming reads every event after `max(floor, seq - 17)` and
+ *     skips the listed ids, exactly the window #22 promised. Event ids are
+ *     unchanged by the upgrade and `seq` values only moved up, so that read
+ *     still returns every event the legacy cursor had not emitted.
+ *   - **Transitional** `"<seq>~<id>[.<id>...]"`: after an event emitted from
+ *     a legacy read, the listed ids not yet passed still need skipping.
+ *     Resuming reads every event after `seq` and skips those ids. Once the
+ *     read passes them all, the cursor is bare again.
  */
 
 import { ValidationError } from "../core/errors.ts";
 
-/** How many seqs below the newest emitted one the cursor still covers. */
-export const CURSOR_WINDOW = 16;
+/** The #22 window: a legacy cursor covered the 16 seqs below its own. */
+const LEGACY_WINDOW = 16;
 
 /** The subset of a run event the cursor reads. */
 export interface CursorEvent {
@@ -35,14 +34,12 @@ export interface CursorEvent {
 }
 
 /**
- * A parsed cursor. Events with `seq <= floor` are covered outright (a bare
- * `--after <seq>` sets it); `events` holds the emitted events inside the
- * window above `max(floor, seq - CURSOR_WINDOW - 1)`.
+ * A parsed cursor: every event with `seq <= after` is covered, and so is
+ * every event whose id is in `skip`. `after` is -1 for "from the start".
  */
 export interface TailCursor {
-	readonly seq: number;
-	readonly floor: number;
-	readonly events: readonly CursorEvent[];
+	readonly after: number;
+	readonly skip: readonly number[];
 }
 
 const NON_NEGATIVE_INT = /^(0|[1-9][0-9]*)$/;
@@ -53,51 +50,65 @@ function parseNonNegativeInt(text: string): number | null {
 	return Number.isSafeInteger(value) ? value : null;
 }
 
-/** Highest covered seq below the window: everything at or below it is covered. */
-function lowerBound(cursor: TailCursor): number {
-	return Math.max(cursor.floor, cursor.seq - CURSOR_WINDOW - 1);
-}
-
-/**
- * Render a cursor as its opaque string form: `<seq>` for a bare cursor,
- * else `<seq>:<part>[.<part>...]` where a part is `<id>` for an event at
- * `seq` or `<id>-<offset>` for one `offset` seqs below it, plus `/<floor>`
- * while a bare floor still sits inside the window.
- */
+/** Render a cursor as its opaque string form: `<seq>`, or `<seq>~<ids>` while ids remain. */
 export function formatCursor(cursor: TailCursor): string {
-	if (cursor.events.length === 0) return String(cursor.floor);
-	const parts = cursor.events.map((e) => {
-		const offset = cursor.seq - e.seq;
-		return offset === 0 ? String(e.id) : `${e.id}-${offset}`;
-	});
-	const floor = cursor.floor >= 0 ? `/${cursor.floor}` : "";
-	return `${cursor.seq}:${parts.join(".")}${floor}`;
+	const after = String(Math.max(cursor.after, 0));
+	return cursor.skip.length === 0 ? after : `${after}~${cursor.skip.join(".")}`;
 }
 
-function parseCursorPart(seq: number, part: string): CursorEvent | null {
-	const [idText, offsetText, ...rest] = part.split("-");
-	const id = parseNonNegativeInt(idText ?? "");
-	const offset = offsetText === undefined ? 0 : parseNonNegativeInt(offsetText);
-	if (id === null || offset === null || rest.length > 0) return null;
-	if (offset > CURSOR_WINDOW || offset > seq) return null;
-	return { id, seq: seq - offset };
+/** The ids of a legacy cursor's parts, or null when a part is malformed. */
+function parseLegacyParts(seq: number, partsText: string, floor: number): number[] | null {
+	const ids: number[] = [];
+	for (const part of partsText.split(".")) {
+		const [idText, offsetText, ...rest] = part.split("-");
+		const id = parseNonNegativeInt(idText ?? "");
+		const offset = offsetText === undefined ? 0 : parseNonNegativeInt(offsetText);
+		if (id === null || offset === null || rest.length > 0) return null;
+		if (offset > LEGACY_WINDOW || offset > seq || seq - offset <= floor) return null;
+		ids.push(id);
+	}
+	return ids;
 }
 
-/**
- * Parse a `--after` value: a cursor a `--json` record reported, or a bare
- * `<seq>`. Anything else is a usage error, never "from the start".
- */
-export function parseCursor(text: string): TailCursor {
-	const [seqText, tail, ...rest] = text.split(":");
-	const seq = parseNonNegativeInt(seqText ?? "");
-	if (seq === null || rest.length > 0) throw invalidCursor(text);
-	if (tail === undefined) return { seq, floor: seq, events: [] };
+/** A legacy #22 cursor: read after its window bound, skipping its ids. */
+function parseLegacy(seq: number, tail: string): TailCursor | null {
 	const [partsText, floorText, ...more] = tail.split("/");
 	const floor = floorText === undefined ? -1 : parseNonNegativeInt(floorText);
-	if (floor === null || floor >= seq || more.length > 0) throw invalidCursor(text);
-	const events = (partsText ?? "").split(".").map((part) => parseCursorPart(seq, part));
-	if (events.some((e) => e === null || e.seq <= floor)) throw invalidCursor(text);
-	return { seq, floor, events: events as CursorEvent[] };
+	if (floor === null || floor >= seq || more.length > 0) return null;
+	const ids = parseLegacyParts(seq, partsText ?? "", floor);
+	if (ids === null) return null;
+	return { after: Math.max(floor, seq - LEGACY_WINDOW - 1, -1), skip: ids };
+}
+
+/** A transitional cursor: read after `seq`, skipping the listed ids. */
+function parseTransitional(seq: number, idsText: string): TailCursor | null {
+	const ids = idsText.split(".").map(parseNonNegativeInt);
+	if (ids.some((id) => id === null)) return null;
+	return { after: seq, skip: ids as number[] };
+}
+
+/**
+ * Parse a `--after` value: a cursor a `--json` record reported (bare,
+ * transitional or legacy), or a bare `<seq>`. Anything else is a usage
+ * error, never "from the start".
+ */
+export function parseCursor(text: string): TailCursor {
+	const parsed = parseCursorForm(text);
+	if (parsed === null) throw invalidCursor(text);
+	return parsed;
+}
+
+/** Pick the form by its separator (`:` legacy, `~` transitional, none bare), then parse it. */
+function parseCursorForm(text: string): TailCursor | null {
+	const legacy = text.split(":");
+	const transitional = text.split("~");
+	if (legacy.length > 2 || transitional.length > 2) return null;
+	if (legacy.length === 2 && transitional.length === 2) return null;
+	const [seqText, rest] = legacy.length === 2 ? legacy : transitional;
+	const seq = parseNonNegativeInt(seqText ?? "");
+	if (seq === null) return null;
+	if (rest === undefined) return bareCursor(seq);
+	return legacy.length === 2 ? parseLegacy(seq, rest) : parseTransitional(seq, rest);
 }
 
 function invalidCursor(text: string): ValidationError {
@@ -109,38 +120,33 @@ function invalidCursor(text: string): ValidationError {
 
 /** A bare cursor: every event after `seq` (`--after <seq>`, `--from-seq`). */
 export function bareCursor(seq: number): TailCursor {
-	return { seq, floor: seq, events: [] };
+	return { after: seq, skip: [] };
 }
 
 /**
- * The `since` value to request (the server returns `seq > since`) so the
- * window is re-read. `undefined` means "from the start".
+ * The `since` value to request (the server returns `seq > since`).
+ * `undefined` means "from the start".
  */
 export function sinceForCursor(cursor: TailCursor | null): number | undefined {
-	if (cursor === null) return undefined;
-	const since = lowerBound(cursor);
-	return since >= 0 ? since : undefined;
+	if (cursor === null || cursor.after < 0) return undefined;
+	return cursor.after;
 }
 
 /** True when the reader positioned at `cursor` already emitted (or passed) `event`. */
 export function isCovered(cursor: TailCursor | null, event: CursorEvent): boolean {
 	if (cursor === null) return false;
-	if (event.seq <= lowerBound(cursor)) return true;
-	return cursor.events.some((e) => e.id === event.id);
+	return event.seq <= cursor.after || cursor.skip.includes(event.id);
 }
 
 /**
- * The cursor after emitting `event`. The window slides to the highest seq
- * seen and keeps only the events still inside it.
+ * The cursor after the reader reached `event` in `seq` order, whether it
+ * emitted it or skipped it as covered. Everything up to `event.seq` is now
+ * behind the reader, and a skipped id it passed no longer needs skipping.
  */
 export function advanceCursor(cursor: TailCursor | null, event: CursorEvent): TailCursor {
-	const seq = cursor === null ? event.seq : Math.max(cursor.seq, event.seq);
-	// A bare floor matters only while it sits inside the window; below it,
-	// the window bound covers the same events, so drop it (-1 = none).
-	const prev = cursor === null ? -1 : cursor.floor;
-	const floor = prev > seq - CURSOR_WINDOW - 1 ? prev : -1;
-	const lower = Math.max(floor, seq - CURSOR_WINDOW - 1);
-	const prior = cursor === null ? [] : cursor.events;
-	const events = [...prior.filter((e) => e.id !== event.id), { id: event.id, seq: event.seq }];
-	return { seq, floor, events: events.filter((e) => e.seq > lower) };
+	if (cursor === null) return bareCursor(event.seq);
+	return {
+		after: Math.max(cursor.after, event.seq),
+		skip: cursor.skip.filter((id) => id !== event.id),
+	};
 }

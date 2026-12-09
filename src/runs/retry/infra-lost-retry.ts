@@ -260,10 +260,8 @@ export function createInfraLostRetryHook(input: CreateInfraLostRetryHookInput): 
 	const spawnRunFn = input.spawnRunFn ?? spawnRun;
 	const now = input.now ?? (() => new Date());
 	const emitSystem = async (runId: string, kind: string, payload: unknown): Promise<void> => {
-		const seq = ((await input.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		const row = await input.repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
 			ts: now().toISOString(),
 			kind,
 			stream: "system",

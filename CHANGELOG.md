@@ -91,7 +91,48 @@ Releases **0.9.10 and earlier** live in
   exported. See "Scrubbing events stored before credential redaction" in
   `docs/operations.md` for the backup, dry run and selective rollback.
 
+### Changed
+
+- **`warren tail` cursors are a bare `seq`, with no bound (warren#26).** The
+  `cursor` on `tail`, `run` and `plan run` `--json` event records, and on
+  `tail`'s terminal record, is now the decimal `seq` of the last emitted
+  event (for example `"42"`), not `<seq>:<id>[...]`. Resuming emits every
+  later event exactly once. The 16-event window and its bound are gone, and
+  so is the `tail_page_stall` error. Cursors printed by earlier versions
+  still work with `--after` and keep their window: while their listed events
+  remain ahead, cursors take the form `<seq>~<id>[.<id>...]`. The record
+  shapes are unchanged; `cursor` is still an opaque string. Coordinators
+  that parse the cursor instead of passing it back need updating.
+
 ### Fixed
+
+- **Run events have one order per run, and the follow streams lose
+  nothing (warren#26).**
+  - `seq` was the sandbox's own number for agent events and `max(seq) + 1`
+    for Warren's (steers, stamps, reap, watchdog notices), so a steer
+    usually shared a `seq` with the agent's next event.
+  - `GET /runs/:id/events?follow=1`, the plan-run follow stream and so
+    `warren run`, `warren plan run` and the console dropped one of the two.
+  - A Warren event stored late could be missed by any `since=` reader.
+  - A reconnecting bridge could skip agent events after a Warren event.
+
+  Now Warren assigns every event the run's next `seq` when it is stored. It
+  is unique per run (a unique index on both SQLite and Postgres), and events
+  become visible in `seq` order. The follow streams read the table after
+  the last event they sent and use the broker only as a wake-up. They also
+  poll once a second for events nobody published, and drain on close. The
+  bridge resumes from the sandbox's own position, now stored in a new
+  `events.source_seq` column.
+
+  **Migration:** 0061 (SQLite) / 0056 (Postgres) adds `source_seq` (filled
+  for agent rows) and renumbers each run's events in storage order with a
+  running maximum. Runs without ties or late events keep every value, and
+  no value moves down, so a `since=` position from before the upgrade can
+  repeat a few events once but does not skip any. The renumbering is one
+  pass over `events`, applied at boot before the server starts. Replace
+  the running Warren rather than overlap it (the K8s manifest already uses
+  `Recreate`), and do not run an older Warren against the upgraded
+  database.
 
 - **Credentials stay out of the workspace.** The claude-code adapter wrote
   the forwarded OAuth credential and a generated

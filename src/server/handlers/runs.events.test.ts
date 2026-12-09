@@ -35,7 +35,7 @@ describe("GET /runs/:id/events — NDJSON tail", () => {
 		});
 		await repos.events.append({
 			runId: run.id,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-08T12:00:00Z",
 			kind: "tool_use",
 			stream: "stdout",
@@ -43,7 +43,7 @@ describe("GET /runs/:id/events — NDJSON tail", () => {
 		});
 		await repos.events.append({
 			runId: run.id,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: "2026-05-08T12:00:01Z",
 			kind: "tool_result",
 			stream: "stdout",
@@ -199,7 +199,7 @@ describe("GET /runs/:id/events — concurrency caps", () => {
 		});
 		await repos.events.append({
 			runId: run.id,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-08T12:00:00Z",
 			kind: "tool_use",
 			stream: "stdout",
@@ -356,7 +356,7 @@ describe("GET /runs/:id/events — follow-by-default on live runs (warren-7bff)"
 		});
 		await repos.events.append({
 			runId: run.id,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-08T12:00:00Z",
 			kind: "tool_use",
 			stream: "stdout",
@@ -417,7 +417,7 @@ describe("GET /runs/:id/events — follow-by-default on live runs (warren-7bff)"
 			// the pre-fix behavior closed the stream after the replay.
 			const row = await repos.events.append({
 				runId,
-				sandboxEventSeq: 2,
+				sourceSeq: 2,
 				ts: "2026-05-08T12:00:01Z",
 				kind: "tool_result",
 				stream: "stdout",

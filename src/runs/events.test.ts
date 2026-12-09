@@ -9,6 +9,7 @@ function makeEvent(runId: string, seq: number): EventRow {
 		id: seq,
 		runId,
 		sandboxEventSeq: seq,
+		sourceSeq: null,
 		ts: new Date(2026, 4, 8, 12, 0, seq).toISOString(),
 		kind: "text",
 		stream: "stdout",
@@ -160,7 +161,7 @@ describe("tailRunEvents", () => {
 	async function appendRow(seq: number): Promise<EventRow> {
 		return await repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
+			sourceSeq: seq,
 			ts: new Date(2026, 4, 8, 12, 0, seq).toISOString(),
 			kind: "text",
 			stream: "stdout",
@@ -233,7 +234,7 @@ describe("tailRunEvents", () => {
 
 	test("follow=true: history first, then live events, dedup at the seam", async () => {
 		await appendRow(1);
-		await appendRow(2);
+		const second = await appendRow(2);
 		const ctrl = new AbortController();
 		const tail = tailRunEvents({ runId, repos, broker, follow: true, signal: ctrl.signal });
 
@@ -250,8 +251,7 @@ describe("tailRunEvents", () => {
 
 		// Yield once so tailRunEvents subscribes + reads history.
 		await new Promise((r) => setTimeout(r, 5));
-		const dupRow = await appendRow(2); // simulated overlap (would never happen in real bridge)
-		broker.publish(runId, dupRow);
+		broker.publish(runId, second); // a re-publish of a row history already yielded
 		const freshRow = await appendRow(3);
 		broker.publish(runId, freshRow);
 

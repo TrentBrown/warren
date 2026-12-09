@@ -189,7 +189,7 @@ describe("recoverActiveRunStreams — resume after disconnect (warren-1fce)", ()
 		for (const seq of [1, 2]) {
 			await repos.events.append({
 				runId,
-				sandboxEventSeq: seq,
+				sourceSeq: seq,
 				ts: `2026-06-05T00:00:0${seq}.000Z`,
 				kind: "text",
 				stream: "stdout",

@@ -106,10 +106,8 @@ async function emitBudgetEvent(
 	capUsd: number,
 ): Promise<void> {
 	try {
-		const seq = ((await input.repos.events.maxSeqForRun(input.runId)) ?? 0) + 1;
 		const row = await input.repos.events.append({
 			runId: input.runId,
-			sandboxEventSeq: seq,
 			ts: new Date().toISOString(),
 			kind: "budget.exceeded",
 			stream: "system",

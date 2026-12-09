@@ -182,10 +182,8 @@ async function appendDispatchedEvent(
 	result: { prUrl: string; runId: string; parentRunId: string },
 ): Promise<void> {
 	try {
-		const seq = ((await repos.events.maxSeqForRun(result.parentRunId)) ?? 0) + 1;
 		await repos.events.append({
 			runId: result.parentRunId,
-			sandboxEventSeq: seq,
 			ts: now.toISOString(),
 			kind: CI_FIXER_DISPATCHED_EVENT,
 			stream: "system",

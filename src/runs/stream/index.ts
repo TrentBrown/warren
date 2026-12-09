@@ -19,10 +19,12 @@
  * Resume semantics. Burrow's `runs.stream` always tails from the start
  * of the burrow's event history (the route doesn't accept `?since=`
  * for the run-scoped variant), so warren dedupes on the consumer side:
- * `EventsRepo.maxSeqForRun(runId)` gives the last seq we persisted, and
- * any incoming event whose `seq <= maxSeq` is dropped. This is the
- * "MAX(events.sandbox_event_seq) + 1" recovery point in docs/design/agent-composition.md — we
- * implement it client-side because the wire route doesn't.
+ * `EventsRepo.maxSourceSeqForRun(runId)` gives the last sandbox seq we
+ * persisted (`events.source_seq`; Warren-authored rows leave it NULL, so they
+ * never move the cursor, warren#26), and any incoming event whose
+ * `seq <= that cursor` is dropped. This is the "MAX + 1" recovery point in
+ * docs/design/agent-composition.md — we implement it client-side because the
+ * wire route doesn't.
  *
  * The bridge swallows transport-layer errors (BurrowUnreachableError
  * et al.) and just returns; it logs the failure if a logger was

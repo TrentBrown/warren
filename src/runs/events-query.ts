@@ -89,6 +89,7 @@ export async function queryGlobalEvents(
 		id: events.id,
 		runId: events.runId,
 		sandboxEventSeq: events.sandboxEventSeq,
+		sourceSeq: events.sourceSeq,
 		ts: events.ts,
 		kind: events.kind,
 		stream: events.stream,

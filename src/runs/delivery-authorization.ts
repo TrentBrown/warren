@@ -106,10 +106,8 @@ async function emit(
 	kind: string,
 	payload: Record<string, unknown>,
 ): Promise<void> {
-	const seq = ((await input.repos.events.maxSeqForRun(input.runId)) ?? 0) + 1;
 	const row = await input.repos.events.append({
 		runId: input.runId,
-		sandboxEventSeq: seq,
 		ts: (input.now ?? (() => new Date()))().toISOString(),
 		kind,
 		stream: "system",

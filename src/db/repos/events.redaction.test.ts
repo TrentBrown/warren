@@ -40,7 +40,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				const fingerprint = `sentry:auth failed for ${SHAPED_TOKEN}`;
 				await events.append({
 					runId,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
 					kind: "heal.dispatched",
 					stream: "system",
@@ -72,7 +72,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				});
 				await events.append({
 					runId,
-					sandboxEventSeq: 2,
+					sourceSeq: 2,
 					ts: new Date(2026, 4, 8, 12, 0, 2).toISOString(),
 					kind: "heal.dispatched",
 					stream: "system",
@@ -101,7 +101,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				};
 				await events.append({
 					runId,
-					sandboxEventSeq: 1,
+					sourceSeq: 1,
 					ts: new Date(2026, 4, 8, 12, 0, 1).toISOString(),
 					kind: "delivery.authorized",
 					stream: "system",

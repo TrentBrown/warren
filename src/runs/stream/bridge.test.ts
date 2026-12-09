@@ -83,7 +83,7 @@ describe("bridgeRunStream — event flow", () => {
 		const origAppend = repos.events.append.bind(repos.events);
 		let armed = true;
 		repos.events.append = async (input) => {
-			if (armed && input.sandboxEventSeq === 2) {
+			if (armed && input.sourceSeq === 2) {
 				armed = false;
 				throw new Error("unsupported Unicode escape sequence");
 			}
@@ -101,7 +101,7 @@ describe("bridgeRunStream — event flow", () => {
 		expect(result.errored).toBe(false);
 		expect(result.written).toBe(2);
 		expect(result.dropped).toBe(1);
-		const rows = (await repos.events.listByRun(runId)).map((e) => e.sandboxEventSeq);
+		const rows = (await repos.events.listByRun(runId)).map((e) => e.sourceSeq);
 		expect(rows).toEqual([1, 3]);
 	});
 
@@ -126,7 +126,7 @@ describe("bridgeRunStream — event flow", () => {
 	test("a dropped terminal event still sets terminalDetected (warren-fb5e)", async () => {
 		const origAppend = repos.events.append.bind(repos.events);
 		repos.events.append = async (input) => {
-			if (input.sandboxEventSeq === 2) throw new Error("unsupported Unicode escape sequence");
+			if (input.sourceSeq === 2) throw new Error("unsupported Unicode escape sequence");
 			return origAppend(input);
 		};
 		const terminal = evt(sandboxRunId, 2, {
@@ -214,7 +214,8 @@ describe("bridgeRunStream — event flow", () => {
 		expect(result.written).toBe(2);
 		expect(result.skipped).toBe(0);
 		const rows = await repos.events.listByRun(runId);
-		expect(rows.map((e) => e.sandboxEventSeq)).toEqual([1, 4]);
+		expect(rows.map((e) => e.sourceSeq)).toEqual([1, 4]);
+		expect(rows.map((e) => e.sandboxEventSeq)).toEqual([1, 2]);
 		expect(published).toEqual(["text", "telemetry"]);
 	});
 
@@ -252,13 +253,13 @@ describe("bridgeRunStream — event flow", () => {
 		expect(result.written).toBe(5);
 		expect(result.skipped).toBe(0);
 		const rows = await repos.events.listByRun(runId);
-		expect(rows.map((e) => e.sandboxEventSeq)).toEqual([1, 4, 5, 6, 7]);
+		expect(rows.map((e) => e.sourceSeq)).toEqual([1, 4, 5, 6, 7]);
 	});
 
 	test("resume: skips events with seq <= MAX(sandbox_event_seq)", async () => {
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-08T12:00:01.000Z",
 			kind: "text",
 			stream: "stdout",
@@ -266,7 +267,7 @@ describe("bridgeRunStream — event flow", () => {
 		});
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: "2026-05-08T12:00:02.000Z",
 			kind: "text",
 			stream: "stdout",

@@ -212,7 +212,7 @@ describe("createFinalizeRecovery (warren-5202)", () => {
 		const runId = await seedRunningWithBurrow();
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: T0.toISOString(),
 			kind: "state_change",
 			stream: "system",

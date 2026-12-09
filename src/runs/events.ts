@@ -13,10 +13,10 @@
  *   `tailRunEvents` — replay history then live-tail. The HTTP
  *      `/runs/:id/events?follow=1` route serves this generator: history
  *      comes from `EventsRepo.listByRun`, live events come from the
- *      broker subscription. Subscription is opened **before** history
- *      is read so events arriving in the gap aren't dropped; the
- *      handoff dedupes by `sandbox_event_seq` so subscribers don't see
- *      the same row twice.
+ *      broker subscription. The follow (`./events-follow.ts`) is
+ *      lossless (warren#26): `seq` is unique per run and visible in
+ *      order, so the table read after the last yielded `seq` is the
+ *      source of truth and the broker only signals when to read.
  *
  * The broker is intentionally not durable. Burrow owns the canonical
  * event log; warren's events table is the recovery boundary if warren
@@ -26,6 +26,9 @@
 
 import type { EventsRepo } from "../db/repos/events.ts";
 import type { EventRow } from "../db/schema.ts";
+import { DEFAULT_SNAPSHOT_PAGE_LIMIT, followRunEvents } from "./events-follow.ts";
+
+export { DEFAULT_SNAPSHOT_PAGE_LIMIT } from "./events-follow.ts";
 
 /**
  * Per-subscriber bounded buffer with a Promise-based notify primitive.
@@ -194,7 +197,7 @@ export interface TailRunEventsInput {
 	 * `false`: replay history and return.
 	 */
 	readonly follow: boolean;
-	/** Skip events with `sandbox_event_seq <= sinceSeq`. Default: 0 (all). */
+	/** Skip events with `seq <= sinceSeq`. Default: 0 (all). */
 	readonly sinceSeq?: number;
 	readonly signal?: AbortSignal;
 	/**
@@ -219,28 +222,19 @@ export interface TailRunEventsInput {
 		readonly isTerminal: () => Promise<boolean>;
 		readonly pollMs?: number;
 	};
+	/**
+	 * How long the live phase waits for a broker row before reading the table
+	 * anyway (warren#26): some writers never publish. Default
+	 * `DEFAULT_IDLE_POLL_MS`.
+	 */
+	readonly idlePollMs?: number;
 }
 
-/** Default interval for the terminal backstop poll (warren-7bff). */
-export const DEFAULT_TERMINAL_POLL_MS = 1000;
-
 /**
- * Default snapshot page size (warren-2a8b). Anonymous event replays must
- * not materialize an entire run transcript per connection — the pod runs
- * a single replica under a 1Gi limit, so a handful of concurrent replays
- * of a long run could OOM-kill it. Clients page beyond the bound with
- * `?since`.
- */
-export const DEFAULT_SNAPSHOT_PAGE_LIMIT = 5000;
-
-/**
- * Replay-then-live tail for `/runs/:id/events?follow=1`. Subscribes to
- * the broker first, snapshots the events table, yields the snapshot,
- * then yields live events while skipping any whose seq is at-or-below
- * the highest seq the snapshot already covered. Without that ordering,
- * an event committed-but-not-yet-published between the listByRun call
- * and the subscribe would either be dropped (subscribe-after-listByRun
- * naive) or duplicated (no dedup).
+ * Replay-then-live tail for `/runs/:id/events?follow=1`. Without `follow`,
+ * one bounded page after `sinceSeq`. With it, the lossless follow in
+ * `./events-follow.ts` (warren#26): every stored row of the run after
+ * `sinceSeq`, exactly once, in `seq` order.
  */
 export async function* tailRunEvents(
 	input: TailRunEventsInput,
@@ -257,135 +251,4 @@ export async function* tailRunEvents(
 		return;
 	}
 	yield* followRunEvents(input, sinceSeq);
-}
-
-/**
- * The follow half of `tailRunEvents`: replay the snapshot, live-tail the
- * broker, and — when a terminal probe is wired — end promptly once the
- * run finishes even if no bridge remains to `broker.close` it.
- */
-async function* followRunEvents(
-	input: TailRunEventsInput,
-	sinceSeq: number,
-): AsyncGenerator<EventRow, void, void> {
-	const { runId, repos, broker, signal } = input;
-
-	// Linked abort for the subscription: fires when the caller's signal
-	// aborts OR when the terminal backstop trips. Waking the subscription
-	// this way (rather than racing `live.next()` against a terminal
-	// promise) is what lets `live.return()` in the finally settle — a
-	// generator parked in the subscription's notify-await cannot be
-	// interrupted by `.return()` alone.
-	const subCtrl = new AbortController();
-	const onCallerAbort = (): void => subCtrl.abort();
-	if (signal !== undefined) {
-		if (signal.aborted) subCtrl.abort();
-		else signal.addEventListener("abort", onCallerAbort, { once: true });
-	}
-	const live = broker.subscribe(runId, { signal: subCtrl.signal });
-
-	const backstop =
-		input.terminal !== undefined
-			? startTerminalBackstop(input.terminal, () => subCtrl.abort())
-			: null;
-
-	const listOpts =
-		sinceSeq > 0
-			? { sinceSeq, limit: input.snapshotLimit ?? DEFAULT_SNAPSHOT_PAGE_LIMIT }
-			: { limit: input.snapshotLimit ?? DEFAULT_SNAPSHOT_PAGE_LIMIT };
-	let lastYielded = sinceSeq;
-	try {
-		lastYielded = yield* pageHistory(repos, runId, listOpts, lastYielded);
-		lastYielded = yield* yieldNewerRows(live, lastYielded);
-		if (backstop?.reached() === true && !signal?.aborted) {
-			// The backstop (not `broker.close`) ended the tail, so events
-			// committed-but-never-published may still sit in the table.
-			// Drain them before closing so the follow tail doesn't truncate
-			// the run's final events.
-			const drainOpts = lastYielded > 0 ? { sinceSeq: lastYielded } : {};
-			lastYielded = yield* yieldNewerRows(
-				await repos.events.listByRun(runId, drainOpts),
-				lastYielded,
-			);
-		}
-	} finally {
-		if (backstop !== null) clearInterval(backstop.timer);
-		signal?.removeEventListener("abort", onCallerAbort);
-		await live.return(undefined).catch(() => {});
-	}
-}
-
-/**
- * Page forward through history in bounded chunks (warren-2a8b). A
- * follow client can't re-issue `?since` mid-stream, so truncating the
- * snapshot would silently drop events between its last row and the live
- * tail; paging keeps the full replay while bounding each materialization.
- * A short page means the snapshot is exhausted. Returns the high-water
- * mark via the generator return value, like `yieldNewerRows`.
- */
-async function* pageHistory(
-	repos: { events: EventsRepo },
-	runId: string,
-	listOpts: { sinceSeq?: number; limit: number },
-	lastYielded: number,
-): AsyncGenerator<EventRow, number, void> {
-	let last = lastYielded;
-	let page = await repos.events.listByRun(runId, listOpts);
-	while (page.length > 0) {
-		last = yield* yieldNewerRows(page, last);
-		if (page.length < listOpts.limit) break;
-		page = await repos.events.listByRun(runId, { sinceSeq: last, limit: listOpts.limit });
-	}
-	return last;
-}
-
-/**
- * Yield every row whose `sandboxEventSeq` is above `lastYielded`, returning
- * the new high-water mark via the generator's return value (`yield*`
- * captures it). Shared by the snapshot replay, the live tail and the
- * terminal drain so the dedup rule lives in exactly one place.
- */
-async function* yieldNewerRows(
-	rows: Iterable<EventRow> | AsyncIterable<EventRow>,
-	lastYielded: number,
-): AsyncGenerator<EventRow, number, void> {
-	let last = lastYielded;
-	for await (const row of rows) {
-		if (row.sandboxEventSeq <= last) continue;
-		yield row;
-		last = row.sandboxEventSeq;
-	}
-	return last;
-}
-
-interface TerminalBackstop {
-	readonly timer: ReturnType<typeof setInterval>;
-	readonly reached: () => boolean;
-}
-
-/**
- * Poll `probe.isTerminal` (once immediately, then every `pollMs`) and fire
- * `onTerminal` on the first `true`. Read failures are transient — the tail
- * keeps following and the next tick retries.
- */
-function startTerminalBackstop(
-	probe: { isTerminal: () => Promise<boolean>; pollMs?: number },
-	onTerminal: () => void,
-): TerminalBackstop {
-	let hit = false;
-	const check = (): void => {
-		probe
-			.isTerminal()
-			.then((terminal) => {
-				if (!terminal) return;
-				hit = true;
-				onTerminal();
-			})
-			.catch(() => {});
-	};
-	check();
-	return {
-		timer: setInterval(check, probe.pollMs ?? DEFAULT_TERMINAL_POLL_MS),
-		reached: () => hit,
-	};
 }

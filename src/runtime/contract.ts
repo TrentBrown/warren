@@ -166,7 +166,7 @@ export interface RunStatus {
 	terminalReason?: TerminalReason;
 	/** Provider detail behind a terminal classification (warren-4a95), e.g. the kubelet's eviction message. */
 	terminalDetail?: string | null;
-	/** collapses the separate `maxSeqForRun` query */
+	/** collapses the separate `maxSourceSeqForRun` query */
 	lastEventSeq: number;
 	/** heartbeat anchor (the domain still owns the watchdog decision) */
 	lastEventTs: string | null;

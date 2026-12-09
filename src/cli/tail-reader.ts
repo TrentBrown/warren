@@ -1,19 +1,16 @@
 /**
- * The bounded-page reader behind `warren tail` (warren#22).
+ * The polling event reader behind `warren tail` (warren#22, warren#26).
  *
  * It polls `GET /runs/:id/events?since=&limit=` through the SDK's
  * `streamRunEvents` (the bounded read, warren-17c1) rather than holding the
- * server's follow stream open. The follow stream dedupes by `seq` alone and
- * so drops one of two events that share a `seq`, which a steer stamp
- * (`max(seq)+1`) and the agent's next event routinely do; a bounded read
- * returns every stored row (warren#26 tracks the server side). Each pass
- * drains pages until a short page, then checks the run state and waits
+ * server's follow stream open. A run's `seq` is unique and visible in
+ * increasing order (warren#26), so reading `seq > cursor` is lossless. Each
+ * pass drains pages until a short page, then checks the run state and waits
  * {@link DEFAULT_POLL_INTERVAL_MS}. The pass after the wait that followed the
  * first terminal observation is the last, so a writer's in-flight insert has
  * one interval to commit. Without `follow` it does one drain.
  *
- * Positions use the cursor in `./tail-cursor.ts`, so ties and late rows
- * inside its window are emitted exactly once.
+ * Positions use the cursor in `./tail-cursor.ts`.
  */
 
 import type { RunEvent, WarrenClient } from "../client/index.ts";
@@ -30,11 +27,6 @@ const DEFAULT_PAGE_SIZE = 200;
 export interface Positioned {
 	readonly event: RunEvent;
 	readonly cursor: TailCursor;
-}
-
-/** A full page that held no new event: the window holds more rows than a page. */
-class TailPageStallError extends Error {
-	readonly code = "tail_page_stall";
 }
 
 /** The client calls and test seams the reader needs. */
@@ -84,10 +76,10 @@ export async function* pollRunEvents(
 
 /**
  * Read pages until a short page, yielding uncovered events. Each page asks
- * for events after the cursor's window bound, so ties and late rows inside
- * the window are re-read and the cursor drops the ones already emitted. A
- * full page with no new event (more rows inside the window than a page
- * holds) stops with an error rather than looping.
+ * for events after the cursor; events a legacy or transitional cursor still
+ * skips advance the cursor without being emitted. A full page that did not
+ * move the cursor means the server ignored `since`, so it stops rather than
+ * loop.
  */
 async function* drain(
 	deps: TailReaderDeps,
@@ -99,24 +91,19 @@ async function* drain(
 	while (true) {
 		const since = sinceForCursor(cursor);
 		let rows = 0;
-		let fresh = 0;
 		for await (const event of deps.client.streamRunEvents(input.runId, {
 			limit: pageSize,
 			signal: input.signal,
 			...(since !== undefined ? { sinceSeq: since } : {}),
 		})) {
 			rows += 1;
-			if (isCovered(cursor, event)) continue;
+			const covered = isCovered(cursor, event);
 			cursor = advanceCursor(cursor, event);
-			fresh += 1;
-			yield { event, cursor };
+			if (!covered) yield { event, cursor };
 		}
 		if (rows < pageSize) return;
-		if (fresh === 0) {
-			throw new TailPageStallError(
-				`a full page of ${pageSize} events after seq ${since ?? 0} held no new event: ` +
-					"more events sit inside the cursor window than one page holds",
-			);
+		if (sinceForCursor(cursor) === since) {
+			throw new Error(`a full page of ${pageSize} events after seq ${since ?? 0} did not advance`);
 		}
 	}
 }

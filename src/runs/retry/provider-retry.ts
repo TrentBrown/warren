@@ -483,8 +483,8 @@ function lastProviderErrorSignal(events: readonly EventRow[]): ProviderErrorEven
 }
 
 /**
- * An `emit(runId, kind, payload)` closure appending a run event with a
- * fresh monotonic seq and publishing it to the broker (best-effort) —
+ * An `emit(runId, kind, payload)` closure appending a run event (the repo
+ * assigns its seq) and publishing it to the broker (best-effort) —
  * same shape as the seed-close subscriber's emitter.
  */
 function makeRunEventEmitter(
@@ -492,10 +492,8 @@ function makeRunEventEmitter(
 	now: () => Date,
 ): (runId: string, kind: string, payload: unknown) => Promise<EventRow> {
 	return async (runId, kind, payload) => {
-		const maxSeq = (await input.repos.events.maxSeqForRun(runId)) ?? 0;
 		const row = await input.repos.events.append({
 			runId,
-			sandboxEventSeq: maxSeq + 1,
 			ts: now().toISOString(),
 			kind,
 			stream: "system",

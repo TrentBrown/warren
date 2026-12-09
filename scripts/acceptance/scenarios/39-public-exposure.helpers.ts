@@ -339,7 +339,6 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	const ts = "2026-07-27T00:00:00.000Z";
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 1,
 		ts,
 		kind: "agent_output",
 		stream: "stdout",
@@ -349,7 +348,6 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	});
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 2,
 		ts,
 		kind: "agent_output",
 		stream: "stdout",
@@ -360,7 +358,6 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	});
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 3,
 		ts,
 		kind: "tool_use",
 		stream: "stdout",
@@ -368,7 +365,6 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	});
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 4,
 		ts,
 		kind: "agent_output",
 		stream: "stdout",
@@ -382,7 +378,6 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	});
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 5,
 		ts,
 		kind: "bridge_lost",
 		stream: "system",
@@ -390,7 +385,6 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	});
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 6,
 		ts,
 		kind: "reap_failed",
 		stream: "system",
@@ -402,7 +396,6 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	});
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 7,
 		ts,
 		kind: "spawn_failed",
 		stream: "system",
@@ -410,7 +403,6 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	});
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 8,
 		ts,
 		kind: "watchdog.terminal_reconciled",
 		stream: "system",
@@ -418,21 +410,19 @@ async function seedEvents(repos: Repos, runId: string, instanceToken: string): P
 	});
 	await repos.events.append({
 		runId,
-		sandboxEventSeq: 9,
 		ts,
 		kind: "reap.workspace_destroyed",
 		stream: "system",
 		payload: { sandboxId: SENTINELS.eventReapBurrowId, archived: true },
 	});
 
-	// Filler past the snapshot page bound (warren-b0bd). Seq starts at 1000
-	// so the planted nine stay at the head of the replay where the sentinel
+	// Filler past the snapshot page bound (warren-b0bd). Appended after the
+	// planted nine, so they stay at the head of the replay where the sentinel
 	// assertions can find them.
 	const filler = DEFAULT_SNAPSHOT_PAGE_LIMIT + 1 - 9;
 	for (let i = 0; i < filler; i++) {
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1000 + i,
 			ts,
 			kind: "agent_output",
 			stream: "stdout",

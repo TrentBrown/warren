@@ -151,7 +151,7 @@ describe("warren --json conformance (warren#22)", () => {
 			const outcome = await runCli(argv);
 			expect(outcome.exitCode).toBe(2);
 			expect(outcome.records).toEqual([
-				expect.objectContaining({ type: "error", exitCode: 2, cursor: "3:7" }),
+				expect.objectContaining({ type: "error", exitCode: 2, cursor: "0~7" }),
 			]);
 		}
 	}, 20_000);

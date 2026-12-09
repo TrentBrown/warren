@@ -80,6 +80,36 @@ describe("bridgeRunStream — usage accounting across reconnects (warren-1247)",
 		expect(run.tokensCacheWrite).toBe(4);
 	});
 
+	test("seeds usage stored after a Warren row: the cursor is the sandbox seq (warren#26)", async () => {
+		await bridge([turn(1, 0.6)]);
+		// A steer lands between the two usage events, so the second one's run
+		// seq (3) is above the sandbox cursor (2) while its source_seq is not.
+		await repos.events.append({
+			runId,
+			ts: new Date().toISOString(),
+			kind: "steer.sent",
+			stream: "system",
+			payload: { body: "check the failing test" },
+		});
+		await bridge([turn(1, 0.6), turn(2, 0.6)]);
+		const stored = (await repos.events.listByRun(runId)).map((e) => [
+			e.sandboxEventSeq,
+			e.sourceSeq,
+		]);
+		expect(stored).toEqual([
+			[1, 1],
+			[2, null],
+			[3, 2],
+		]);
+
+		// Seeded from both usage rows: $1.20 > $1 trips once on resume. Seeding
+		// by run seq would drop seq 3 and see only $0.60 + $0.10.
+		const resumed = await bridge([turn(1, 0.6), turn(2, 0.6), turn(3, 0.1)], 1);
+		expect(resumed.terminalDetected).toEqual({ outcome: "cancelled" });
+		expect(cancels).toHaveLength(1);
+		expect(cancels[0]).toContain("spend cap exceeded: $1.2 > $1");
+	});
+
 	test("trips once on resume when the seeded total is already over the cap", async () => {
 		// Prior pass persisted $1.50 of spend with no cap in force (stands in for
 		// a crash after the event committed but before the cap fired).

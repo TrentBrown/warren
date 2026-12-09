@@ -155,11 +155,9 @@ async function recordClearFailure(
 	reason: string,
 ): Promise<void> {
 	try {
-		const seq = ((await deps.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		const now = deps.now?.() ?? new Date();
 		await deps.repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
 			ts: now.toISOString(),
 			kind: "trigger.cleared_extension_failed",
 			stream: "system",

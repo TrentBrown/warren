@@ -414,10 +414,8 @@ async function recordWriteFailedEvent(
 	reason: string,
 ): Promise<void> {
 	try {
-		const seq = ((await repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
 			ts: now.toISOString(),
 			kind: "dispatch_context_write_failed",
 			stream: "system",

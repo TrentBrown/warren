@@ -65,7 +65,7 @@ describe("JSON_CONTRACT (warren#22)", () => {
 			"**`--json`:** `event` records with `cursor`, then one `result` record",
 		);
 		expect(line).toContain("--after");
-		expect(line).toContain("17 or more newer events");
+		expect(line).toContain("with no window or bound");
 		const show = contractEntry("show");
 		expect(show !== undefined && contractLine(show)).toStartWith(
 			"**`--json`:** one `result` record",

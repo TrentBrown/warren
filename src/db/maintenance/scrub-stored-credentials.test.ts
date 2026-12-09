@@ -115,7 +115,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 				for (const [i, row] of RAW_PAYLOADS.entries()) {
 					await events.append({
 						runId: appendedRun,
-						sandboxEventSeq: i + 1,
+						sourceSeq: i + 1,
 						ts: new Date().toISOString(),
 						kind: row.kind,
 						payload: row.payload,

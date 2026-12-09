@@ -266,10 +266,8 @@ export function createBridgeRegistry(input: CreateBridgeRegistryInput): BridgeRe
 					"bridge crashed with unhandled error",
 				);
 				try {
-					const seq = ((await input.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 					const row = await input.repos.events.append({
 						runId,
-						sandboxEventSeq: seq,
 						ts: new Date().toISOString(),
 						kind: "bridge_fatal",
 						stream: "system",

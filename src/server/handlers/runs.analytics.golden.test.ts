@@ -58,14 +58,14 @@ describe("run-analytics public projection golden (warren-bc9c)", () => {
 		await setRunPrState(repos, runId, "merged");
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: "2026-05-20T10:05:10.000Z",
 			kind: "reap.branch_pushed",
 			payload: { branch: "warren/x" },
 		});
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: "2026-05-20T10:06:10.000Z",
 			kind: "reap.pr_opened",
 			payload: { prUrl: "https://github.com/o/r/pull/1" },

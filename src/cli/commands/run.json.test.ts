@@ -30,8 +30,8 @@ describe("runRun --json (warren#22)", () => {
 			stage: "spawned",
 			data: { runId: "run-1", sandboxId: "bur-1" },
 		});
-		expect(records[1]).toMatchObject({ runId: "run-1", cursor: "1:1", data: { seq: 1 } });
-		expect(records[2]).toMatchObject({ cursor: "2:1-1.2", data: { seq: 2 } });
+		expect(records[1]).toMatchObject({ runId: "run-1", cursor: "1", data: { seq: 1 } });
+		expect(records[2]).toMatchObject({ cursor: "2", data: { seq: 2 } });
 		expect(records[3]?.data).toEqual({
 			runId: "run-1",
 			state: "succeeded",

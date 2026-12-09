@@ -356,11 +356,11 @@ describe("cancelRun", () => {
 		expect(consumed).toEqual(["cancel.requested"]);
 	});
 
-	test("audit event seq starts at MAX(seq) + 1 when prior events exist", async () => {
+	test("audit event takes the run's next seq after a sandbox event (warren#26)", async () => {
 		const runId = await createRun({ state: "running" });
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 12,
+			sourceSeq: 12,
 			ts: "2026-05-08T12:00:00Z",
 			kind: "text",
 			stream: "stdout",
@@ -375,7 +375,8 @@ describe("cancelRun", () => {
 		});
 		const events = await repos.events.listByRun(runId);
 		const requested = events.find((e) => e.kind === "cancel.requested");
-		expect(requested?.sandboxEventSeq).toBe(13);
+		expect(requested?.sandboxEventSeq).toBe(2);
+		expect(requested?.sourceSeq).toBeNull();
 	});
 
 	test("transport errors surface as RuntimeUnreachableError", async () => {

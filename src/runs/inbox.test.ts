@@ -70,10 +70,10 @@ describe("pollRunInbox", () => {
 		expect(broker.kinds).toEqual(["steer.delivered", "steer.delivered"]);
 	});
 
-	test("steer.delivered seqs continue from the run's existing event log", async () => {
+	test("steer.delivered takes the run's next seq after a sandbox event (warren#26)", async () => {
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: 7,
+			sourceSeq: 7,
 			ts: new Date().toISOString(),
 			kind: "steer.sent",
 			stream: "system",
@@ -83,7 +83,8 @@ describe("pollRunInbox", () => {
 		await pollRunInbox({ runId, repos });
 		const events = await repos.events.listByRun(runId);
 		const delivered = events.find((e) => e.kind === "steer.delivered");
-		expect(delivered?.sandboxEventSeq).toBe(8);
+		expect(delivered?.sandboxEventSeq).toBe(2);
+		expect(delivered?.sourceSeq).toBeNull();
 		expect((delivered?.payloadJson as { messageId: string } | undefined)?.messageId).toBe(
 			msg?.id ?? "<null>",
 		);

@@ -34,7 +34,7 @@ describe("reapRun failure-reason inference — agent_died (warren-7f0b)", () => 
 		// operator; the same witness drives the watchdog reconcile net.
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 1,
+			sourceSeq: 1,
 			ts: new Date().toISOString(),
 			kind: "text",
 			stream: "stdout",
@@ -42,7 +42,7 @@ describe("reapRun failure-reason inference — agent_died (warren-7f0b)", () => 
 		});
 		await ctx.repos.events.append({
 			runId: ctx.runId,
-			sandboxEventSeq: 2,
+			sourceSeq: 2,
 			ts: new Date().toISOString(),
 			kind: "stdin_hold_timeout",
 			stream: "system",

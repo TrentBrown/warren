@@ -280,10 +280,8 @@ export async function recordMigrationCollisionEvent(
 	},
 ): Promise<void> {
 	try {
-		const seq = ((await repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 		await repos.events.append({
 			runId,
-			sandboxEventSeq: seq,
 			ts: record.now.toISOString(),
 			kind: MIGRATION_COLLISION_EVENT_KIND,
 			stream: "system",

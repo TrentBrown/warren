@@ -313,10 +313,8 @@ interface EmitBridgeSystemEventInput {
  */
 async function emitBridgeSystemEvent(input: EmitBridgeSystemEventInput): Promise<void> {
 	try {
-		const seq = ((await input.repos.events.maxSeqForRun(input.runId)) ?? 0) + 1;
 		const row = await input.repos.events.append({
 			runId: input.runId,
-			sandboxEventSeq: seq,
 			ts: new Date().toISOString(),
 			kind: input.kind,
 			stream: "system",
@@ -414,10 +412,8 @@ export async function reconcileLostSandboxRun(input: ReconcileLostSandboxRunInpu
 		);
 	}
 	try {
-		const seq = ((await input.repos.events.maxSeqForRun(input.runId)) ?? 0) + 1;
 		const row: EventRow = await input.repos.events.append({
 			runId: input.runId,
-			sandboxEventSeq: seq,
 			ts: now.toISOString(),
 			kind: "bridge_lost",
 			stream: "system",
