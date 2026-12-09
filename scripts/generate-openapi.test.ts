@@ -157,10 +157,10 @@ describe("generate-openapi", () => {
 
 	test("unknown routes keep a permissive 200 with no body schema", () => {
 		const doc = buildDocument(
-			[{ method: "POST", pattern: "/runs/:id/steer", handler: "steerRunHandler" }],
+			[{ method: "POST", pattern: "/runs/:id/cancel", handler: "cancelRunHandler" }],
 			"0.0.0",
 		);
-		const ok = doc.paths["/runs/{id}/steer"]?.post?.responses["200"];
+		const ok = doc.paths["/runs/{id}/cancel"]?.post?.responses["200"];
 		expect(ok?.description).toBe("Successful response.");
 		expect(ok?.content).toBeUndefined();
 	});

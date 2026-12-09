@@ -138,10 +138,22 @@ export const scenario: Scenario = {
 			typeof steerRes.message?.id === "string" && MESSAGE_ID_PATTERN.test(steerRes.message.id),
 			`steer response message.id missing or malformed: ${JSON.stringify(steerRes.message?.id)}`,
 		);
+		// docs/design/steering-authority.md: the delivered body is the
+		// attribution header, the rule line, then the sender's text.
+		const delivered = steerRes.message.body.split("\n");
+		assertTrue(
+			(delivered[0] ?? "").startsWith("[steer stc_") &&
+				(delivered[0] ?? "").includes('from: operator "acceptance-harness" (asserted)'),
+			`steer response message.body starts with the attribution header: ${JSON.stringify(delivered[0])}`,
+		);
+		assertTrue(
+			(delivered[1] ?? "").startsWith("Rule: this steer is guidance;"),
+			"steer response message.body carries the rule line",
+		);
 		assertEqual(
-			steerRes.message.body,
+			delivered.slice(2).join("\n"),
 			steerBody,
-			"steer response message.body mirrors request body",
+			"steer response message.body ends with the request body",
 		);
 		assertEqual(steerRes.message.priority, "normal", "steer response message.priority");
 
@@ -163,8 +175,8 @@ export const scenario: Scenario = {
 		assertEqual(payload.body, steerBody, "steer.sent event payload.body mirrors the request body");
 		assertEqual(
 			payload.fromActor,
-			"acceptance-harness",
-			"steer.sent event payload.fromActor mirrors the request",
+			"operator:acceptance-harness",
+			"steer.sent event payload.fromActor is the asserted operator sender",
 		);
 
 		// 3. Validation surface — empty body → 400 validation_error envelope.

@@ -101,6 +101,8 @@ export interface RunArgs {
 	readonly rescueFrom?: string;
 	/** Parent coordinator (docs/design/coordinators.md), forwarded to `POST /runs` coordinatorId. */
 	readonly coordinatorId?: string;
+	/** Workflow tag (docs/design/steering-authority.md), forwarded to `POST /runs` workflowId. */
+	readonly workflowId?: string;
 }
 
 export interface RunDeps extends RemoteTailDeps {
@@ -157,6 +159,7 @@ export async function runRun(
 			...(args.existingBranch !== undefined ? { existingBranch: args.existingBranch } : {}),
 			...(args.rescueFrom !== undefined ? { rescueFromRunId: args.rescueFrom } : {}),
 			...(args.coordinatorId !== undefined ? { coordinatorId: args.coordinatorId } : {}),
+			...(args.workflowId !== undefined ? { workflowId: args.workflowId } : {}),
 		});
 		runId = spawned.run.id;
 		if (mode === "ndjson") {
@@ -405,6 +408,10 @@ export function registerRunCommand(program: Command, context: CliContext): void 
 			.option(
 				"--parent <coordinator-id>",
 				"tag the run as a worker of this coordinator (warren coordinator start)",
+			)
+			.option(
+				"--workflow <id>",
+				"tag the run with the controller workflow it belongs to; its steers record it",
 			),
 	).action(
 		async (
@@ -421,6 +428,7 @@ export function registerRunCommand(program: Command, context: CliContext): void 
 				existingBranch?: string;
 				rescueFrom?: string;
 				parent?: string;
+				workflow?: string;
 			} & RemoteOpts,
 		) => {
 			const { client, context: ctx } = resolveCommandClient(context, opts);
@@ -440,6 +448,7 @@ export function registerRunCommand(program: Command, context: CliContext): void 
 					...(opts.existingBranch !== undefined ? { existingBranch: opts.existingBranch } : {}),
 					...(opts.rescueFrom !== undefined ? { rescueFrom: opts.rescueFrom } : {}),
 					...(opts.parent !== undefined ? { coordinatorId: opts.parent } : {}),
+					...(opts.workflow !== undefined ? { workflowId: opts.workflow } : {}),
 				},
 			);
 			process.exit(result.exitCode);

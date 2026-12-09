@@ -122,6 +122,8 @@ export const PUBLIC_RUN_FIELDS = [
  *   intent and raw push stderr, so they are operator-only.
  * - `coordinatorId` — the parent coordinator (docs/design/coordinators.md).
  *   Coordinator records are operator-only, so the tag is too.
+ * - `workflowId` — the dispatch-time workflow tag
+ *   (docs/design/steering-authority.md), operator-only like the coordinator.
  */
 export const REDACTED_RUN_FIELDS = [
 	"renderedAgentJson",
@@ -133,6 +135,7 @@ export const REDACTED_RUN_FIELDS = [
 	"deliveryAuthorization",
 	"deliveryResult",
 	"coordinatorId",
+	"workflowId",
 ] as const satisfies readonly (keyof RunRow)[];
 
 /** A run row as a `readPublic`-only caller sees it. */

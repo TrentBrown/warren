@@ -12,6 +12,29 @@ Releases **0.9.10 and earlier** live in
 
 ### Added
 
+- **Steering authority (warren#28).** `warren steer <run-id> <message>`
+  (`POST /runs/:id/steer`) records every steer:
+  - the authenticated principal and the asserted sender, which is a
+    coordinator (`--parent`, which must be the run's own coordinator) or
+    the operator;
+  - the time, the run, and the run's and the sender's workflow IDs;
+  - the kind: `answer` (linked with `--question` to an open question of
+    the run), `guidance`, or `scope-change`.
+
+  Answers and guidance are delivered through the existing inbox with an
+  attribution header and a rule line that forbids applying a scope change.
+  A scope change is always refused: Warren files a grant request in the
+  questions inbox, delivers nothing, and the CLI exits 1. An omitted kind
+  is operator guidance with `kindSource: "default"`, so the console panel
+  is unchanged.
+
+  `warren steers <run-id>` (`GET /runs/:id/steers`) lists the records for
+  GateReeve's mandate check (TrentBrown/gatereeve#267). Steers appear as
+  `steer.sent`, `steer.refused` and `steer.failed` events in `warren tail`,
+  and in the `steers` of each worker in `warren runs --parent`, where a new
+  steer lists the worker again. `warren run --workflow <id>`
+  (`POST /runs` `workflowId`) tags a run with its controller workflow.
+
 - **Coordinator attention and `wait --parent` (warren#27).** Each worker in
   `warren runs --parent` (`GET /coordinators/:id/runs`) carries
   `attention`: `question` (an open question or park names it), `failed`,

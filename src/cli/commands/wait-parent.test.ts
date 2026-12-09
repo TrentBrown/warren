@@ -17,6 +17,7 @@ const WORKER = {
 	startedAt: null,
 	endedAt: "2026-12-07T10:00:00.000Z",
 	attention: ["failed"],
+	steers: [],
 };
 const CHANGED = {
 	coordinatorId: ID,
@@ -153,7 +154,7 @@ describe("warren wait --parent", () => {
 			{ client: changed.client },
 			{ kind: "parent", parent: ID, changedSince: "c1.x", timeoutMs: 60_000 },
 		);
-		expect(a.out.join("")).toMatch(/run_1\s+failed\s+failed\s+claude-code/);
+		expect(a.out.join("")).toMatch(/run_1\s+failed\s+failed\s+0\s+claude-code/);
 
 		const quiet = routedClient({ [`GET /coordinators/${ID}/runs`]: [200, QUIET] });
 		const b = captureContext("pretty");

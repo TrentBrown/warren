@@ -116,10 +116,19 @@ export const JSON_CONTRACT: readonly JsonContractEntry[] = [
 		command: "runs",
 		...ONE_SHOT,
 		result:
-			"--parent: {coordinatorId, runs: [worker summary with attention], total, needsAttention, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}",
+			"--parent: {coordinatorId, runs: [worker summary with attention and steers], total, needsAttention, cursor}; otherwise the GET /runs body {runs, total, limit, offset, ...}",
 		notes:
-			"Each worker's `attention` lists what needs a human, in order: `question` (an open question names it), `failed`, `pr_ready` (succeeded with an open PR), `stalled` (unfinished with no run event for the project's `attention.stallAfterMinutes`, default 20). `needsAttention` counts the listed workers with any. Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState, endedAt, attention or open questions changed, or that recorded a new Warren lifecycle event (a namespaced kind such as `steer.sent`); the cursor is opaque (`c1.`), holds no server state, and survives a restart.",
+			"Each worker's `steers` lists its steer summaries `{id, kind, disposition, sentAt, senderKind, coordinatorId}`, oldest first, and a new steer lists the worker again. Each worker's `attention` lists what needs a human, in order: `question` (an open question names it), `failed`, `pr_ready` (succeeded with an open PR), `stalled` (unfinished with no run event for the project's `attention.stallAfterMinutes`, default 20). `needsAttention` counts the listed workers with any. Pass `cursor` to `--changed-since` (with the same `--parent`) to list only workers that are new or whose state, failureReason, prUrl, prState, endedAt, attention or open questions changed, or that recorded a new Warren lifecycle event (a namespaced kind such as `steer.sent`); the cursor is opaque (`c1.`), holds no server state, and survives a restart.",
 	},
+	{
+		command: "steer",
+		...ONE_SHOT,
+		result:
+			"{steer: {id, runId, sentAt, principal, sender, kind, kindSource, body, questionId, workflowId, runCoordinatorId, runWorkflowId, priority, disposition, messageId, grantQuestionId}, message?, grantRequest?}",
+		notes:
+			'Exit 0 when the steer was delivered. A scope change is always refused: the `result` record carries `steer.disposition: "refused"` and the `grantRequest` question, and the exit code is 1. `--parent` without `--kind`, an unknown `--kind` or `--priority`, and `--from` with `--parent` are usage errors (exit 2) and send nothing. A server refusal prints one `error` record with the server\'s code (for example `steer_not_coordinator_worker`, `steer_question_not_answerable`, `steer_workflow_mismatch`, `run_steer_limit`).',
+	},
+	{ command: "steers", ...ONE_SHOT, result: "{steers: [steer record]}, oldest first" },
 	{
 		command: "login",
 		...ONE_SHOT,

@@ -31,6 +31,7 @@ const SUMMARY_KEYS = [
 	"projectId",
 	"startedAt",
 	"state",
+	"steers",
 ];
 
 let server: CoordinatorServer | null = null;

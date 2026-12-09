@@ -70,6 +70,8 @@ const CASES: readonly Case[] = [
 	{ command: "coordinator show", argv: ["--json", "coordinator", "show", "crd_000000000000"] },
 	{ command: "coordinator list", argv: ["coordinator", "list", "--json", "--limit", "5"] },
 	{ command: "runs", argv: ["runs", "--parent", "crd_000000000000", "--json"] },
+	{ command: "steer", argv: ["steer", "run_000000000000", "nudge", "--json"] },
+	{ command: "steers", argv: ["--json", "steers", "run_000000000000"] },
 	{ command: "login", argv: ["login", "--url", UNREACHABLE, "--token", "t", "--json"] },
 	{ command: "prime", argv: ["prime", "--json"] },
 	{ command: "serve", argv: ["serve", "--json"], env: { WARREN_LOG_LEVEL: "debug" } },

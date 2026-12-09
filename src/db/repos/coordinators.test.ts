@@ -20,6 +20,7 @@ import { createRepos } from "./index.ts";
 import { ProjectsRepo } from "./projects.ts";
 import { QuestionsRepo } from "./questions.ts";
 import { RunsRepo } from "./runs.ts";
+import { SteersRepo } from "./steers.ts";
 
 const PROJECT = "prj_coord0000001";
 
@@ -112,6 +113,7 @@ function suite(dialect: "sqlite" | "postgres"): void {
 					coordinators: repo,
 					events: new EventsRepo(adapter),
 					questions: new QuestionsRepo(adapter),
+					steers: new SteersRepo(adapter),
 				};
 				const set = async (id: string, patch: Record<string, unknown>) => {
 					const t = adapter.schema.runs;

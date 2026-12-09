@@ -1,22 +1,10 @@
-import { INBOX_PRIORITIES } from "../../../core/wire.ts";
-import {
-	type CancelReap,
-	cancelRun,
-	pollRunInbox,
-	reapRun,
-	steerRun,
-} from "../../../runs/index.ts";
+import { type CancelReap, cancelRun, pollRunInbox, reapRun } from "../../../runs/index.ts";
 import type { RuntimeProvider } from "../../../runtime/contract.ts";
+import { listRunSteers, sendSteer } from "../../../steers/service.ts";
+import { OPERATOR_ACTOR } from "../../auth.ts";
 import { jsonResponse } from "../../response.ts";
 import type { RouteHandler, ServerDeps } from "../../types.ts";
-import { optionalEnum } from "../body-fields.ts";
-import {
-	optionalString,
-	readJsonBody,
-	readJsonBodyOrEmpty,
-	requireParam,
-	requireString,
-} from "../index.ts";
+import { optionalString, readJsonBody, readJsonBodyOrEmpty, requireParam } from "../index.ts";
 
 /**
  * The runtime provider + burrow-bound inline-reap seam `cancelRun` needs,
@@ -48,28 +36,33 @@ export function cancelRunWiring(deps: ServerDeps): {
 	};
 }
 
+/**
+ * `POST /runs/:id/steer` — record and deliver (or refuse) a steer
+ * (docs/design/steering-authority.md). The domain owns every rule; this
+ * handler passes the body and the authenticated principal.
+ */
 export function steerRunHandler(deps: ServerDeps): RouteHandler {
 	return async (ctx) => {
-		const id = requireParam(ctx, "id");
-		const body = await readJsonBody(ctx);
-		// warren-b27c: membership-checked against the canonical wire vocabulary
-		// before anything persists. An unchecked cast let `{"priority":"CRITICAL"}`
-		// reach the `run_inbox` row (TS-only enum, no SQL CHECK) and make the
-		// delivery comparator non-total.
-		const priority = optionalEnum(body, "priority", INBOX_PRIORITIES);
-		const result = await steerRun({
-			runId: id,
-			body: requireString(body, "body"),
-			repos: deps.repos,
-			runtimeProvider: deps.runtimeProvider,
-			broker: deps.broker,
-			...(priority !== undefined ? { priority } : {}),
-			...(optionalString(body, "fromActor") !== undefined
-				? { fromActor: optionalString(body, "fromActor") as string }
-				: {}),
-			...(deps.now !== undefined ? { now: deps.now } : {}),
-		});
-		return jsonResponse(200, { message: result.message });
+		const result = await sendSteer(
+			{
+				repos: deps.repos,
+				runtimeProvider: deps.runtimeProvider,
+				broker: deps.broker,
+				...(deps.now !== undefined ? { now: deps.now } : {}),
+			},
+			requireParam(ctx, "id"),
+			await readJsonBody(ctx),
+			(ctx.actor ?? OPERATOR_ACTOR).kind,
+		);
+		return jsonResponse(200, result);
+	};
+}
+
+/** `GET /runs/:id/steers` — the run's steer records, oldest first. */
+export function listRunSteersHandler(deps: ServerDeps): RouteHandler {
+	return async (ctx) => {
+		const steers = await listRunSteers({ repos: deps.repos }, requireParam(ctx, "id"));
+		return jsonResponse(200, { steers });
 	};
 }
 

@@ -52,6 +52,7 @@ async function setup(dialect: "sqlite" | "postgres"): Promise<Fixture> {
 		coordinators: repos.coordinators,
 		events: repos.events,
 		questions: repos.questions,
+		steers: repos.steers,
 	};
 	const { id: coordinatorId } = await createCoordinator(base, null, "operator");
 	return {

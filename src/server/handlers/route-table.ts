@@ -1,10 +1,9 @@
 /**
- * The canonical HTTP route table (`ROUTE_TABLE`) and everything derived
- * from it: the route builder, the API path prefixes, the auth-exemption
- * predicate, and the policy projections consumed by tests and the docs
- * generators (split out of `./index.ts`, warren-a647/c9ac).
- * `scripts/generate-docs.ts` and `scripts/generate-openapi.ts` parse
- * `ROUTE_TABLE` out of THIS file textually.
+ * The canonical HTTP route table (`ROUTE_TABLE`) and everything derived from it: the route
+ * builder, the API path prefixes, the auth-exemption predicate, and the policy projections
+ * consumed by tests and the docs generators (split out of `./index.ts`, warren-a647/c9ac).
+ * `scripts/generate-docs.ts` and `scripts/generate-openapi.ts` parse `ROUTE_TABLE` out of
+ * THIS file textually.
  */
 
 import type { Route, RouteHandler, RoutePolicy, ServerDeps } from "../types.ts";
@@ -70,6 +69,7 @@ import {
 	previewLoginHandler,
 	previewTeardownHandler,
 	revokeDeliveryHandler,
+	listRunSteersHandler as runSteersHandler,
 	steerRunHandler,
 	streamRunEventsHandler,
 } from "./runs/index.ts";
@@ -83,9 +83,8 @@ interface RouteEntry {
 	readonly method: Route["method"];
 	readonly pattern: string;
 	/**
-	 * The capability this route demands (warren-b875). Required — TypeScript
-	 * refuses an entry that omits it, so a new route can never default to
-	 * open. Enforced once, in `handleRequest` (`src/server/server.ts`).
+	 * The capability this route demands (warren-b875). Required, so a new route never
+	 * defaults to open; enforced once, in `handleRequest` (`src/server/server.ts`).
 	 */
 	readonly policy: RoutePolicy;
 	readonly build: (deps: ServerDeps) => RouteHandler;
@@ -340,6 +339,7 @@ const ROUTE_TABLE: readonly RouteEntry[] = [
 		build: postRunGitCredentialHandler,
 	},
 	{ method: "POST", pattern: "/runs/:id/steer", policy: "dispatch", build: steerRunHandler },
+	{ method: "GET", pattern: "/runs/:id/steers", policy: "readOperator", build: runSteersHandler },
 	{ method: "POST", pattern: "/runs/:id/cancel", policy: "dispatch", build: cancelRunHandler },
 	// Governed delivery (docs/design/governed-delivery.md): bind one exact commit to
 	// the run's pinned branch while the agent is live. Run-scoped tokens never reach it.

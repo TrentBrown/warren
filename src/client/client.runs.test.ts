@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { WarrenClient, WarrenClientError } from "./index.ts";
+import { listSteers, WarrenClient, WarrenClientError } from "./index.ts";
 import { jsonResponse, stub } from "./test-helpers.ts";
 
 describe("WarrenClient.dispatch", () => {
@@ -91,8 +91,41 @@ describe("WarrenClient.steer", () => {
 			priority: "high",
 			fromActor: "operator",
 		});
-		expect(res.message.id).toBe("m1");
-		expect(res.message.priority).toBe("high");
+		expect(res.message?.id).toBe("m1");
+		expect(res.message?.priority).toBe("high");
+	});
+
+	test("steer forwards the authority fields as given", async () => {
+		let observedBody: string | undefined;
+		const stubFetch = stub(async (_input, init) => {
+			observedBody = init?.body as string;
+			return jsonResponse(200, { steer: { id: "stc_1", disposition: "refused" } });
+		});
+		const c = new WarrenClient({ config: { baseUrl: "https://w.local" }, fetch: stubFetch });
+		const res = await c.steer("r1", {
+			body: "bigger scope",
+			kind: "scope-change",
+			coordinatorId: "crd_aaaaaaaaaaaa",
+			workflowId: "wf-1",
+		});
+		expect(JSON.parse(observedBody as string)).toEqual({
+			body: "bigger scope",
+			kind: "scope-change",
+			coordinatorId: "crd_aaaaaaaaaaaa",
+			workflowId: "wf-1",
+		});
+		expect(res.steer.disposition).toBe("refused");
+	});
+
+	test("listSteers GETs /runs/:id/steers", async () => {
+		let observedUrl: string | undefined;
+		const stubFetch = stub(async (input) => {
+			observedUrl = String(input);
+			return jsonResponse(200, { steers: [] });
+		});
+		const c = new WarrenClient({ config: { baseUrl: "https://w.local" }, fetch: stubFetch });
+		expect(await listSteers(c, "r 1")).toEqual({ steers: [] });
+		expect(observedUrl).toBe("https://w.local/runs/r%201/steers");
 	});
 
 	test("steer omits priority and fromActor when not provided", async () => {

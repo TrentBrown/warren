@@ -15,7 +15,8 @@
 				"src/triggers/",
 				"src/observability/",
 				"src/questions/",
-				"src/coordinators/"
+				"src/coordinators/",
+				"src/steers/"
 			],
 			"forbidImports": ["src/server/", "src/cli/"]
 		},

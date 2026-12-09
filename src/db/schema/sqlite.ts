@@ -250,16 +250,15 @@ export const runs = sqliteTable(
 		filesChanged: integer("files_changed"),
 		insertions: integer("insertions"),
 		deletions: integer("deletions"),
-		// Governed delivery (docs/design/governed-delivery.md): the mode fixed at
-		// dispatch, the operator's exact-commit authorization (null = none), and
-		// reap's delivery evidence (null = standard run or not yet reaped).
+		// Governed delivery (docs/design/governed-delivery.md): mode, authorization, evidence.
 		deliveryMode: text("delivery_mode", { enum: RUN_DELIVERY_MODES }).notNull().default("standard"),
 		deliveryAuthorization: text("delivery_authorization", {
 			mode: "json",
 		}).$type<RunDeliveryAuthorization>(),
 		deliveryResult: text("delivery_result", { mode: "json" }).$type<RunDeliveryResult>(),
-		// Parent coordinator (docs/design/coordinators.md); null = untagged.
+		// Parent coordinator and workflow tags (coordinators.md, steering-authority.md).
 		coordinatorId: text("coordinator_id"),
+		workflowId: text("workflow_id"),
 	},
 	(t) => [
 		index(INDEX_NAMES.runsState).on(t.state),
@@ -562,3 +561,4 @@ export type DispatchContextRow = typeof dispatchContext.$inferSelect;
 export type DispatchContextInsert = typeof dispatchContext.$inferInsert;
 export * from "./coordinators-sqlite.ts";
 export * from "./questions-sqlite.ts";
+export * from "./steers-sqlite.ts";

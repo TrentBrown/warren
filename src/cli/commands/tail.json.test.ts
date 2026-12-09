@@ -109,6 +109,25 @@ describe("runTail --json (warren#22)", () => {
 		expect(res.cursor).toBe("2:1-1.2");
 	});
 
+	test("passes-steer-events-through-as-event-records", async () => {
+		// docs/design/steering-authority.md: steer.* events are warren-authored
+		// system-stream run events, so `warren tail` prints them like any event.
+		const steer: RunEvent = {
+			id: 7,
+			runId: "run-1",
+			seq: 3,
+			ts: "2026-12-08T10:00:00.000Z",
+			kind: "steer.sent",
+			stream: "system",
+			payload: { steerId: "stc_aaaaaaaaaaaa", kind: "guidance", body: "nudge" },
+		};
+		const server = fakeServer([ev(1, 1), steer]);
+		const { context, records } = capture();
+		await runTail(context, { client: server.client, ...noSleep }, { runId: "run-1" });
+		const events = records().filter((r) => r.type === "event");
+		expect(events[1]?.data).toEqual(steer);
+	});
+
 	test("resumes-with-after-without-gaps-or-repeats-for-ties-in-reversed-id-order", async () => {
 		const rows = [ev(1, 1), ev(5, 2), ev(4, 2), ev(3, 2), ev(6, 3)];
 		for (let n = 0; n <= rows.length; n++) {

@@ -41,6 +41,8 @@ export interface CreateRunInput {
 	deliveryMode?: RunDeliveryMode;
 	/** Parent coordinator (docs/design/coordinators.md); null = untagged. */
 	coordinatorId?: string | null;
+	/** Workflow tag (docs/design/steering-authority.md); null = none. */
+	workflowId?: string | null;
 	/** Queued-instant override (warren-0af9); defaults to the wall clock at insert. */
 	now?: Date;
 }
@@ -48,12 +50,16 @@ export interface CreateRunInput {
 /** The nullable back-link columns of a new run row (seed, chain, retry, coordinator). */
 export function linkColumns(
 	input: CreateRunInput,
-): Pick<RunRow, "seedId" | "parentRunId" | "cloneKind" | "retryOf" | "coordinatorId"> {
+): Pick<
+	RunRow,
+	"seedId" | "parentRunId" | "cloneKind" | "retryOf" | "coordinatorId" | "workflowId"
+> {
 	return {
 		seedId: input.seedId ?? null,
 		parentRunId: input.parentRunId ?? null,
 		cloneKind: input.cloneKind ?? null,
 		retryOf: input.retryOf ?? null,
 		coordinatorId: input.coordinatorId ?? null,
+		workflowId: input.workflowId ?? null,
 	};
 }

@@ -42,7 +42,12 @@ async function setup(): Promise<{ repos: Repos; db: Db; close: () => Promise<voi
 }
 
 function workerDeps(repos: Repos) {
-	return { coordinators: repos.coordinators, events: repos.events, questions: repos.questions };
+	return {
+		coordinators: repos.coordinators,
+		events: repos.events,
+		questions: repos.questions,
+		steers: repos.steers,
+	};
 }
 
 function tag(repos: Repos, coordinatorId: string | null, at: number) {

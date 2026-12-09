@@ -263,4 +263,11 @@ describe("createProviderRetryLifecycleExtension", () => {
 		const workers = await listCoordinatorWorkers(fixture.repos, "crd_retryprov001", null);
 		expect(workers.runs.map((r) => r.id).sort()).toEqual([fixture.runId, spawn.newRunId].sort());
 	});
+
+	test("the stored retry keeps the worker's workflow tag (steering-authority.md)", async () => {
+		const fixture = await setup({ workflowId: "wf-provider" });
+		const { spawn } = await fire(fixture);
+		expect((spawn.calls[0] as SpawnCall).workflowId).toBe("wf-provider");
+		expect((await fixture.repos.runs.require(spawn.newRunId)).workflowId).toBe("wf-provider");
+	});
 });

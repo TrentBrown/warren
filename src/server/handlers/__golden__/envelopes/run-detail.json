@@ -61,6 +61,7 @@
 			"deliveryAuthorization": null,
 			"deliveryResult": null,
 			"coordinatorId": null,
+			"workflowId": null,
 			"maxCostUsd": null
 		}
 	}

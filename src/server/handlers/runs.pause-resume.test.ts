@@ -131,17 +131,27 @@ describe("POST /runs/:id/steer and POST /runs/:id/cancel — HTTP handlers", () 
 				body: JSON.stringify({ body: "stop and write tests" }),
 			});
 			expect(res.status).toBe(200);
-			const body = (await res.json()) as { message: { id: string } };
+			const body = (await res.json()) as {
+				message: { id: string };
+				steer: { id: string; kind: string; kindSource: string; disposition: string };
+			};
 			expect(body.message.id).toBe("msg_aaaaaaaaaaaa");
-			// Optional priority + fromActor are absent → not spread onto the
-			// inbox wire body.
-			expect(calls).toEqual([
-				{
-					method: "POST",
-					path: `/sandboxes/${fix.sandboxId}/inbox`,
-					body: { body: "stop and write tests" },
-				},
-			]);
+			// docs/design/steering-authority.md: a `{body}`-only request is an
+			// operator guidance steer with a defaulted kind, delivered with the
+			// attribution header and the rule line.
+			expect(body.steer).toMatchObject({
+				kind: "guidance",
+				kindSource: "default",
+				disposition: "delivered",
+			});
+			expect(calls).toHaveLength(1);
+			const sent = calls[0]?.body as { body: string; fromActor: string; priority: string };
+			expect(sent.fromActor).toBe("operator");
+			expect(sent.priority).toBe("normal");
+			const lines = sent.body.split("\n");
+			expect(lines[0]).toStartWith(`[steer ${body.steer.id} · kind: guidance (undeclared)`);
+			expect(lines[1]).toStartWith("Rule: this steer is guidance;");
+			expect(lines[2]).toBe("stop and write tests");
 		});
 
 		test("forwards optional priority and fromActor onto the burrow inbox call", async () => {
@@ -170,17 +180,14 @@ describe("POST /runs/:id/steer and POST /runs/:id/cancel — HTTP handlers", () 
 				}),
 			});
 			expect(res.status).toBe(200);
-			expect(calls).toEqual([
-				{
-					method: "POST",
-					path: `/sandboxes/${fix.sandboxId}/inbox`,
-					body: {
-						body: "remember to lint",
-						priority: "high",
-						fromActor: "alice",
-					},
-				},
-			]);
+			expect(calls).toHaveLength(1);
+			const sent = calls[0]?.body as { body: string; fromActor: string; priority: string };
+			expect(sent.priority).toBe("high");
+			expect(sent.fromActor).toBe("operator:alice");
+			expect(sent.body).toContain(
+				'from: operator "alice" (asserted) · sent: 2026-07-04T10:00:00.000Z]',
+			);
+			expect(sent.body.endsWith("\nremember to lint")).toBe(true);
 		});
 
 		test("rejects an unknown priority with 400 and sends nothing to burrow", async () => {

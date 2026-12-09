@@ -51,6 +51,8 @@ describe("run field classification (warren-946f)", () => {
 			"sandboxId",
 			"sandboxRunId",
 			"workerId",
+			// docs/design/steering-authority.md: the workflow tag is operator-only.
+			"workflowId",
 		]);
 	});
 

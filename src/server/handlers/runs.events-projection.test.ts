@@ -296,6 +296,10 @@ describe("projectEvent (warren-1cb7)", () => {
 			"bridge_lost",
 			"bridge_recovered",
 			"bridge_stalled",
+			// docs/design/steering-authority.md: a refused or failed steer names
+			// the asserted sender and the grant request.
+			"steer.failed",
+			"steer.refused",
 		]);
 	});
 });

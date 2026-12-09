@@ -91,12 +91,13 @@ turn and keeps the returned cursor.
 
 ## 4. Steer sender identity
 
-The later `warren steer` work records who sent each steer. It stores the
-sender's coordinator ID and validates it with `requireCoordinator`
-(`src/coordinators/service.ts`), the same existence check dispatch
-uses. The coordinator record's `createdBy` and `label` then say who
-sent the steer. This record adds no steer behavior, and
-`POST /runs/:id/steer` is unchanged.
+A steer names its coordinator sender with `coordinatorId`. Warren checks
+it with `requireCoordinator` (`src/coordinators/service.ts`), the same
+existence check dispatch uses. The run must be that coordinator's worker.
+The steer record copies the coordinator's `label` and marks the sender
+`asserted`. Each worker in the list carries its `steers`, and the
+fingerprint includes their count. See
+[steering authority](./steering-authority.md) (warren#28).
 
 ## 5. Attention and waiting (warren#27)
 

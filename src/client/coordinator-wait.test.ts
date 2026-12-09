@@ -22,6 +22,7 @@ function worker(id: string): CoordinatorWorker {
 		startedAt: null,
 		endedAt: null,
 		attention: ["stalled"],
+		steers: [],
 	};
 }
 

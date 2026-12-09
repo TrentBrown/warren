@@ -32,16 +32,15 @@
  * route can map them onto the appropriate response envelope.
  */
 
-import { StateTransitionError, ValidationError } from "../core/errors.ts";
-import type { SteeringCapability } from "../core/wire.ts";
+import { ValidationError } from "../core/errors.ts";
 import type { Repos } from "../db/repos/index.ts";
-import { readSteeringCapability } from "../registry/steering.ts";
 import type { Message, MessagePriority, RuntimeProvider } from "../runtime/contract.ts";
 // The seam neutralizes burrow's `NotFoundError` into the provider-neutral
 // `RuntimeRunNotFoundError` (warren-1f56), so steer catches THAT to map a ghost
 // run onto a clean ValidationError — no `@os-eco/burrow-cli` import remains.
 import { RuntimeRunNotFoundError } from "../runtime/errors.ts";
 import type { RunEventBroker } from "./events.ts";
+import { assertHarnessCanSteer, steeringCapabilityOf } from "./steer-capability.ts";
 
 export interface SteerRunInput {
 	readonly runId: string;
@@ -61,6 +60,26 @@ export interface SteerRunInput {
 	readonly runtimeProvider: RuntimeProvider;
 	/** If supplied, the audit event is published here too. */
 	readonly broker?: RunEventBroker;
+	/**
+	 * The text sent to the inbox, when it differs from `body` (the steering
+	 * authority domain, `src/steers/`, adds the attribution header and rule
+	 * line). The `steer.sent` event keeps the sender's `body`.
+	 */
+	readonly messageBody?: string;
+	/** Extra `steer.sent` payload fields (the steer record's ID, kind and sender). */
+	readonly eventFields?: Readonly<Record<string, unknown>>;
+	/**
+	 * Runs after every check passed and before the send: the steering domain
+	 * writes its record here, so a refused steer stores nothing and a delivered
+	 * message always has a record.
+	 */
+	readonly beforeSend?: () => Promise<void>;
+	/**
+	 * Runs once the runtime accepted the message, before the `steer.sent`
+	 * event: the steering domain settles its record as delivered here, so a
+	 * later failure never reads as a failed delivery.
+	 */
+	readonly onSent?: (message: Message) => Promise<void>;
 	readonly now?: () => Date;
 }
 
@@ -92,10 +111,11 @@ export async function steerRun(input: SteerRunInput): Promise<SteerRunResult> {
 	// completeness — burrow attributes delivery itself when a turn claims the
 	// message, so a fresh send doesn't need it.
 	const handle = { runId: run.id, sandboxId: sandboxId, providerRunId: run.sandboxRunId ?? "" };
+	await input.beforeSend?.();
 	let message: Message;
 	try {
 		message = await input.runtimeProvider.sendMessage(handle, {
-			body: input.body,
+			body: input.messageBody ?? input.body,
 			...(input.priority !== undefined ? { priority: input.priority } : {}),
 			...(input.fromActor !== undefined ? { fromActor: input.fromActor } : {}),
 		});
@@ -113,6 +133,7 @@ export async function steerRun(input: SteerRunInput): Promise<SteerRunResult> {
 		throw err;
 	}
 
+	await input.onSent?.(message);
 	await emitSteerEvent(input, run.id, message);
 	return { message };
 }
@@ -122,72 +143,36 @@ async function emitSteerEvent(
 	runId: string,
 	message: Message,
 ): Promise<void> {
+	await appendSteerEvent(input, runId, "steer.sent", {
+		messageId: message.id,
+		priority: message.priority,
+		fromActor: message.fromActor,
+		body: input.body,
+		...input.eventFields,
+	});
+}
+
+/** Append one Warren-authored `steer.*` event on the run's `system` stream. */
+export async function appendSteerEvent(
+	input: Pick<SteerRunInput, "repos" | "broker" | "now">,
+	runId: string,
+	kind: "steer.sent" | "steer.refused" | "steer.failed",
+	payload: Readonly<Record<string, unknown>>,
+): Promise<void> {
 	const now = input.now ?? (() => new Date());
 	const seq = ((await input.repos.events.maxSeqForRun(runId)) ?? 0) + 1;
 	const row = await input.repos.events.append({
 		runId,
 		sandboxEventSeq: seq,
 		ts: now().toISOString(),
-		kind: "steer.sent",
+		kind,
 		stream: "system",
-		payload: {
-			messageId: message.id,
-			priority: message.priority,
-			fromActor: message.fromActor,
-			body: input.body,
-		},
+		payload: { ...payload },
 	});
 	input.broker?.publish(runId, row);
 }
 
-function isTerminal(state: string): boolean {
+/** A run that finished; steering it is refused (400). */
+export function isTerminal(state: string): boolean {
 	return state === "succeeded" || state === "failed" || state === "cancelled";
-}
-
-/**
- * Extract the frozen agent frontmatter from `runs.rendered_agent_json` (same
- * defensive shape `resolveCostCapUsd` uses) and read its declared steering
- * capability. `undefined` = the agent predates the flag (warren-3305) and
- * stays legacy fail-open.
- */
-function steeringCapabilityOf(renderedAgentJson: unknown): SteeringCapability | undefined {
-	if (renderedAgentJson === null || typeof renderedAgentJson !== "object") return undefined;
-	const frontmatter = (renderedAgentJson as Record<string, unknown>).frontmatter;
-	if (frontmatter === null || typeof frontmatter !== "object") return undefined;
-	return readSteeringCapability(frontmatter as Record<string, unknown>);
-}
-
-/**
- * warren-3305: fail loudly when the run's harness cannot consume the steer,
- * instead of recording `steer.sent` for a message nobody reads. 409
- * (`StateTransitionError`) because the conflict is between the request and
- * the run's current state/capability, not malformed input. An undeclared
- * capability is fail-open (pre-flag agents keep the historical behavior).
- *
- * `"spawn-only"` still allows steering a QUEUED run: the message waits in the
- * inbox and the runtime's `encodeInboxMessage` folds it into the prompt at
- * spawn. (The existing `sandbox_id` gate below may still reject a queued run
- * on the local topology — that error is already loud.)
- */
-function assertHarnessCanSteer(
-	agentName: string,
-	capability: SteeringCapability | undefined,
-	runState: string,
-): void {
-	if (capability === undefined || capability === "mid-run") return;
-	if (capability === "none") {
-		throw new StateTransitionError(`agent "${agentName}" cannot consume steering messages`, {
-			recoveryHint:
-				"this harness declares steering: none — re-dispatch with the corrected prompt instead",
-		});
-	}
-	if (runState !== "queued") {
-		throw new StateTransitionError(
-			`agent "${agentName}" only consumes steering at spawn; this run is already ${runState}`,
-			{
-				recoveryHint:
-					"the harness folds inbox messages into the prompt at spawn and never reads them mid-run — re-dispatch with the corrected prompt, or steer before the run leaves queued",
-			},
-		);
-	}
 }

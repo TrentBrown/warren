@@ -9,6 +9,7 @@ import { readMaxCostUsd } from "../../../runs/cost-cap.ts";
 import { spawnRun } from "../../../runs/index.ts";
 import { parseDeliveryField } from "../../../runs/spawn/delivery-mode.ts";
 import { MULCH_ARM_VALUES } from "../../../runtime/adapters/mulch-arm.ts";
+import { parseWorkflowId } from "../../../steers/parse.ts";
 import type { TrackerContext } from "../../../tracker/contract.ts";
 import type { GitSpawnCredential } from "../../../workspace/git/credential-env.ts";
 import type { IdempotentDispatch } from "../../idempotency.ts";
@@ -382,6 +383,8 @@ async function buildHttpSpawnOptions(
 		{ coordinators: deps.repos.coordinators },
 		body.coordinatorId,
 	);
+	// docs/design/steering-authority.md: the opaque workflow tag steers record.
+	const workflowId = parseWorkflowId(body.workflowId);
 
 	// warren-9ce3: trigger=cli → origin "cli"; every other POST /runs is "api".
 	const dispatchOrigin = trigger === "cli" ? "cli" : "api";
@@ -411,6 +414,7 @@ async function buildHttpSpawnOptions(
 		...(deliveryMode !== undefined ? { deliveryMode } : {}),
 		seedId,
 		coordinatorId,
+		...(workflowId !== null ? { workflowId } : {}),
 		...(targetBranch !== undefined ? { targetBranch } : {}),
 		...(effectiveExistingBranch !== undefined ? { existingBranch: effectiveExistingBranch } : {}),
 		...(parentRunId !== undefined ? { parentRunId } : {}),

@@ -85,6 +85,8 @@ export interface SpawnRunInput {
 	readonly seedId?: string;
 	/** Parent coordinator (docs/design/coordinators.md), checked before spawn. */
 	readonly coordinatorId?: string;
+	/** Dispatch-time workflow tag (docs/design/steering-authority.md), opaque. */
+	readonly workflowId?: string;
 	/**
 	 * Run mode (pl-0344 step 1 / warren-67b6).
 	 * `batch` (default) is the historical single-shot run; `conversation`

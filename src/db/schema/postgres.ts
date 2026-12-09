@@ -178,8 +178,9 @@ export const runs = pgTable(
 		deliveryMode: text("delivery_mode", { enum: RUN_DELIVERY_MODES }).notNull().default("standard"),
 		deliveryAuthorization: jsonb("delivery_authorization").$type<RunDeliveryAuthorization>(),
 		deliveryResult: jsonb("delivery_result").$type<RunDeliveryResult>(),
-		// Parent coordinator (docs/design/coordinators.md); null = untagged.
+		// Parent coordinator and workflow tags (coordinators.md, steering-authority.md).
 		coordinatorId: text("coordinator_id"),
+		workflowId: text("workflow_id"),
 	},
 	(t) => [
 		index(INDEX_NAMES.runsState).on(t.state),
@@ -427,3 +428,4 @@ export type DispatchContextRow = typeof dispatchContext.$inferSelect;
 export type DispatchContextInsert = typeof dispatchContext.$inferInsert;
 export * from "./coordinators-postgres.ts";
 export * from "./questions-postgres.ts";
+export * from "./steers-postgres.ts";

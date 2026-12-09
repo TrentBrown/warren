@@ -14,6 +14,7 @@ import { ProjectsRepo } from "./projects.ts";
 import { QuestionsRepo } from "./questions.ts";
 import { RunInboxRepo } from "./run-inbox.ts";
 import { RunsRepo } from "./runs.ts";
+import { SteersRepo } from "./steers.ts";
 import { ToolCallsRepo } from "./tool-calls.ts";
 import { TriggersRepo } from "./triggers.ts";
 
@@ -29,6 +30,7 @@ export interface Repos {
 	dispatchContext: DispatchContextRepo;
 	questions: QuestionsRepo;
 	coordinators: CoordinatorsRepo;
+	steers: SteersRepo;
 }
 
 export function createRepos(db: AnyWarrenDb): Repos {
@@ -45,6 +47,7 @@ export function createRepos(db: AnyWarrenDb): Repos {
 		dispatchContext: new DispatchContextRepo(adapter),
 		questions: new QuestionsRepo(adapter),
 		coordinators: new CoordinatorsRepo(adapter),
+		steers: new SteersRepo(adapter),
 	};
 }
 

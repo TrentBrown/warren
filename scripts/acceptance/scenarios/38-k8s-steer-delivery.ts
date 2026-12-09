@@ -144,7 +144,12 @@ export const scenario: Scenario = {
 				typeof steer.message?.id === "string" && MESSAGE_ID_PATTERN.test(steer.message.id),
 				`steer response message.id missing/malformed: ${JSON.stringify(steer.message?.id)}`,
 			);
-			assertEqual(steer.message.body, steerBody, "steer response mirrors the request body");
+			// docs/design/steering-authority.md: header line, rule line, then the body.
+			assertTrue(
+				steer.message.body.startsWith("[steer stc_") &&
+					steer.message.body.endsWith(`\n${steerBody}`),
+				"steer response carries the attribution header and ends with the request body",
+			);
 			ctx.logger.info(`scenario-38: steered ${runId} (msg=${steer.message.id})`);
 
 			// 2. Warren-side send witness: the steer.sent audit event.
@@ -167,11 +172,15 @@ export const scenario: Scenario = {
 			const delivered = await pollInboxFor(http, runId, steer.message.id, DELIVERY_DEADLINE_MS);
 			const latencyMs = Date.now() - startedAt;
 			ctx.logger.info(`scenario-38: inbox delivered msg=${steer.message.id} in ${latencyMs}ms`);
-			assertEqual(delivered.body, steerBody, "delivered inbox message body matches the steer");
+			assertEqual(
+				delivered.body,
+				steer.message.body,
+				"delivered inbox message body matches the steer",
+			);
 			assertEqual(
 				delivered.fromActor,
-				"acceptance-harness",
-				"delivered inbox message preserves fromActor",
+				"operator:acceptance-harness",
+				"delivered inbox message carries the asserted operator sender",
 			);
 			// The claim flips the row unread -> delivered; a claimed row reads either
 			// (endpoint returns the pre-flip snapshot or the flipped one across builds).
