@@ -28,11 +28,7 @@ import type { EventsRepo } from "../db/repos/events.ts";
 import type { EventRow } from "../db/schema.ts";
 import { DEFAULT_SNAPSHOT_PAGE_LIMIT, followRunEvents } from "./events-follow.ts";
 
-export {
-	DEFAULT_IDLE_POLL_MS,
-	DEFAULT_SNAPSHOT_PAGE_LIMIT,
-	DEFAULT_TERMINAL_POLL_MS,
-} from "./events-follow.ts";
+export { DEFAULT_SNAPSHOT_PAGE_LIMIT } from "./events-follow.ts";
 
 /**
  * Per-subscriber bounded buffer with a Promise-based notify primitive.

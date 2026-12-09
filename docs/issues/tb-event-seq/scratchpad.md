@@ -115,3 +115,19 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   the stable-arguments constraint).
 - **Reversibility:** The PR can go back to draft; a merge still needs
   Trent's per-PR instruction.
+
+## S7. Give the fixture double-seed test an explicit timeout (2026-12-08)
+
+- **Context:** `seedFixtureDb > writes byte-identical rows on every seed`
+  seeds two databases end to end. On this laptop, under coverage and other
+  agents' load (load average 10–17), it ran 5.2–8.5 s against bun's 5 s
+  default and blocked the gate and the Verification runner repeatedly. It
+  is not slower on this branch: 2.2–3.8 s alone, against 4.3–4.6 s on
+  `origin/main` measured at the same time.
+- **Decision:** Give that one test a 20 s timeout. Also remove the
+  unused exports that code-health flagged (`DEFAULT_IDLE_POLL_MS` and
+  `DEFAULT_TERMINAL_POLL_MS` are module-private now).
+- **Answered by:** agent
+- **Alternatives:** keep rerunning until the host is quiet (it was not, for
+  hours).
+- **Reversibility:** One argument in a test file.

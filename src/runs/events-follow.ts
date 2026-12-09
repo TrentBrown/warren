@@ -24,10 +24,10 @@ import type { EventRow } from "../db/schema.ts";
 import type { TailRunEventsInput } from "./events.ts";
 
 /** Default idle poll for a live follow (warren#26): the terminal-backstop cadence. */
-export const DEFAULT_IDLE_POLL_MS = 1000;
+const DEFAULT_IDLE_POLL_MS = 1000;
 
 /** Default interval for the terminal backstop poll (warren-7bff). */
-export const DEFAULT_TERMINAL_POLL_MS = 1000;
+const DEFAULT_TERMINAL_POLL_MS = 1000;
 
 /**
  * Default snapshot page size (warren-2a8b). Anonymous event replays must
