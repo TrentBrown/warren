@@ -119,28 +119,39 @@ export function extractCommandLines(markdown: string, file: string): CommandLine
 }
 
 const SEPARATORS = new Set(["|", "||", "&&", ";", "&"]);
-/** Redirections end the words of a command; `<dir>/x` is a placeholder path, not one. */
-const STOPS = /^(?:\d?>>?|<<-?|<$|\d?>&\d)/;
+/**
+ * A redirection word: an operator with its target attached (`>out.json`,
+ * `2>&1`, `<<'EOF'`) or alone (`>`, `2>`, `<<`), when the target is the next
+ * word. `<dir>/x` is a placeholder path, not a redirection.
+ */
+const REDIRECT = /^(?:\d?(?:>>?|>&)|<<-?|<$)(.*)$/;
 
-/** Split a shell line into simple-command segments of words (quotes removed, comments dropped). */
-export function shellSegments(text: string): string[][] {
+/** The words of a shell line, quoted words kept whole and marked, up to a comment. */
+function shellWords(text: string): string[] {
 	const words: string[] = [];
 	const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
 	for (const match of text.matchAll(re)) {
-		const word = match[1] ?? match[2] ?? match[3] ?? "";
 		if (match[3]?.startsWith("#")) break;
-		words.push(match[3] !== undefined ? word : `"${word}"`);
+		words.push(match[3] ?? `"${match[1] ?? match[2] ?? ""}"`);
 	}
+	return words;
+}
+
+/** Split a shell line into simple-command segments of words (quotes removed, comments dropped). */
+export function shellSegments(text: string): string[][] {
+	const words = shellWords(text);
 	const segments: string[][] = [[]];
-	let stopped = false;
+	let skipTarget = false;
 	for (const word of words) {
 		if (SEPARATORS.has(word)) {
 			segments.push([]);
-			stopped = false;
-		} else if (STOPS.test(word)) {
-			stopped = true;
-		} else if (!stopped) {
-			segments[segments.length - 1]?.push(word);
+			skipTarget = false;
+		} else if (skipTarget) {
+			skipTarget = false;
+		} else {
+			const redirect = word.match(REDIRECT);
+			if (redirect) skipTarget = redirect[1] === "";
+			else segments[segments.length - 1]?.push(word);
 		}
 	}
 	return segments.filter((segment) => segment.length > 0);

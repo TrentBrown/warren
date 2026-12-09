@@ -154,6 +154,18 @@ describe("checkCommandLine", () => {
 		]);
 	});
 
+	test("checks flags that follow a redirection and its target", () => {
+		expect(check("warren runs --json > out.json --bogus")).toEqual([
+			"doc.md:7: `warren runs` has no flag --bogus",
+		]);
+		expect(check("warren runs --json >out.json 2>&1 --bogus")).toEqual([
+			"doc.md:7: `warren runs` has no flag --bogus",
+		]);
+		expect(check("warren runs --json 2> err.log --nope")).toEqual([
+			"doc.md:7: `warren runs` has no flag --nope",
+		]);
+	});
+
 	test("ignores redirections, heredoc markers and comments", () => {
 		expect(check("warren runs --json > out.json 2>&1 # --bogus")).toEqual([]);
 		expect(check("warren steer run_1 - --kind answer --json <<'EOF'")).toEqual([]);
