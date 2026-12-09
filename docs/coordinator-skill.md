@@ -46,7 +46,7 @@ Design record: TrentBrown/warren#32, part of TrentBrown/warren#21. See also
   stdin, so it stays out of the shell history:
 
   ```bash
-  echo "$WARREN_API_TOKEN" | warren login --url https://warren.example.com --json
+  warren login --url https://warren.example.com --json <<< "$WARREN_API_TOKEN"
   warren doctor --json
   ```
 
@@ -185,7 +185,9 @@ source and the output together. `bun run gen:plugins:check` runs inside
 
 `scripts/check-coordinator-plugin.ts` runs in `bun test`. It checks that the
 manifests agree. It also checks that each `warren` command line in the skill
-and in this page uses a real command, real flags and `--json`.
+and in this page uses a real command, real flags and `--json`. Each fenced
+line that runs `warren` or `gatereeve` must be one plain command. Pipes,
+redirections and substitutions on such a line fail the check.
 
 ### Smoke test
 

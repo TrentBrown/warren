@@ -10,7 +10,6 @@ import {
 	extractCommandLines,
 	loadCliSurface,
 } from "./check-coordinator-plugin.ts";
-import { shellSegments } from "./coordinator-plugin-shell.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const surface = loadCliSurface();
@@ -148,88 +147,45 @@ describe("checkCommandLine", () => {
 		]);
 	});
 
-	test("checks every warren segment of a pipeline", () => {
-		expect(check("echo x | warren steer run_1 - --kind guidance && warren runs --json")).toEqual([
-			"doc.md:7: `warren steer` without --json",
-		]);
+	const REFUSED =
+		/^doc\.md:7: not a plain command \(.+\); write one bare warren or gatereeve command$/;
+
+	test("refuses a warren line that is more than one plain command", () => {
+		for (const line of [
+			"echo x | warren steer r - --kind guidance --json",
+			"warren runs --json; warren steers r --json",
+			"warren runs --json > out.json",
+			"warren runs --json &>out.json",
+			"warren runs --json --changed-since $(cat cursor.txt)",
+			'warren steers "$(cat run.txt)" --json',
+			"warren steers `cat run.txt` --json",
+			"CRD=$(warren coordinator start --json)",
+			'nohup warren wait --parent "$CRD" --json &',
+			"WARREN_BASE_URL=x warren runs --json",
+			"ls run_* | xargs warren show",
+			'"/opt/bin/warren" runs --json',
+			"~/.local/bin/warren coordinator list --json",
+			"cd ~/src/warren && warren runs --json",
+			"time gatereeve warren status wf --json",
+		]) {
+			const problems = check(line);
+			expect(problems).toHaveLength(1);
+			expect(problems[0]).toMatch(REFUSED);
+		}
 	});
 
-	test("checks flags that follow a redirection and its target", () => {
-		expect(check("warren runs --json > out.json --bogus")).toEqual([
-			"doc.md:7: `warren runs` has no flag --bogus",
-		]);
-		expect(check("warren runs --json >out.json 2>&1 --bogus")).toEqual([
-			"doc.md:7: `warren runs` has no flag --bogus",
-		]);
-		expect(check("warren runs --json 2> err.log --nope")).toEqual([
-			"doc.md:7: `warren runs` has no flag --nope",
-		]);
-	});
-
-	test("checks a second command after an attached semicolon", () => {
-		expect(check("warren runs --json >out.json; warren coordinator view --json")).toEqual([
-			'doc.md:7: unknown warren command "coordinator view --json"',
-		]);
-		expect(check("warren runs --json; warren steers r --bogus --json")).toEqual([
-			"doc.md:7: `warren steers` has no flag --bogus",
-		]);
-	});
-
-	test("checks commands behind substitutions, assignments and wrappers", () => {
-		expect(check("CRD=$(warren coordinator start --bogus --json | jq -r .x)")).toEqual([
-			"doc.md:7: `warren coordinator start` has no flag --bogus",
-		]);
-		expect(check('nohup warren wait --parent "$CRD" --json &')).toEqual([]);
-		expect(check("WARREN_BASE_URL=x warren runs --nope --json")).toEqual([
-			"doc.md:7: `warren runs` has no flag --nope",
-		]);
-		expect(check("time gatereeve warren status wf")).toEqual([
-			"doc.md:7: `gatereeve warren status` without --json",
-		]);
-	});
-
-	test("keeps the outer command's options after a substitution", () => {
-		expect(check("warren runs --json --changed-since $(cat cursor.txt) --bogus")).toEqual([
-			"doc.md:7: `warren runs` has no flag --bogus",
-		]);
-		expect(check('warren steers "$(cat run.txt)" --json')).toEqual([]);
-		expect(check("warren steers `cat run.txt` --nope --json")).toEqual([
-			"doc.md:7: `warren steers` has no flag --nope",
-		]);
-	});
-
-	test("does not count a comment's words as commands", () => {
+	test("allows a trailing comment, heredoc marker or here-string", () => {
 		expect(check("warren runs --json # warren runs lists workers")).toEqual([]);
+		expect(check("warren steer r - --kind answer --json <<'EOF'")).toEqual([]);
+		expect(check('warren login --url https://w.example --json <<< "$T"')).toEqual([]);
 	});
 
-	test("reads &> and >| redirections and a path-invoked warren", () => {
-		expect(check("warren runs --json &>out.json --bogus")).toEqual([
-			"doc.md:7: `warren runs` has no flag --bogus",
-		]);
-		expect(check("warren runs --json >|out.json --nope")).toEqual([
-			"doc.md:7: `warren runs` has no flag --nope",
-		]);
-		expect(check("~/.local/bin/warren coordinator list --bogus --json")).toEqual([
-			"doc.md:7: `warren coordinator list` has no flag --bogus",
-		]);
+	test("ignores lines where warren is not the command", () => {
+		expect(check("codex plugin list --marketplace warren")).toEqual([]);
+		expect(check("git clone https://github.com/TrentBrown/warren src")).toEqual([]);
+		expect(check("claude plugin install warren-coordinator@warren --scope user")).toEqual([]);
+		expect(check("command -v gatereeve")).toEqual([]);
 	});
-
-	test("fails closed on a warren command it cannot attribute", () => {
-		expect(check("ls run_* | xargs warren show --bogus")).toEqual([
-			"doc.md:7: a `warren` command the check cannot parse; write it as a plain command",
-		]);
-		expect(check('echo "$(warren runs --bogus)"')).toEqual([
-			"doc.md:7: `warren runs` has no flag --bogus",
-			"doc.md:7: `warren runs` without --json",
-		]);
-		expect(check("git clone https://github.com/TrentBrown/warren.git ~/src/warren")).toEqual([]);
-	});
-
-	test("ignores redirections, heredoc markers and comments", () => {
-		expect(check("warren runs --json > out.json 2>&1 # --bogus")).toEqual([]);
-		expect(check("warren steer run_1 - --kind answer --json <<'EOF'")).toEqual([]);
-	});
-
 	test("checks dispatch.sh arguments against warren run", () => {
 		expect(check('<dir>/scripts/dispatch.sh claude-code prj_1 -p "$B" --parent "$CRD"')).toEqual(
 			[],
@@ -265,16 +221,6 @@ describe("extractCommandLines", () => {
 		expect(extractCommandLines(md, "f.md")).toEqual([
 			{ file: "f.md", line: 3, text: "warren runs --json" },
 			{ file: "f.md", line: 5, text: "warren steer r - --kind guidance --json <<'EOF'" },
-		]);
-	});
-});
-
-describe("shellSegments", () => {
-	test("keeps quoted words whole and splits on operators", () => {
-		expect(shellSegments("a \"b c\" | d 'e f' && g")).toEqual([
-			["a", '"b c"'],
-			["d", '"e f"'],
-			["g"],
 		]);
 	});
 });

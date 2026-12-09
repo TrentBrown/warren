@@ -17,7 +17,10 @@
  *     `warren run` flags and no `--json` (the helper adds it); a
  *     `gatereeve warren status` line carries `--json`, and a
  *     `gatereeve warren dispatch` or `answer` line does not, because those
- *     commands refuse the flag.
+ *     commands refuse the flag;
+ *   - every fenced line that names `warren` or `gatereeve` is one plain
+ *     command (`coordinator-plugin-shell.ts`): no pipes, lists, redirections,
+ *     substitutions or wrappers, so the check never has to parse shell.
  *
  * The test (`check-coordinator-plugin.test.ts`) runs it in `bun test`, so a
  * renamed CLI flag that the skill still teaches fails CI. Also runnable
@@ -28,7 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type CliSurface, loadCliSurface } from "./coordinator-plugin-cli.ts";
 import { checkPackages, SOURCE_SKILL } from "./coordinator-plugin-packages.ts";
-import { commandMentions, isCommand, shellSegments } from "./coordinator-plugin-shell.ts";
+import { classifyLine } from "./coordinator-plugin-shell.ts";
 
 export { type CliSurface, checkPackages, loadCliSurface };
 
@@ -127,27 +130,24 @@ function checkGatereeve(where: string, args: string[]): string[] {
 	return [];
 }
 
-/** Problems with one command line. */
+/** Problems with one command line, under the strict plain-command rule. */
 export function checkCommandLine(entry: CommandLine, surface: CliSurface): string[] {
 	const where = `${entry.file}:${entry.line}`;
-	const segments = shellSegments(entry.text);
-	const problems = segments.flatMap((words) => {
-		const [head = "", ...args] = words;
-		if (isCommand(head, "warren")) return checkWarren(where, args, surface);
-		if (head.endsWith("/dispatch.sh")) return checkDispatchHelper(where, args, surface);
-		if (isCommand(head, "gatereeve")) return checkGatereeve(where, args);
-		return [];
-	});
-	// Fail closed: a command the parser could not attribute is reported, never passed.
-	for (const name of ["warren", "gatereeve"]) {
-		const checked = segments.filter((words) => isCommand(words[0] ?? "", name)).length;
-		if (commandMentions(entry.text, name) > checked) {
-			problems.push(
-				`${where}: a \`${name}\` command the check cannot parse; write it as a plain command`,
-			);
-		}
+	const line = classifyLine(entry.text);
+	switch (line.kind) {
+		case "warren":
+			return checkWarren(where, line.args, surface);
+		case "gatereeve":
+			return checkGatereeve(where, line.args);
+		case "dispatch":
+			return checkDispatchHelper(where, line.args, surface);
+		case "refused":
+			return [
+				`${where}: not a plain command (${line.reason}); write one bare warren or gatereeve command`,
+			];
+		default:
+			return [];
 	}
-	return problems;
 }
 
 /** Problems with every command line in {@link COMMAND_DOCS}. */

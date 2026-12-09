@@ -133,3 +133,17 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** a full shell parser dependency (a new runtime
   dependency for a doc check).
 - **Reversibility:** Script and test changes only.
+
+## S9. Round 6 hand-back: continue and simplify the checker (2026-12-08)
+
+- **Context:** The run parked at boundary review round 6. Rounds 3 to 6 each
+  found another shell form the drift checker's reader got wrong. None of the
+  forms was in the skill or the doc.
+- **Decision:** Trent chose "Continue + simplify checker (Recommended)",
+  relayed by his manager thread and recorded as `review-rounds continue`.
+  The checker's shell reader is replaced by one strict rule. A fenced line
+  that runs `warren` or `gatereeve` must be one plain command, with only a
+  trailing comment and a stdin feed allowed. The doc's `warren login`
+  example now uses a here-string instead of a pipe.
+- **Answered by:** human
+- **Reversibility:** Script, test and doc changes only.
