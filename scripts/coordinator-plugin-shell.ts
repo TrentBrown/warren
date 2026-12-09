@@ -38,9 +38,12 @@ const STDIN_FEED = /\s+(?:<<-?\s*(['"]?)\w+\1|<<<\s*(?:"[^"]*"|'[^']*'|\S+))$/;
  * word is refused by {@link QUALIFIED_HEAD}). Any such line must be a plain
  * command, unless its first word is a {@link NAMING_HEADS} command that only
  * names them as arguments. A larger word (`warren-coordinator@warren`,
- * `TrentBrown/warren.git`, `src/warren/x`) is not a mention.
+ * `TrentBrown/warren.git`, `src/warren/x`) is not a mention. A skill
+ * helper path (`…/dispatch.sh`) is a mention too, so a helper must be run
+ * directly, never through an interpreter such as `sh`.
  */
-const MENTION = /(?<![\w@./-])(?:warren|gatereeve)(?![\w@./-])/;
+const MENTION =
+	/(?<![\w@./-])(?:warren|gatereeve)(?![\w@./-])|\/(?:dispatch|wait-workflow)\.sh(?![\w.-])/;
 
 /** A first word that runs warren or gatereeve by a path or in quotes. */
 const QUALIFIED_HEAD = /(?:^|\/)(?:warren|gatereeve)$/;

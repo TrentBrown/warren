@@ -271,3 +271,16 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   reviewer cannot assess it).
 - **Reversibility:** Verification configuration, skill text, script and
   test changes.
+
+## S18. Round 15: helpers run directly (2026-12-09)
+
+- **Context:** Round 15 found that a helper run through an interpreter
+  (`sh "$DIR/scripts/dispatch.sh" …`) was not recognised, so its flags were
+  not checked. Both reviewers also noted that helper lines did not check a
+  value given to a boolean switch.
+- **Decision:** A skill helper path counts as a mention, so a line that
+  names one must run it directly. Helper lines get the same `--flag=value`
+  check as warren lines.
+- **Answered by:** agent
+- **Alternatives:** recognise interpreters (each new form would need one).
+- **Reversibility:** Script and test changes only.

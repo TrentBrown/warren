@@ -252,6 +252,12 @@ describe("checkCommandLine", () => {
 			"doc.md:7: `warren tail` flag --no-follow takes no value",
 		]);
 		expect(check('warren wait --parent="$CRD" --timeout=30m --json')).toEqual([]);
+		expect(check('sh "$DIR/scripts/dispatch.sh" claude-code "$P" -p "$B" --nope')[0]).toMatch(
+			/not a plain command/,
+		);
+		expect(check('<d>/scripts/dispatch.sh claude-code p -p "$B" --help=yes')).toEqual([
+			"doc.md:7: `warren run` flag --help takes no value",
+		]);
 	});
 
 	test("requires the exact --json switch", () => {

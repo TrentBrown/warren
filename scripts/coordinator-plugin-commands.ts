@@ -107,10 +107,16 @@ function checkWarren(where: string, args: string[], surface: CliSurface): string
 
 function checkDispatchHelper(where: string, args: string[], surface: CliSurface): string[] {
 	const known = surface.commands.get("run") ?? new Set<string>();
-	const { flags, json } = parseArgs(args, valuedIn(surface, "run"));
+	const valued = valuedIn(surface, "run");
+	const { flags, json, assigned } = parseArgs(args, valued);
 	const problems = flags
 		.filter((flag) => !known.has(flag) && !surface.globalFlags.has(flag))
 		.map((flag) => `${where}: \`warren run\` has no flag ${flag} (dispatch.sh passes it on)`);
+	for (const flag of assigned) {
+		if ((known.has(flag) || surface.globalFlags.has(flag)) && !valued(flag)) {
+			problems.push(`${where}: \`warren run\` flag ${flag} takes no value`);
+		}
+	}
 	if (json || flags.includes("--json")) {
 		problems.push(`${where}: dispatch.sh adds --json itself`);
 	}
