@@ -166,6 +166,35 @@ describe("checkCommandLine", () => {
 		]);
 	});
 
+	test("checks a second command after an attached semicolon", () => {
+		expect(check("warren runs --json >out.json; warren coordinator view --json")).toEqual([
+			'doc.md:7: unknown warren command "coordinator view --json"',
+		]);
+		expect(check("warren runs --json; warren steers r --bogus --json")).toEqual([
+			"doc.md:7: `warren steers` has no flag --bogus",
+		]);
+	});
+
+	test("checks commands behind substitutions, assignments and wrappers", () => {
+		expect(check("CRD=$(warren coordinator start --bogus --json | jq -r .x)")).toEqual([
+			"doc.md:7: `warren coordinator start` has no flag --bogus",
+		]);
+		expect(check('nohup warren wait --parent "$CRD" --json &')).toEqual([]);
+		expect(check("WARREN_BASE_URL=x warren runs --nope --json")).toEqual([
+			"doc.md:7: `warren runs` has no flag --nope",
+		]);
+		expect(check("time gatereeve warren status wf")).toEqual([
+			"doc.md:7: `gatereeve warren status` without --json",
+		]);
+	});
+
+	test("fails closed on a warren command it cannot attribute", () => {
+		expect(check('echo "$(warren runs --bogus)"')).toEqual([
+			"doc.md:7: a `warren` command the check cannot parse; write it as a plain command",
+		]);
+		expect(check("git clone https://github.com/TrentBrown/warren.git ~/src/warren")).toEqual([]);
+	});
+
 	test("ignores redirections, heredoc markers and comments", () => {
 		expect(check("warren runs --json > out.json 2>&1 # --bogus")).toEqual([]);
 		expect(check("warren steer run_1 - --kind answer --json <<'EOF'")).toEqual([]);

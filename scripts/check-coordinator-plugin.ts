@@ -118,7 +118,14 @@ export function extractCommandLines(markdown: string, file: string): CommandLine
 	return out;
 }
 
-const SEPARATORS = new Set(["|", "||", "&&", ";", "&"]);
+const SEPARATORS = new Set(["|", "||", "&&", ";", "&", "$(", "(", ")", "`", "{", "}", "!"]);
+
+/** Control operators, split out even when attached to a word (`out.json;`, `$(warren`). */
+const OPERATOR = /(\|\||&&|\$\(|[|;&()`])/;
+
+/** Words that run the next word as the command: `nohup warren ...`, `time warren ...`. */
+const WRAPPERS = new Set(["nohup", "time", "exec", "command", "env", "builtin"]);
+
 /**
  * A redirection word: an operator with its target attached (`>out.json`,
  * `2>&1`, `<<'EOF'`) or alone (`>`, `2>`, `<<`), when the target is the next
@@ -126,23 +133,37 @@ const SEPARATORS = new Set(["|", "||", "&&", ";", "&"]);
  */
 const REDIRECT = /^(?:\d?(?:>>?|>&)|<<-?|<$)(.*)$/;
 
+/** Split an unquoted word around the control operators attached to it. */
+function splitOperators(word: string): string[] {
+	if (REDIRECT.test(word) && !word.includes(";") && !word.includes("|")) return [word];
+	return word.split(OPERATOR).filter((part) => part !== "");
+}
+
 /** The words of a shell line, quoted words kept whole and marked, up to a comment. */
 function shellWords(text: string): string[] {
 	const words: string[] = [];
 	const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
 	for (const match of text.matchAll(re)) {
 		if (match[3]?.startsWith("#")) break;
-		words.push(match[3] ?? `"${match[1] ?? match[2] ?? ""}"`);
+		if (match[3] === undefined) words.push(`"${match[1] ?? match[2] ?? ""}"`);
+		else words.push(...splitOperators(match[3]));
 	}
 	return words;
 }
 
+/** Drop the words that come before the command itself: `VAR=x` assignments and wrappers. */
+function commandWords(segment: string[]): string[] {
+	let i = 0;
+	while (i < segment.length && (/^\w+=/.test(segment[i] ?? "") || WRAPPERS.has(segment[i] ?? "")))
+		i++;
+	return segment.slice(i);
+}
+
 /** Split a shell line into simple-command segments of words (quotes removed, comments dropped). */
 export function shellSegments(text: string): string[][] {
-	const words = shellWords(text);
 	const segments: string[][] = [[]];
 	let skipTarget = false;
-	for (const word of words) {
+	for (const word of shellWords(text)) {
 		if (SEPARATORS.has(word)) {
 			segments.push([]);
 			skipTarget = false;
@@ -154,7 +175,7 @@ export function shellSegments(text: string): string[][] {
 			else segments[segments.length - 1]?.push(word);
 		}
 	}
-	return segments.filter((segment) => segment.length > 0);
+	return segments.map(commandWords).filter((segment) => segment.length > 0);
 }
 
 /** The longest command path the words name, or null. */
@@ -208,16 +229,34 @@ function checkGatereeve(where: string, args: string[]): string[] {
 	return [];
 }
 
+/** How many times a line runs `name` as a command word followed by an argument. */
+function commandMentions(text: string, name: string): number {
+	// `warren` right after `gatereeve` is GateReeve's subcommand, not the Warren CLI.
+	return [...text.matchAll(new RegExp(`(?<!gatereeve)(?:^|[^\\w./-])${name}\\s+[a-z]`, "g"))]
+		.length;
+}
+
 /** Problems with one command line. */
 export function checkCommandLine(entry: CommandLine, surface: CliSurface): string[] {
 	const where = `${entry.file}:${entry.line}`;
-	return shellSegments(entry.text).flatMap((words) => {
+	const segments = shellSegments(entry.text);
+	const problems = segments.flatMap((words) => {
 		const [head = "", ...args] = words;
 		if (head === "warren") return checkWarren(where, args, surface);
 		if (head.endsWith("/dispatch.sh")) return checkDispatchHelper(where, args, surface);
 		if (head === "gatereeve") return checkGatereeve(where, args);
 		return [];
 	});
+	// Fail closed: a command the parser could not attribute is reported, never passed.
+	for (const name of ["warren", "gatereeve"]) {
+		const checked = segments.filter((words) => words[0] === name).length;
+		if (commandMentions(entry.text, name) > checked) {
+			problems.push(
+				`${where}: a \`${name}\` command the check cannot parse; write it as a plain command`,
+			);
+		}
+	}
+	return problems;
 }
 
 /** Problems with every command line in {@link COMMAND_DOCS}. */
