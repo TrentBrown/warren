@@ -14,6 +14,10 @@ export interface CliSurface {
 	readonly commands: ReadonlyMap<string, ReadonlySet<string>>;
 	/** Flags the program itself defines (`--json`, `--output`, ...). */
 	readonly globalFlags: ReadonlySet<string>;
+	/** Flags that take a value (`--parent <id>`), per command path and `""` for the program. */
+	readonly valuedFlags: ReadonlyMap<string, ReadonlySet<string>>;
+	/** Command path -> how many positional arguments it accepts (Infinity when variadic). */
+	readonly maxArgs: ReadonlyMap<string, number>;
 }
 
 function stubContext(): CliContext {
@@ -33,6 +37,8 @@ function flagsOf(flags: string): string[] {
 export function loadCliSurface(): CliSurface {
 	const program = buildProgram(stubContext());
 	const commands = new Map<string, Set<string>>();
+	const valuedFlags = new Map<string, Set<string>>();
+	const maxArgs = new Map<string, number>();
 	for (const entry of collectCommandReference(program)) {
 		// A group (`coordinator`) is not runnable; only its subcommands are, so
 		// an unknown subcommand under a known group cannot resolve to the group.
@@ -41,10 +47,20 @@ export function loadCliSurface(): CliSurface {
 		flags.add("--help");
 		flags.add("-h");
 		commands.set(entry.name, flags);
+		valuedFlags.set(entry.name, valuedOf(entry.options));
+		const variadic = entry.arguments.some((arg) => arg.variadic);
+		maxArgs.set(entry.name, variadic ? Number.POSITIVE_INFINITY : entry.arguments.length);
 	}
-	const globalFlags = new Set<string>(
-		collectGlobalOptions(program).flatMap((opt) => flagsOf(opt.flags)),
-	);
+	const globals = collectGlobalOptions(program);
+	const globalFlags = new Set<string>(globals.flatMap((opt) => flagsOf(opt.flags)));
 	globalFlags.add("--help");
-	return { commands, globalFlags };
+	valuedFlags.set("", valuedOf(globals));
+	return { commands, globalFlags, valuedFlags, maxArgs };
+}
+
+/** The flags of options that take a value (`<value>` or `[value]`). */
+function valuedOf(options: readonly { readonly flags: string }[]): Set<string> {
+	return new Set(
+		options.filter((opt) => /[<[]/.test(opt.flags)).flatMap((opt) => flagsOf(opt.flags)),
+	);
 }

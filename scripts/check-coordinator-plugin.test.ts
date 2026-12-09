@@ -205,6 +205,20 @@ describe("checkCommandLine", () => {
 		]);
 	});
 
+	test("does not read a quoted multiword argument as a command path", () => {
+		expect(check('warren "coordinator show" crd_1 --json')).toEqual([
+			'doc.md:7: unknown warren command "coordinator show crd_1 --json"',
+		]);
+	});
+
+	test("counts positional arguments against the command", () => {
+		expect(check('warren runs list --parent "$CRD" --json')).toEqual([
+			"doc.md:7: `warren runs` takes at most 0 arguments, got 1",
+		]);
+		expect(check('warren steer "$RUN" - --parent "$CRD" --kind guidance --json')).toEqual([]);
+		expect(check('warren wait --parent "$CRD" --timeout 30m --json')).toEqual([]);
+	});
+
 	test("treats a quoted --json as --json", () => {
 		expect(
 			check('gatereeve warren dispatch p --host-config c --grant g --request-id r "--json"'),

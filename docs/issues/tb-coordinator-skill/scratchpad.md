@@ -204,3 +204,18 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Answered by:** agent
 - **Alternatives:** none worth keeping; the shell semantics are clear.
 - **Reversibility:** Script and test changes only.
+
+## S14. Round 11: plain path words; positional arity (2026-12-09)
+
+- **Context:** Round 11 found that a quoted `"coordinator show"` word was
+  joined into a command path. Both reviewers also noted, as non-blocking,
+  that extra positional words (`warren runs list`) were not checked.
+- **Decision:** A command path is built only from plain words without
+  whitespace. Each command's positional arguments are counted (flags and the
+  values they take are skipped) and checked against the command's declared
+  arguments. The per-line checks moved to
+  `scripts/coordinator-plugin-commands.ts` to keep every new file under the
+  code-health 200-line limit.
+- **Answered by:** agent
+- **Alternatives:** leave arity for a follow-up (both reviewers raised it).
+- **Reversibility:** Script and test changes only.
