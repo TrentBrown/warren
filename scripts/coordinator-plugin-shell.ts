@@ -95,16 +95,24 @@ function isPathProbe(head: Word, rest: readonly Word[]): boolean {
 	return !head.quoted && head.text === "command" && rest[0]?.text === "-v" && rest.length === 2;
 }
 
+/**
+ * Whether a line with a non-helper first word leaves warren alone: it never
+ * names warren, or a plugin manager or git names it as one plain argument.
+ * A naming head joined to more commands (`git pull && warren …`) is not.
+ */
+function isNonCommand(head: Word, rest: readonly Word[], text: string): boolean {
+	if (QUALIFIED_HEAD.test(head.text)) return false;
+	if (!MENTION.test(commandText(text))) return true;
+	const exempt = !head.quoted && NAMING_HEADS.has(head.text);
+	return exempt && rest.every((word) => syntaxIn(word) === null);
+}
+
 /** Classify one fenced line under the strict rule. */
 export function classifyLine(text: string): CommandLineKind {
 	const [head, ...rest] = wordsOf(commandText(text));
 	if (head === undefined || isPathProbe(head, rest)) return { kind: "other" };
 	const kind = commandKind(head);
-	const exempt = !head.quoted && NAMING_HEADS.has(head.text);
-	const qualified = kind === null && QUALIFIED_HEAD.test(head.text);
-	if (kind === null && !qualified && (exempt || !MENTION.test(commandText(text)))) {
-		return { kind: "other" };
-	}
+	if (kind === null && isNonCommand(head, rest, text)) return { kind: "other" };
 	if (kind === null) {
 		return {
 			kind: "refused",

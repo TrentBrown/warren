@@ -163,3 +163,18 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** keep adding keywords to the command-position list (the
   pattern rounds 3 to 7 showed does not converge).
 - **Reversibility:** Script and test changes only.
+
+## S11. Round 8: no exempt head with shell syntax; read heredoc bodies (2026-12-08)
+
+- **Context:** Round 8 found that an exempt head (`git`, `claude`,
+  `codex`) skipped the syntax check, so `git … && warren …` passed. It also
+  found that a heredoc opener inside a comment, or an interpreter heredoc,
+  made the extractor skip the lines that followed.
+- **Decision:** An exempt head passes only as one plain command. The
+  extractor no longer skips heredoc bodies; every body line is read like any
+  other line, so a body that runs warren is held to the rule and prose
+  passes.
+- **Answered by:** agent
+- **Alternatives:** recognise heredocs more precisely (each refinement left
+  another gap).
+- **Reversibility:** Script and test changes only.

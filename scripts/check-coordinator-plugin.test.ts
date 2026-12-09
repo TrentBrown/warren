@@ -172,6 +172,8 @@ describe("checkCommandLine", () => {
 			"{ warren runs --json; }",
 			"timeout 60 warren runs --json",
 			"sh -c 'warren runs --json'",
+			"git -C ~/src/warren pull && warren coordinator list --json",
+			"codex plugin list --marketplace warren; warren runs --json",
 		]) {
 			const problems = check(line);
 			expect(problems).toHaveLength(1);
@@ -224,7 +226,7 @@ describe("extractCommandLines here-strings", () => {
 });
 
 describe("extractCommandLines", () => {
-	test("reads fenced lines, joins continuations and skips heredoc bodies", () => {
+	test("reads fenced lines, joins continuations and keeps heredoc bodies", () => {
 		const md = [
 			"text warren runs",
 			"```bash",
@@ -238,6 +240,22 @@ describe("extractCommandLines", () => {
 		expect(extractCommandLines(md, "f.md")).toEqual([
 			{ file: "f.md", line: 3, text: "warren runs --json" },
 			{ file: "f.md", line: 5, text: "warren steer r - --kind guidance --json <<'EOF'" },
+			{ file: "f.md", line: 6, text: "warren not-a-command" },
+			{ file: "f.md", line: 7, text: "EOF" },
+		]);
+	});
+
+	test("checks a command after a comment that shows heredoc syntax", () => {
+		const md = [
+			"```bash",
+			"warren runs --json # steer with <<'EOF'",
+			"warren coordinator view --json",
+			"```",
+		].join("\n");
+		const lines = extractCommandLines(md, "f.md");
+		expect(lines.map((l) => l.line)).toEqual([2, 3]);
+		expect(lines.flatMap((l) => checkCommandLine(l, surface))).toEqual([
+			'f.md:3: unknown warren command "coordinator view --json"',
 		]);
 	});
 });

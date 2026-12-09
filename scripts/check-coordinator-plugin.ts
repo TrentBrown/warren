@@ -47,25 +47,21 @@ export interface CommandLine {
 	readonly text: string;
 }
 
-/** Logical lines inside fenced code blocks, with continuations joined and heredoc bodies skipped. */
+/** Logical lines inside fenced code blocks, with continuations joined. */
 export function extractCommandLines(markdown: string, file: string): CommandLine[] {
 	const out: CommandLine[] = [];
 	const lines = markdown.split("\n");
 	let inFence = false;
-	let heredocEnd: string | null = null;
 	let pending: { line: number; text: string } | null = null;
 	lines.forEach((raw, index) => {
 		if (/^\s*```/.test(raw)) {
 			inFence = !inFence;
 			pending = null;
-			heredocEnd = null;
 			return;
 		}
 		if (!inFence) return;
-		if (heredocEnd !== null) {
-			if (raw.trim() === heredocEnd) heredocEnd = null;
-			return;
-		}
+		// Heredoc bodies are read like any other line: a body that runs
+		// warren is held to the same rule, and plain prose passes.
 		const start = pending ?? { line: index + 1, text: "" };
 		const joined = `${start.text}${raw.replace(/\\$/, "")}`;
 		if (raw.endsWith("\\")) {
@@ -74,8 +70,6 @@ export function extractCommandLines(markdown: string, file: string): CommandLine
 		}
 		pending = null;
 		out.push({ file, line: start.line, text: joined.replace(/\s+/g, " ").trim() });
-		// A heredoc opener, not a here-string (`<<<`), whose body follows.
-		heredocEnd = joined.match(/(?<!<)<<(?!<)-?\s*['"]?(\w+)['"]?/)?.[1] ?? null;
 	});
 	return out;
 }
