@@ -132,6 +132,13 @@ describe("checkCommandLine", () => {
 		expect(check("warren steer --help")).toEqual(["doc.md:7: `warren steer` without --json"]);
 	});
 
+	test("accepts a negated-only flag as written and rejects its positive form", () => {
+		expect(check('warren tail "$RUN" --no-follow --json')).toEqual([]);
+		expect(check('warren tail "$RUN" --follow --json')).toEqual([
+			"doc.md:7: `warren tail` has no flag --follow",
+		]);
+	});
+
 	test("rejects an unknown subcommand under a known group", () => {
 		expect(check('warren coordinator shoe "$CRD" --json')).toEqual([
 			'doc.md:7: unknown warren command "coordinator shoe "$CRD" --json"',

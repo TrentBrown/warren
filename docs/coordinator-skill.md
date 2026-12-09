@@ -124,13 +124,16 @@ pick. It reports nothing about workers until you do.
 
 - **Claude Code** runs `warren wait --parent <id> --timeout 30m --json` as a
   background command. The command returns when a worker changes, or after 30
-  minutes, and the session wakes.
+  minutes, and the session wakes. For each GateReeve-governed workflow it
+  also runs the skill's `wait-workflow.sh` in the background. That helper
+  returns when the workflow's status changes.
 - **Codex** has no background wake. On each turn it runs
   `warren runs --parent <id> --changed-since <cursor> --json` before it
   replies.
 
-Each report comes from a full read of the worker list. A question that you
-have not answered yet stays in every report until you answer it.
+Each report comes from a full read: the worker list, and the status of each
+governed workflow. A question that you have not answered yet stays in every
+report until you answer it.
 
 ### Steering
 

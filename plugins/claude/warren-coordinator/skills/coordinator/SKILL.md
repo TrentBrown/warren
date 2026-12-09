@@ -118,6 +118,11 @@ Read `.workflow.status` (`running`, `parked`, `recorded-ready-pr`,
 `.lifecycle.workloads[-1].runId`, and for a park `.lifecycle.parks[-1].record`
 (`question`, `options[].id` and `label`, `recommended`). A workflow has ended
 when its status is `cancelled`, or when the human has decided its ready PR.
+Then remove it from the file, so a resume does not report it again:
+
+```bash
+grep -vx "$WF" "$STATE/$CRD.workflows" > "$STATE/$CRD.tmp"; mv "$STATE/$CRD.tmp" "$STATE/$CRD.workflows"
+```
 
 ## 4. Wait
 

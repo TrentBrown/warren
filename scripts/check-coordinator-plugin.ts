@@ -61,11 +61,9 @@ function stubContext(): CliContext {
 	};
 }
 
+/** The flags an option declares, as written: a `--no-x` option accepts only `--no-x`. */
 function flagsOf(flags: string): string[] {
-	return flags
-		.split(/[ ,|]+/)
-		.filter((part) => part.startsWith("-"))
-		.map((part) => part.replace(/^--no-/, "--"));
+	return flags.split(/[ ,|]+/).filter((part) => part.startsWith("-"));
 }
 
 /** Read the live commander program into a {@link CliSurface}. */
@@ -77,9 +75,6 @@ export function loadCliSurface(): CliSurface {
 		// an unknown subcommand under a known group cannot resolve to the group.
 		if (entry.isGroup) continue;
 		const flags = new Set<string>(entry.options.flatMap((opt) => flagsOf(opt.flags)));
-		for (const opt of entry.options) {
-			if (opt.flags.includes("--no-")) flags.add(opt.flags.match(/--no-[\w-]+/)?.[0] ?? "");
-		}
 		flags.add("--help");
 		flags.add("-h");
 		commands.set(entry.name, flags);
