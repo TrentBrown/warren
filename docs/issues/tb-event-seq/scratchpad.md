@@ -131,3 +131,36 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** keep rerunning until the host is quiet (it was not, for
   hours).
 - **Reversibility:** One argument in a test file.
+
+## S8. Verify with hosted CI on the exact head (2026-12-08)
+
+- **Context:** Local Verification of `check:all` and `test:pg` failed only on
+  environment: 5 s timeouts in git-heavy tests under other agents' load,
+  even with the manager's shared gate lock, and a stale `warren-test-pg`
+  container left by a runner timeout. Hosted CI on the pushed head
+  (`ci`, `ci-postgres`, `docker-build`, `acceptance-public`, `smoke`,
+  `ui-visual`) passed.
+- **Decision:** Verification uses `validation: ci` bound to those runs on
+  the exact candidate head. The local checks are the GitHub evidence script
+  and code-health, with arguments that stay the same in every round. Each
+  later round pushes its fix and binds the new head's CI runs.
+- **Answered by:** agent
+- **Alternatives:** rerun local gates until the host is quiet.
+- **Reversibility:** Configuration only.
+
+## S9. Show per-suite CI results in the evidence check (2026-12-08)
+
+- **Context:** Boundary round 1 (Codex) asked for focused receipts for the
+  changed suites, and for `check:all` and `test:pg`, beyond the aggregate CI
+  status.
+- **Decision:** The GitHub evidence check keeps its command and arguments.
+  Its script now also prints, and asserts, the pass/fail/skip counts from
+  the hosted `ci` (the `check:all` gates, run step by step) and
+  `ci-postgres` (the `test:pg` mirror) logs for every changed test file on
+  the candidate head. A changed suite that did not run, or that failed,
+  fails the check.
+- **Answered by:** agent
+- **Alternatives:** add new local check commands (changes the check
+  arguments between rounds, which the mandate asks to avoid); dispute
+  without new evidence.
+- **Reversibility:** Script-only.
