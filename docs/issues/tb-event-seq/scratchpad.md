@@ -164,3 +164,27 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
   arguments between rounds, which the mandate asks to avoid); dispute
   without new evidence.
 - **Reversibility:** Script-only.
+
+## S10. Restore the local check:all and test:pg receipts (2026-12-09)
+
+- **Context:**
+  - Codex held R13 open through rounds 1–3, asking for receipts of the
+    literal commands `bun run check:all --bail` and `bun run test:pg`.
+    Claude accepted the hosted mirrors.
+  - GateReeve also reports these checks as uncovered prior behavior: the
+    Verification prepared before round 1 ran them, and later rounds did not.
+  - Most of the local failures were caused by a stale 0-byte
+    `warren-salvage-run_x1.bundle.lock` in `$TMPDIR` (found by the
+    coordinator-skill thread and removed), not by this change.
+- **Decision:** The final Verification runs both commands again, under the
+  shared gate lock and with the same identities as the pre-round-1
+  Verification. It keeps the hosted CI binding, the evidence check and
+  code-health. The check set changes once, from round 3 to round 4, by
+  restoring the two originally planned commands; it does not change after
+  that.
+- **Answered by:** agent
+- **Alternatives:**
+  - declare replacement coverage for the two commands (Codex had already
+    rejected the hosted mirrors as their replacement);
+  - leave R13 to adjudication.
+- **Reversibility:** Verification configuration only.
