@@ -7,6 +7,7 @@ import {
 	BUN_TEST_MAX_BUFFER,
 	type CoverageBudgets,
 	type CoverageTotals,
+	captureOutput,
 	checkBudgets,
 	installExtensionDeps,
 	loadBudgets,
@@ -14,9 +15,27 @@ import {
 } from "./check-coverage.ts";
 import type { ExtensionPlan, RunCommand } from "./check-extensions.ts";
 
-describe("BUN_TEST_MAX_BUFFER", () => {
-	test("allows far more than the 1 MiB spawnSync default that clipped CI", () => {
+describe("captureOutput", () => {
+	const twoMiB = 2 * 1024 * 1024;
+	const loud = ["-e", `process.stderr.write("x".repeat(${twoMiB}))`];
+
+	test("captures output past the 1 MiB spawnSync default that clipped CI", () => {
 		expect(BUN_TEST_MAX_BUFFER).toBeGreaterThanOrEqual(64 * 1024 * 1024);
+		const out = captureOutput(process.execPath, loud, tmpdir());
+		expect(out.exitCode).toBe(0);
+		expect(out.stderr.length).toBe(twoMiB);
+	});
+
+	test("names the spawn error instead of a bare exit 1 when the buffer overflows", () => {
+		const out = captureOutput(process.execPath, loud, tmpdir(), 1024 * 1024);
+		expect(out.exitCode).toBe(1);
+		expect(out.stderr).toContain("spawn error");
+	});
+
+	test("names a missing executable", () => {
+		const out = captureOutput("warren-no-such-binary", [], tmpdir());
+		expect(out.exitCode).toBe(1);
+		expect(out.stderr).toMatch(/warren-no-such-binary spawn error: ./);
 	});
 });
 
