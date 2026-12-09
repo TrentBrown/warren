@@ -178,3 +178,18 @@ their alternatives and **Reversibility:**; goal runs publish them on the PR.
 - **Alternatives:** recognise heredocs more precisely (each refinement left
   another gap).
 - **Reversibility:** Script and test changes only.
+
+## S12. Round 9: quoted option words; steer bodies are stdin (2026-12-09)
+
+- **Context:** Round 9 found that a whole quoted option word
+  (`"--reason=x"`) skipped the flag check. It also found that reading every
+  heredoc body, the round-8 fix, made a realistic steer message that names
+  warren fail the check.
+- **Decision:** Flags are recognised after quotes are removed. A heredoc
+  body is skipped only when it is the stdin of a bare `warren` or
+  `gatereeve` command, with the opener found outside the line's comment.
+  Interpreter heredoc bodies are still checked.
+- **Answered by:** agent
+- **Alternatives:** keep reading every body (false positives on steer
+  messages); skip every body (round 8's false pass).
+- **Reversibility:** Script and test changes only.

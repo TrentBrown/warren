@@ -205,6 +205,13 @@ describe("checkCommandLine", () => {
 		]);
 	});
 
+	test("checks a whole quoted option word", () => {
+		expect(check('warren cancel r "--reasn=two words" --json')).toEqual([
+			"doc.md:7: `warren cancel` has no flag --reasn",
+		]);
+		expect(check('warren cancel r "--reason=two words" --json')).toEqual([]);
+	});
+
 	test("requires --json on gatereeve warren status", () => {
 		expect(check('gatereeve warren status "$WF"')).toEqual([
 			"doc.md:7: `gatereeve warren status` without --json",
@@ -226,7 +233,25 @@ describe("extractCommandLines here-strings", () => {
 });
 
 describe("extractCommandLines", () => {
-	test("reads fenced lines, joins continuations and keeps heredoc bodies", () => {
+	test("skips a warren command's heredoc body, the steer message", () => {
+		const md = [
+			"```bash",
+			"warren steer r - --kind guidance --json <<'EOF'",
+			"Please investigate why warren stalled",
+			"EOF",
+			"bash <<'EOF'",
+			"warren coordinator view --json",
+			"EOF",
+			"```",
+		].join("\n");
+		const lines = extractCommandLines(md, "f.md");
+		expect(lines.map((l) => l.line)).toEqual([2, 5, 6, 7]);
+		expect(lines.flatMap((l) => checkCommandLine(l, surface))).toEqual([
+			'f.md:6: unknown warren command "coordinator view --json"',
+		]);
+	});
+
+	test("reads fenced lines, joins continuations and skips a steer body", () => {
 		const md = [
 			"text warren runs",
 			"```bash",
@@ -240,8 +265,6 @@ describe("extractCommandLines", () => {
 		expect(extractCommandLines(md, "f.md")).toEqual([
 			{ file: "f.md", line: 3, text: "warren runs --json" },
 			{ file: "f.md", line: 5, text: "warren steer r - --kind guidance --json <<'EOF'" },
-			{ file: "f.md", line: 6, text: "warren not-a-command" },
-			{ file: "f.md", line: 7, text: "EOF" },
 		]);
 	});
 

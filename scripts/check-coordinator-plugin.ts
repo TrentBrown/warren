@@ -31,7 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type CliSurface, loadCliSurface } from "./coordinator-plugin-cli.ts";
 import { checkPackages, SOURCE_SKILL } from "./coordinator-plugin-packages.ts";
-import { classifyLine } from "./coordinator-plugin-shell.ts";
+import { classifyLine, stdinHeredoc } from "./coordinator-plugin-shell.ts";
 
 export { type CliSurface, checkPackages, loadCliSurface };
 
@@ -52,16 +52,23 @@ export function extractCommandLines(markdown: string, file: string): CommandLine
 	const out: CommandLine[] = [];
 	const lines = markdown.split("\n");
 	let inFence = false;
+	let heredocEnd: string | null = null;
 	let pending: { line: number; text: string } | null = null;
 	lines.forEach((raw, index) => {
 		if (/^\s*```/.test(raw)) {
 			inFence = !inFence;
 			pending = null;
+			heredocEnd = null;
 			return;
 		}
 		if (!inFence) return;
-		// Heredoc bodies are read like any other line: a body that runs
-		// warren is held to the same rule, and plain prose passes.
+		// The body of a heredoc that feeds a warren or gatereeve command is
+		// that command's stdin (a steer message), so it is skipped; any other
+		// heredoc body (an interpreter script) is read like any other line.
+		if (heredocEnd !== null) {
+			if (raw.trim() === heredocEnd) heredocEnd = null;
+			return;
+		}
 		const start = pending ?? { line: index + 1, text: "" };
 		const joined = `${start.text}${raw.replace(/\\$/, "")}`;
 		if (raw.endsWith("\\")) {
@@ -70,6 +77,7 @@ export function extractCommandLines(markdown: string, file: string): CommandLine
 		}
 		pending = null;
 		out.push({ file, line: start.line, text: joined.replace(/\s+/g, " ").trim() });
+		heredocEnd = stdinHeredoc(joined);
 	});
 	return out;
 }
@@ -86,8 +94,12 @@ function resolveCommand(words: readonly string[], surface: CliSurface): string |
 	return best;
 }
 
+/** The flags among the words, quoted or not (`"--reason=x"` is the flag `--reason`). */
 function flagWords(words: readonly string[]): string[] {
-	return words.filter((w) => /^--?[A-Za-z]/.test(w)).map((w) => w.split("=")[0] ?? w);
+	return words
+		.map((w) => w.replace(/^["']|["']$/g, ""))
+		.filter((w) => /^--?[A-Za-z]/.test(w))
+		.map((w) => w.split("=")[0] ?? w);
 }
 
 function checkWarren(where: string, args: string[], surface: CliSurface): string[] {

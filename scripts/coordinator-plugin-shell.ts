@@ -57,6 +57,17 @@ function commentStart(text: string): number {
 	return text.length;
 }
 
+/**
+ * The terminator of a heredoc that feeds a bare `warren` or `gatereeve`
+ * command on this line (a steer message), or null. The opener must end the
+ * line outside its comment; a here-string (`<<<`) is not a heredoc.
+ */
+export function stdinHeredoc(text: string): string | null {
+	const code = text.slice(0, commentStart(text)).trim();
+	if (!/^(?:warren|gatereeve)\s/.test(code)) return null;
+	return code.match(/(?<!<)<<(?!<)-?\s*(['"]?)(\w+)\1$/)?.[2] ?? null;
+}
+
 /** The line without its comment and its trailing stdin feed. */
 export function commandText(text: string): string {
 	return text.slice(0, commentStart(text)).trimEnd().replace(STDIN_FEED, "");
