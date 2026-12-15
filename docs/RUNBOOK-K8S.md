@@ -1474,7 +1474,7 @@ The scripts are in `deploy/upcloud/`.
 The overlay is `deploy/k8s/overlays/upcloud/`.
 The add-on manifests are in `deploy/k8s/overlays/upcloud/addons/`.
 The evidence is in `docs/issues/spike/upcloud-k8s/evidence/`.
-Section 10.7 has the setup commands.
+Section 10.7 links to the current OpenTofu and Kustomize procedure.
 
 ### 10.1 Cluster facts
 
@@ -1484,7 +1484,7 @@ Section 10.7 has the setup commands.
 | Nodes | `CLOUDNATIVE-4xCPU-8GB`, Debian 13, containerd 2.4.2, 4 CPU and 7.6 GiB allocatable |
 | CNI | Cilium 1.18.6, vxlan tunnel, kube-proxy replacement, Kubernetes NetworkPolicy enforced |
 | Storage | `upcloud-block-storage-maxiops` is the default class, with `Retain` reclaim and `Immediate` binding, RWO only |
-| Autoscaler | Not managed. Install `deploy/k8s/overlays/upcloud/addons/cluster-autoscaler.yaml` |
+| Autoscaler | Operator-installed. Render the bounds and cluster ID as described in §10.7 |
 | Effective node floor | 2 nodes, because the managed `cilium-operator` and `coredns` run 2 replicas |
 | Kubeconfig | Client certificate and key |
 
@@ -1541,53 +1541,13 @@ Set `resources.runtimeClass: gvisor` in the project's `.warren/config.yaml`.
 
 ### 10.6 Teardown
 
-1. Scale the cluster autoscaler to zero so that it adds no nodes.
-2. Delete the `warren` and `warren-runs` namespaces.
-3. Delete the cluster with `upctl kubernetes delete`.
-4. Delete each PVC volume with `upctl storage delete`.
-   The storage classes use `Retain`, so the volumes stay after the cluster is gone.
-5. Delete the private network.
-   UpCloud refuses this for about a minute after the cluster delete.
-6. Run `deploy/upcloud/inventory.sh` and confirm that no spike resource remains.
+For OpenTofu-managed clusters use the [state-aware teardown procedure](../deploy/upcloud/README.md#capacity-changes-and-teardown).
+The original spike used manual deletion. UKS retained the PVC volumes after cluster deletion.
+Check inventory across zones and verify volume ownership before deleting retained data.
 
-### 10.7 Setup commands
+### 10.7 Setup
 
-These are the commands the spike used, in order.
-Run them from the repository root on an operator host.
-Replace each value in angle brackets.
-
-```bash
-# 1. Private network and cluster. The API filter must include the network CIDR (10.2).
-export UPCLOUD_TOKEN=<api token>
-upctl network create --name warren-uks-net --zone us-chi1 \
-  --ip-network address=172.24.20.0/24,dhcp=true,dhcp-default-route=false
-upctl kubernetes create --name warren-uks --plan dev-md --version 1.36 --zone us-chi1 \
-  --network warren-uks-net \
-  --node-group count=1,name=workers,plan=CLOUDNATIVE-4xCPU-8GB,storage-size=50,storage-tier=standard,ssh-key=<public key file> \
-  --kubernetes-api-allow-ip <operator ip>/32 --kubernetes-api-allow-ip 172.24.20.0/24 --wait=all
-upctl kubernetes config warren-uks --output yaml --write ~/.kube/uks.yaml
-export KUBECONFIG=~/.kube/uks.yaml
-
-# 2. Cluster autoscaler (bounds the workers group to 1-3 nodes).
-kubectl -n kube-system create secret generic upcloud-autoscaler --from-literal=token="$UPCLOUD_TOKEN"
-kubectl apply -f https://raw.githubusercontent.com/UpCloudLtd/autoscaler/a108dd2e5a2bb3069e783a3f8d4630c193d389ae/cluster-autoscaler/cloudprovider/upcloud/examples/rbac.yaml
-CID=$(upctl kubernetes show warren-uks -o json | jq -r .uuid)
-sed "s/\${UPCLOUD_CLUSTER_ID}/$CID/" deploy/k8s/overlays/upcloud/addons/cluster-autoscaler.yaml | kubectl apply -f -
-
-# 3. Images. New GHCR packages are private. DOCKER is the docker command the script runs.
-#    Use DOCKER="sudo docker" when your user is not in the docker group, and log in the same way.
-export DOCKER="sudo docker"
-$DOCKER login ghcr.io -u <github login>
-GHCR_OWNER=<owner> deploy/upcloud/build-push.sh
-
-# 4. Warren. Write deploy/k8s/overlays/upcloud-live first (see the overlay header).
-GHCR_USER=<github login> deploy/upcloud/deploy.sh
-kubectl -n warren port-forward svc/warren 18080:8080
-
-# 5. Optional add-ons: placeholder pods and gVisor (10.4, 10.5).
-kubectl apply -f deploy/k8s/overlays/upcloud/addons/gvisor-installer.yaml
-```
-
-For the placeholder add-on, replace `OWNER` and `REPLACE_IMAGE_TAG` in `overprovisioning.yaml` before you apply it.
-`deploy.sh` creates the `ghcr-pull` pull secret in both namespaces.
-The overlay attaches that secret to the `warren` ServiceAccount.
+Start with the [credential-free OpenTofu preview](../deploy/upcloud/README.md#preview-locally).
+It exercises both cluster plans and renders autoscaler permissions and limits from simulated outputs.
+The [live rollout guide](../deploy/upcloud/README.md#future-live-rollout) covers the separate infrastructure,
+add-on and application steps. The manifests under the add-ons directory are renderer inputs.

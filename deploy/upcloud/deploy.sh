@@ -12,7 +12,7 @@
 set -euo pipefail
 C=${WARREN_UKS_SECRETS:-~/.config/warren-uks-spike}; REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 : "${GHCR_USER:?set GHCR_USER to the GitHub login that owns the GHCR token}"
-# Use the caller's KUBECONFIG; default to the path RUNBOOK-K8S §10.7 writes.
+# Use the caller's KUBECONFIG or the original spike path.
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/uks.yaml}"
 [ -r "$KUBECONFIG" ] || { echo "kubeconfig $KUBECONFIG not readable (set KUBECONFIG)" >&2; exit 2; }
 cd "$REPO"

@@ -6,7 +6,7 @@
 # node in the background. Each replica is the size of one run (1 CPU / 2 GiB).
 # The placeholders run the agent image, and an init container runs the
 # workspace-init image, so a node that a placeholder brings up already holds
-# both images. Set REPLACE_IMAGE_TAG and the GHCR owner before you apply.
+# both images. Supply --warm owner:tag to scripts/render-upcloud-addons.ts.
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
