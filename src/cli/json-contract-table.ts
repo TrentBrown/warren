@@ -57,6 +57,7 @@ export const JSON_CONTRACT: readonly JsonContractEntry[] = [
 		result: "{ok, migrated: {project | root, removed, written, previewHoisted}}",
 	},
 	{ command: "doctor", ...ONE_SHOT, result: "{ok, checks: [{name, ok, message, hint?}]}" },
+	{ command: "doctor k8s", ...ONE_SHOT, result: "{ok, checks: [{name, ok, message, hint?}]}" },
 	{ command: "db migrate-to-postgres", ...ONE_SHOT, result: "{ok, tables}" },
 	{
 		command: "db scrub-events",

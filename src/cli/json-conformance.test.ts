@@ -44,6 +44,7 @@ const CASES: readonly Case[] = [
 		argv: ["config", "migrate", "--project", "p", "--cwd", ".", "--json"],
 	},
 	{ command: "doctor", argv: ["doctor", "--json"] },
+	{ command: "doctor k8s", argv: ["doctor", "k8s", "--json"] },
 	{
 		command: "db migrate-to-postgres",
 		argv: [

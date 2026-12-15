@@ -65,7 +65,12 @@ export function collectCommandReference(program: Command): CommandEntry[] {
 				usage: child.usage(),
 				arguments: child.registeredArguments.map(toArgument),
 				options: child.options.map(toOption),
-				isGroup: child.commands.length > 0,
+				// Doctor has subcommands and remains runnable itself. Commander has
+				// no public action getter. Keep this observation independent of the
+				// JSON table so a missing contract still fails the coverage check.
+				isGroup:
+					child.commands.length > 0 &&
+					!("_actionHandler" in child && typeof child._actionHandler === "function"),
 			});
 			walk(child, name);
 		}

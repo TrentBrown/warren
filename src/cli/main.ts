@@ -31,6 +31,7 @@ import { registerCoordinatorCommands } from "./commands/coordinator.ts";
 import { runMigrateToPostgres } from "./commands/db.ts";
 import { runScrubEvents } from "./commands/db-scrub-events.ts";
 import { runDoctor } from "./commands/doctor.ts";
+import { registerK8sDoctor } from "./commands/doctor-k8s.ts";
 import { remoteDoctorDeps, runRemoteDoctor } from "./commands/doctor-remote.ts";
 import { runInit } from "./commands/init.ts";
 import { runPlanCancel, runPlanRun } from "./commands/plan-run.ts";
@@ -155,7 +156,7 @@ export function buildProgram(baseContext: CliContext): Command {
 		process.exitCode = result.exitCode;
 	});
 
-	addClientFlags(
+	const doctor = addClientFlags(
 		program
 			.command("doctor")
 			.description(
@@ -202,6 +203,8 @@ export function buildProgram(baseContext: CliContext): Command {
 		const result = await runRemoteDoctor(context, deps, { noAuth: opts.auth === false });
 		process.exitCode = result.exitCode;
 	});
+
+	registerK8sDoctor(doctor, context);
 
 	// `db` is a subcommand group rather than a flat top-level so future
 	// db-admin tools (dump, restore, prune) can land alongside without

@@ -15,6 +15,8 @@ That path needs none of this document.
 
 ---
 
+For an existing test deployment, see [the Kubernetes doctor](k8s-doctor.md) for the runtime isolation and readiness checks.
+
 ## 0. The runtime-provider model
 
 Warren selects its run backend once at boot from `WARREN_RUNTIME` (`src/runtime/registry.ts`).

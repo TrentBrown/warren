@@ -7,7 +7,7 @@ This page enumerates every `warren` command with its arguments, flags, and the s
 
 To refresh: `bun run gen:cli-ref`. To check (CI mode): `bun run gen:cli-ref:check`.
 
-Total commands: **30**.
+Total commands: **31**.
 
 ## Global options
 
@@ -133,7 +133,7 @@ check the client's view of a warren server (reachable? auth valid? version match
 **`--json`:** one `result` record; `data`: `{ok, checks: [{name, ok, message, hint?}]}`. Failures end with an `error` record.
 
 ```bash
-warren doctor [options]
+warren doctor [options] [command]
 ```
 
 | Flag | Required | Default | Description |
@@ -143,6 +143,27 @@ warren doctor [options]
 | `--verbose` |  |  | print raw probe/driver output (withheld from check messages) to stderr |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
+
+### `warren doctor k8s`
+
+check isolation and readiness on an existing Kubernetes test deployment
+
+**`--json`:** one `result` record; `data`: `{ok, checks: [{name, ok, message, hint?}]}`. Failures end with an `error` record.
+
+```bash
+warren doctor k8s [options]
+```
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--context <name>` | yes |  | kubectl context for the prepared deployment |
+| `--namespace <name>` |  |  | run namespace (default warren-runs) |
+| `--run-id <id>` | yes |  | running restricted test run |
+| `--terminal-run-id <id>` | yes |  | previous completed test run on the same server |
+| `--port <number>` | yes |  | Warren port forwarded on 127.0.0.1 (uses WARREN_API_TOKEN) |
+| `--policies <file>` | yes |  | fresh JSON list of the two Warren NetworkPolicies |
+| `--agent-process <name>` |  |  | Linux process name under PID 1 (default claude) |
+| `--runtime-class <name>` |  |  | require this RuntimeClass on the running pod |
 
 ### `warren db`
 
