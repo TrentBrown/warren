@@ -21,3 +21,5 @@
 The second design review passed. The fifth planning assessment left policy selection and run-state binding concerns. The recorded goal judgment requires selector validation and loopback tests against a conflicting profile. Focused tests passed with a mock kubectl and local HTTP server. A proxy can affect the loopback request on Bun, so the command rejects proxy settings before making requests. Live acceptance is deferred.
 
 Round 1 on 3f82b8e1 identified a code-health size failure in subjects.ts. Split snapshot parsing into policies.ts. Added command-specific JSON failure semantics and a real Bun argument test with an offline socket stub. Recheck against the revised commit.
+
+Round 2 on 77e6a135 resolved code health and identified malformed run IDs reaching the API. A CLI regression test reproduced the exit 1 on truncation. Both IDs now use Warren's canonical run ID validator before any probe.

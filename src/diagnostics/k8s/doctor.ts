@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { z } from "zod";
 import { WarrenClient } from "../../client/index.ts";
+import { isId } from "../../core/ids.ts";
 import { isTerminalRunState } from "../../core/wire.ts";
 import { createHmacRunTokenMinter } from "../../runs/spawn/run-token.ts";
 import { DEFAULT_K8S_NAMESPACE, podNameForRun } from "../../runtime/k8s/pod-spec.ts";
@@ -15,7 +16,7 @@ const className = z
 	.string()
 	.max(253)
 	.refine((name) => name.split(".").every((part) => dnsLabel.safeParse(part).success));
-const runId = z.string().regex(/^run_[a-zA-Z0-9_-]{1,58}[a-zA-Z0-9]$/);
+const runId = z.string().refine((id) => isId("run", id));
 export const options = z
 	.object({
 		context: z

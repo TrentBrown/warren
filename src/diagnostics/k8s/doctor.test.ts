@@ -9,9 +9,9 @@ import type { Kubectl } from "./probes.ts";
 import { CONTROL, PEER, runtimeChecks, subjects } from "./subjects.ts";
 
 const namespace = "warren-runs",
-	runId = "run_live",
-	terminalRunId = "run_done",
-	live = "run-run-live";
+	runId = "run_0123456789ab",
+	terminalRunId = "run_cdefghjkmnpq",
+	live = "run-run-0123456789ab";
 const token = "test-key-sentinel";
 const managed = { "warren.io/managed-by": "warren" };
 const restricted = { "warren.io/network": "restricted" };
@@ -138,13 +138,16 @@ beforeAll(async () => {
 			const path = new URL(req.url).pathname;
 			requests.push(path);
 			const bearer = req.headers.get("authorization")?.slice(7) ?? "";
-			if (path === "/runs/run_done/inbox" && verifyRunScopedToken(bearer, token) === terminalRunId)
+			if (
+				path === `/runs/${terminalRunId}/inbox` &&
+				verifyRunScopedToken(bearer, token) === terminalRunId
+			)
 				return response();
-			if (path === "/runs/run_live") liveReads++;
-			if (bearer !== token || !["/runs/run_live", "/runs/run_done"].includes(path))
+			if (path === `/runs/${runId}`) liveReads++;
+			if (bearer !== token || ![`/runs/${runId}`, `/runs/${terminalRunId}`].includes(path))
 				return new Response("bad", { status: 403 });
 			return Response.json({
-				run: { id: path.split("/")[2], state: path.endsWith("live") ? "running" : pastState },
+				run: { id: path.split("/")[2], state: path === `/runs/${runId}` ? "running" : pastState },
 			});
 		},
 	});
@@ -159,6 +162,8 @@ describe("doctor k8s subjects", () => {
 		for (const patch of [
 			{ runId: terminalRunId },
 			{ runId: "../../bad" },
+			{ runId: runId.toUpperCase() },
+			{ terminalRunId: "run_0123456789ai" },
 			{ port: "65536" },
 			{ namespace: "-A" },
 			{ context: "-bad" },
@@ -285,7 +290,7 @@ describe("Warren loopback evidence", () => {
 			const before = requests.length;
 			const checks = await diagnose(target(), token, fake());
 			expect(checks[0]).toMatchObject({ name: "run_state", ok: false });
-			expect(requests.slice(before)).not.toContain("/runs/run_done/inbox");
+			expect(requests.slice(before)).not.toContain(`/runs/${terminalRunId}/inbox`);
 		} finally {
 			response = reject;
 			pastState = "succeeded";
@@ -304,9 +309,10 @@ describe("Warren loopback evidence", () => {
 });
 
 describe("doctor k8s CLI", () => {
-	async function cli(mode: string[], fail = false, proxy = false) {
+	async function cli(mode: string[], fail = false, proxy = false, ids = { runId, terminalRunId }) {
 		const fixtureData = JSON.stringify({ items: resources(), observations });
 		const script = `#!${process.execPath}
+ if(${ids.runId !== runId || ids.terminalRunId !== terminalRunId})await Bun.write(process.env.HOME+"/unexpected-kubectl","1");
  const {items,observations}=${fixtureData};
  const [contextFlag,context,nsFlag,ns,timeout,op,...args]=process.argv.slice(2);
  if(process.env.WARREN_API_TOKEN || process.argv.join(" ").includes("${token}")) process.exit(20);
@@ -319,7 +325,7 @@ describe("doctor k8s CLI", () => {
   answer=items[name];
  } else if(op==="exec"){
   const [pod,c,container,stop,bun,e,source,dash,role,peer,service,agent,callback]=args;
-  const expected={agent:"run-run-live",peer:"warren-doctor-peer",control:"warren-doctor-control"};
+  const expected={agent:"${live}",peer:"warren-doctor-peer",control:"warren-doctor-control"};
   if(ns!=="warren-runs" || expected[role]!==pod||container!==(role==="agent"?"agent":"witness")||c!=="-c"||stop!=="--"||bun!=="bun"||e!=="-e"||!source.includes("agentPosture")||dash!=="--")process.exit(23);
   if(peer!=="10.1.0.3"||service!=="10.0.0.1"||agent!=="claude"||callback!=="http://warren.warren.svc.cluster.local:8080")process.exit(24);
   answer=observations[role];
@@ -339,9 +345,9 @@ describe("doctor k8s CLI", () => {
 				"--context",
 				o.context,
 				"--run-id",
-				runId,
+				ids.runId,
 				"--terminal-run-id",
-				terminalRunId,
+				ids.terminalRunId,
 				"--policies",
 				o.policies,
 				"--port",
@@ -369,6 +375,19 @@ describe("doctor k8s CLI", () => {
 		expect(out + err).not.toMatch(/test-key-sentinel|private-kubectl-detail|wrs1\./);
 		return { out, err, exit };
 	}
+	test("reject truncated run IDs before contacting Warren or kubectl", async () => {
+		const before = requests.length;
+		const marker = join(dir, "unexpected-kubectl");
+		for (const ids of [
+			{ runId: runId.slice(0, -1), terminalRunId },
+			{ runId, terminalRunId: terminalRunId.slice(0, -1) },
+		]) {
+			const result = await cli(["--json"], false, false, ids);
+			expect(result.exit).toBe(2);
+			expect(requests.length).toBe(before);
+			expect(await Bun.file(marker).exists()).toBe(false);
+		}
+	}, 15000);
 	test("use only named pods and approved exec sources with a private loopback server", async () => {
 		await writeFile(join(dir, "bad-profile"), "not valid");
 		const start = liveReads;
@@ -381,7 +400,7 @@ describe("doctor k8s CLI", () => {
 			type: "result",
 			data: { ok: true },
 		});
-		expect(requests).not.toContain("/runs/run_live/inbox");
+		expect(requests).not.toContain(`/runs/${runId}/inbox`);
 		const pretty = await cli(["--output", "pretty"], true);
 		expect(pretty.exit).toBe(1);
 		expect(pretty.out).toContain("PASS    peer_blocked");
