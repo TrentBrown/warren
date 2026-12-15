@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { z } from "zod";
 import { WarrenClient } from "../../client/index.ts";
@@ -7,8 +6,9 @@ import { isTerminalRunState } from "../../core/wire.ts";
 import { createHmacRunTokenMinter } from "../../runs/spawn/run-token.ts";
 import { DEFAULT_K8S_NAMESPACE, podNameForRun } from "../../runtime/k8s/pod-spec.ts";
 import type { DiagnosticCheck, EnvLike } from "../checks.ts";
+import { loadPolicies } from "./policies.ts";
 import { type Kubectl, probeSubjects } from "./probes.ts";
-import { CONTROL, check, PEER, runtimeChecks, subjects, validatePolicies } from "./subjects.ts";
+import { CONTROL, check, PEER, runtimeChecks, subjects } from "./subjects.ts";
 
 const dnsLabel = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 const className = z
@@ -86,7 +86,6 @@ export function warren(o: Target, token: string, timeout = 5000) {
 		fetch(url, {
 			...init,
 			redirect: "error",
-
 			signal: AbortSignal.timeout(timeout),
 		});
 	const client = new WarrenClient({
@@ -128,13 +127,6 @@ export function warren(o: Target, token: string, timeout = 5000) {
 	};
 }
 
-async function loadPolicies(o: Target) {
-	const info = await stat(o.policies);
-	if (!info.isFile() || info.size > 1024 * 1024)
-		throw new Error("expected a small policy snapshot");
-	validatePolicies(JSON.parse(await readFile(o.policies, "utf8")), o.namespace);
-}
-
 // Never interpolate raw HTTP, pod or subprocess errors. GET pod can contain
 // credentials even when the probe itself printed only booleans.
 export async function diagnose(
@@ -147,7 +139,7 @@ export async function diagnose(
 	let stage = "policies";
 	let hint = "Capture the two standard Warren NetworkPolicies in the run namespace as a JSON list.";
 	try {
-		await loadPolicies(o);
+		await loadPolicies(o.policies, o.namespace);
 		stage = "run_state";
 		hint = "Check the private forward, V1 base key and live and terminal run IDs.";
 		const terminal = await api.states();

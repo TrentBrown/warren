@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
 	AGENT_CONTAINER_NAME,
@@ -73,38 +72,6 @@ export interface Subjects {
 
 export function check(name: string, ok: boolean, hint: string): DiagnosticCheck {
 	return ok ? { name, ok, message: "pass" } : { name, ok, message: "unverified", hint };
-}
-
-const policy = z.object({
-	kind: z.literal("NetworkPolicy"),
-	metadata: z.object({
-		namespace: nonempty,
-		name: nonempty,
-		deletionTimestamp: z.never().optional(),
-	}),
-	spec: z.object({
-		podSelector: z.object({ matchLabels: labels, matchExpressions: z.array(z.never()).optional() }),
-		policyTypes: z.array(nonempty),
-	}),
-});
-
-export function validatePolicies(input: unknown, namespace: string): void {
-	const { items } = z.object({ items: z.array(policy).length(2) }).parse(input);
-	function requireSelector(name: string, type: string, expected: Record<string, string>) {
-		const match = items.find(
-			(item) => item.metadata.namespace === namespace && item.metadata.name === name,
-		);
-		if (
-			!match?.spec.policyTypes.includes(type) ||
-			!isDeepStrictEqual(match.spec.podSelector.matchLabels, expected)
-		) {
-			throw new Error("unexpected policy selector");
-		}
-	}
-	requireSelector("warren-runs-default-deny-ingress", "Ingress", {
-		[LABEL_MANAGED_BY]: MANAGED_BY_VALUE,
-	});
-	requireSelector("warren-runs-restricted-egress", "Egress", { [LABEL_NETWORK]: "restricted" });
 }
 
 function namedPod(raw: unknown, namespace: string, name: string, containerName: string): Pod {

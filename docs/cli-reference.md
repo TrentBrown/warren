@@ -148,7 +148,7 @@ warren doctor [options] [command]
 
 check isolation and readiness on an existing Kubernetes test deployment
 
-**`--json`:** one `result` record; `data`: `{ok, checks: [{name, ok, message, hint?}]}`. Failures end with an `error` record.
+**`--json`:** one `result` record; `data`: `{ok, checks: [{name, ok, message, hint?}]}`. Failures end with an `error` record. A failed or inconclusive check still returns a `result` with `data.ok` false, named checks and corrective hints (exit 1). Invalid usage emits `error` (exit 2).
 
 ```bash
 warren doctor k8s [options]

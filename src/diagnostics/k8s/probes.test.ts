@@ -104,6 +104,21 @@ async function simulate(s: Simulation = {}) {
 }
 
 describe("in-container probe", () => {
+	test("preserve the five probe arguments through Bun eval with a stubbed peer socket", () => {
+		// Exercise the installed Bun argv convention without opening a socket.
+		const stub = `const fake = require("node:events");
+ require("node:net").connect = ({host,port})=>{
+ const socket = Object.assign(new fake.EventEmitter(), { destroy(){} });
+ queueMicrotask(()=>socket.emit(host==="${peer}"&&port===8080?"connect":"error"));
+ return socket;
+ };`;
+		const child = Bun.spawnSync(
+			[process.execPath, "-e", stub + PROBE, "--", "peer", peer, api, "claude", callback],
+			{ timeout: 10000 },
+		);
+		expect(child.exitCode, child.stderr.toString()).toBe(0);
+		expect(JSON.parse(child.stdout.toString())).toEqual({ peer: "open" });
+	});
 	test("connect to fixed samples without reading metadata or the token", async () => {
 		const { result, visits } = await simulate();
 		expect(result).toEqual({

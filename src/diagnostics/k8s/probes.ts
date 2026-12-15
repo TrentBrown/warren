@@ -14,7 +14,8 @@ const net = require("node:net");
 const tls = require("node:tls");
 const fs = require("node:fs");
 const dns = require("node:dns").promises;
-const [role, peer, service, agent, callback] = process.argv.slice(1);
+const [role, peer, service, agent, callback] = process.argv.slice(-5);
+if (!["control","peer","agent"].includes(role)) process.exit(2);
 
 function connect(host, port, secure = false) {
  return new Promise(resolve => {

@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyRunScopedToken } from "../../runs/spawn/run-token.ts";
 import { diagnose, kubectl, options, warren } from "./doctor.ts";
+import { validatePolicies } from "./policies.ts";
 import type { Kubectl } from "./probes.ts";
-import { CONTROL, PEER, runtimeChecks, subjects, validatePolicies } from "./subjects.ts";
+import { CONTROL, PEER, runtimeChecks, subjects } from "./subjects.ts";
 
 const namespace = "warren-runs",
 	runId = "run_live",

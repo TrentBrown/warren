@@ -777,7 +777,8 @@
         "kind": "one-shot",
         "progress": [],
         "events": false,
-        "result": "{ok, checks: [{name, ok, message, hint?}]}"
+        "result": "{ok, checks: [{name, ok, message, hint?}]}",
+        "notes": "A failed or inconclusive check still returns a `result` with `data.ok` false, named checks and corrective hints (exit 1). Invalid usage emits `error` (exit 2)."
       },
       {
         "command": "db migrate-to-postgres",
