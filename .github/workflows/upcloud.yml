@@ -1,0 +1,32 @@
+name: UKS offline checks
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/upcloud.yml"
+      - ".gitignore"
+      - ".bun-version"
+      - "package.json"
+      - "bun.lock"
+      - "deploy/upcloud/**"
+      - "deploy/k8s/**"
+      - "scripts/render-upcloud-addons*.ts"
+      - "scripts/upcloud-scripts.test.ts"
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: deploy/upcloud/check-uks.sh
