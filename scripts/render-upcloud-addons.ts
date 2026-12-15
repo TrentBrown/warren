@@ -18,11 +18,18 @@ const addons = z.strictObject({
 });
 
 function warmImages(value: string) {
-	const match = /^([a-z0-9][a-z0-9-]*):([a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127})$/.exec(value);
-	if (!match || match[2] === "REPLACE_IMAGE_TAG") {
+	const [owner, tag, extra] = value.split(":");
+	if (
+		!owner ||
+		owner.length > 39 ||
+		!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(owner) ||
+		!tag ||
+		!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(tag) ||
+		tag === "REPLACE_IMAGE_TAG" ||
+		extra !== undefined
+	) {
 		throw new Error("--warm requires a lower-case GHCR owner and a tag (owner:tag)");
 	}
-	const [, owner, tag] = match;
 	return ["warren-agent", "warren-workspace-init"].map((image) => ({
 		name: `ghcr.io/OWNER/${image}`,
 		newName: `ghcr.io/${owner}/${image}`,

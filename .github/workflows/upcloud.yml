@@ -4,9 +4,14 @@ on:
   pull_request:
     paths:
       - ".github/workflows/upcloud.yml"
+      - ".gitignore"
+      - ".bun-version"
+      - "package.json"
+      - "bun.lock"
       - "deploy/upcloud/**"
       - "deploy/k8s/**"
       - "scripts/render-upcloud-addons*.ts"
+      - "scripts/upcloud-scripts.test.ts"
 
 permissions:
   contents: read

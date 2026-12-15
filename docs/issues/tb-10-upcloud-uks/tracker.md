@@ -18,4 +18,6 @@
 
 ## Review Log
 
-Design approved and spec validated on 2026-12-15. Implementation authorized with goal autonomy. Local mock plans and render checks passed. Independent review pending.
+Design approved and spec validated on 2026-12-15. Implementation authorized with goal autonomy. Local mock plans and render checks passed.
+
+Round 1 on e74fd1db found an invalid warm image owner case and a gap in the retained verification record. The malformed-owner regression failed before the fix. Tightened owner parsing, grouped the renderer tests and extended the preview workflow filters to include its other inputs. Include the full gate evidence in the next assessment.

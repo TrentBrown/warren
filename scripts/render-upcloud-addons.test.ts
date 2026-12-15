@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { parseAllDocuments } from "yaml";
 
@@ -29,11 +29,10 @@ function objects(data: unknown, ...args: string[]) {
 }
 
 // The dedicated UKS job requires kubectl. The general Bun suite can run without it.
-const renderTest = test.skipIf(!Bun.which("kubectl"));
+describe("render-upcloud-addons", () => {
+	const renderTest = test.skipIf(!Bun.which("kubectl"));
 
-renderTest(
-	"default installs only the autoscaler and its RBAC, referencing an existing Secret",
-	() => {
+	renderTest("install only the autoscaler and its RBAC, referencing an existing Secret", () => {
 		const resources = objects(input);
 		expect([...resources.keys()].sort()).toEqual([
 			"ClusterRole/cluster-autoscaler",
@@ -61,52 +60,55 @@ renderTest(
 			name: "UPCLOUD_TOKEN",
 			valueFrom: { secretKeyRef: { name: "upcloud-autoscaler", key: "token" } },
 		});
-	},
-);
-
-renderTest("every group gets its range and contributes to the total", () => {
-	const resources = objects({
-		...input,
-		groups: { workers: { min: 2, max: 5 }, burst: { min: 1, max: 4 } },
 	});
-	const [container] = resources.get("Deployment/cluster-autoscaler").spec.template.spec.containers;
-	expect(container.args).toEqual([
-		"--nodes=2:5:workers",
-		"--nodes=1:4:burst",
-		"--max-nodes-total=9",
-	]);
-});
 
-renderTest("warm images and gVisor are independent opt-ins", () => {
-	const warm = objects(input, "--warm", "example:abc123");
-	expect(warm.has("RuntimeClass/gvisor")).toBe(false);
-	expect(warm.has("DaemonSet/gvisor-installer")).toBe(false);
-	const pod = warm.get("Deployment/warren-placeholder").spec.template.spec;
-	expect(pod.initContainers[0].image).toBe("ghcr.io/example/warren-workspace-init:abc123");
-	expect(pod.containers[0].image).toBe("ghcr.io/example/warren-agent:abc123");
-	expect(warm.has("PriorityClass/warren-overprovisioning")).toBe(true);
-	const sandbox = objects(input, "--gvisor");
-	expect(sandbox.has("RuntimeClass/gvisor")).toBe(true);
-	expect(sandbox.has("DaemonSet/gvisor-installer")).toBe(true);
-	expect(sandbox.has("Deployment/warren-placeholder")).toBe(false);
-	const both = objects(input, "--warm", "example:abc123", "--gvisor");
-	expect(both.has("Deployment/warren-placeholder")).toBe(true);
-	expect(both.has("RuntimeClass/gvisor")).toBe(true);
-});
+	renderTest("set each group range and sum the maxima", () => {
+		const resources = objects({
+			...input,
+			groups: { workers: { min: 2, max: 5 }, burst: { min: 1, max: 4 } },
+		});
+		const [container] = resources.get("Deployment/cluster-autoscaler").spec.template.spec
+			.containers;
+		expect(container.args).toEqual([
+			"--nodes=2:5:workers",
+			"--nodes=1:4:burst",
+			"--max-nodes-total=9",
+		]);
+	});
 
-test("reject incomplete or unsafe inputs without printing a partial manifest", () => {
-	for (const result of [
-		render({ groups: input.groups }),
-		render({ ...input, cluster_id: "missing-cluster-id" }),
-		render({ ...input, groups: {} }),
-		render({ ...input, groups: { workers: { min: 2, max: 1 } } }),
-		render({ ...input, groups: { "bad:name": { min: 1, max: 2 } } }),
-		render(input, "--warm"),
-		render(input, "--warm", "example:REPLACE_IMAGE_TAG"),
-		render(input, "--unknown"),
-	]) {
-		expect(result.exitCode).not.toBe(0);
-		expect(result.stdout.length).toBe(0);
-		expect(result.stderr.toString()).toContain("Cannot render UKS add-ons");
-	}
+	renderTest("select warm images and gVisor independently", () => {
+		const warm = objects(input, "--warm", "example:abc123");
+		expect(warm.has("RuntimeClass/gvisor")).toBe(false);
+		expect(warm.has("DaemonSet/gvisor-installer")).toBe(false);
+		const pod = warm.get("Deployment/warren-placeholder").spec.template.spec;
+		expect(pod.initContainers[0].image).toBe("ghcr.io/example/warren-workspace-init:abc123");
+		expect(pod.containers[0].image).toBe("ghcr.io/example/warren-agent:abc123");
+		expect(warm.has("PriorityClass/warren-overprovisioning")).toBe(true);
+		const sandbox = objects(input, "--gvisor");
+		expect(sandbox.has("RuntimeClass/gvisor")).toBe(true);
+		expect(sandbox.has("DaemonSet/gvisor-installer")).toBe(true);
+		expect(sandbox.has("Deployment/warren-placeholder")).toBe(false);
+		const both = objects(input, "--warm", "example:abc123", "--gvisor");
+		expect(both.has("Deployment/warren-placeholder")).toBe(true);
+		expect(both.has("RuntimeClass/gvisor")).toBe(true);
+	});
+
+	test("reject incomplete or unsafe inputs without printing a partial manifest", () => {
+		for (const result of [
+			render({ groups: input.groups }),
+			render({ ...input, cluster_id: "missing-cluster-id" }),
+			render({ ...input, groups: {} }),
+			render({ ...input, groups: { workers: { min: 2, max: 1 } } }),
+			render({ ...input, groups: { "bad:name": { min: 1, max: 2 } } }),
+			render(input, "--warm"),
+			render(input, "--warm", "example-:abc123"),
+			render(input, "--warm", "team--name:abc123"),
+			render(input, "--warm", "example:REPLACE_IMAGE_TAG"),
+			render(input, "--unknown"),
+		]) {
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout.length).toBe(0);
+			expect(result.stderr.toString()).toContain("Cannot render UKS add-ons");
+		}
+	});
 });
