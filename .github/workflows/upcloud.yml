@@ -12,6 +12,10 @@ on:
       - "deploy/k8s/**"
       - "scripts/render-upcloud-addons*.ts"
       - "scripts/uks/**"
+      - "plugin-src/plugins/warren-coordinator/shared/skills/coordinator/scripts/dispatch.sh"
+      - "src/cli/commands/run*.ts"
+      - "Dockerfile"
+      - "deploy/docker/Dockerfile.*"
       - "src/runtime/k8s/**"
       - "src/runs/spawn/git-identity.ts"
       - "src/server/config.ts"
@@ -36,3 +40,11 @@ jobs:
           tofu_wrapper: false
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: deploy/upcloud/check-uks.sh
+      # Build and start the reviewed head on a disposable host, separately
+      # from the mock preview on the prospective merge result.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          path: smoke-source
+      - run: smoke-source/deploy/upcloud/smoke-images.sh

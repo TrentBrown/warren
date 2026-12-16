@@ -33,6 +33,11 @@ for scenario in example production; do
   grep -E -- '--nodes=|--max-nodes-total=' "$work/$scenario.yaml"
 done
 
+bun --no-env-file scripts/uks/pilot-fixture.ts "$work"
+cp deploy/upcloud/pilot.tftest.hcl "$work/tests/"
+tofu -chdir="$work" fmt -check -diff tests/pilot.tftest.hcl
+tofu -chdir="$work" test -filter=tests/pilot.tftest.hcl -var-file=pilot/terraform.tfvars.json
+
 for path in deploy/upcloud/uks/{terraform.tfvars,custom.auto.tfvars.json,terraform.tfstate,terraform.tfstate.backup,change.tfplan,live/addons.yaml}; do
   git check-ignore -v "$path"
 done

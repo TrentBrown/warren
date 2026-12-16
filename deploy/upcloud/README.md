@@ -1,5 +1,7 @@
 # Warren on UpCloud Managed Kubernetes (UKS)
 
+See the [pilot readiness guide](../../docs/uks-readiness.md) for the smaller 2–3 worker configuration, local image smoke tests and private preflight.
+
 Start with the [OpenTofu module](uks/main.tf). It describes a router, a private DHCP network,
 a UKS cluster and its worker groups. Kustomize renders the add-ons separately.
 The [December spike](../../docs/RUNBOOK-K8S.md#10-upcloud-managed-kubernetes-spike)
