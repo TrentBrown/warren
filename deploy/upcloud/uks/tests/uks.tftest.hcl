@@ -29,9 +29,9 @@ run "example" {
       length(upcloud_kubernetes_node_group.workers) == 1 &&
       upcloud_kubernetes_node_group.workers["workers"].plan == "CLOUDNATIVE-4xCPU-8GB" &&
       upcloud_kubernetes_node_group.workers["workers"].node_count == 2 &&
-      output.addons.groups.workers == { min = 2, max = 3 }
+      output.addons.groups.workers == { min = 2, max = 10 }
     )
-    error_message = "Expected two workers and a two-to-three scaling range."
+    error_message = "Expected two workers and a two-to-ten scaling range."
   }
 }
 

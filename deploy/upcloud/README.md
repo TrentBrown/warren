@@ -7,6 +7,10 @@ records measurements and limitations of the original manual setup.
 
 ## Preview locally
 
+For a disconnected application and scaling check after dependency installation, run
+`bun --no-env-file scripts/uks/rehearse.ts`. See the [offline rehearsal and recovery checklist](../../docs/uks-rehearsal.md).
+The example now permits up to ten billable workers if used live. Review or lower this ceiling first.
+
 Run from the repository root on Linux with Bun from the repository's version file,
 OpenTofu 1.13.11, kubectl with Kustomize (tested with 1.37.3), jq and Git.
 Installation needs network access or a populated cache. The preview uses a mock
@@ -19,7 +23,7 @@ deploy/upcloud/check-uks.sh
 ```
 
 The [example](uks/example.tfvars) plans a dev-md cluster in us-chi1 with two
-CLOUDNATIVE-4xCPU-8GB workers. The autoscaler range is 2–3 nodes. The second
+CLOUDNATIVE-4xCPU-8GB workers. The autoscaler range is 2–10 nodes. The second
 simulation uses prod-md-ha with two groups and a combined ceiling of nine.
 The script prints both resource summaries and the rendered scaling arguments.
 For the full simulated plans, run these commands in a fresh checkout.
@@ -34,7 +38,7 @@ live output. This command prints YAML to stdout.
 
 ```bash
 bun scripts/render-upcloud-addons.ts <<'JSON'
-{"cluster_id":"00000000-0000-4000-8000-000000000010","groups":{"workers":{"min":2,"max":3}}}
+{"cluster_id":"00000000-0000-4000-8000-000000000010","groups":{"workers":{"min":2,"max":10}}}
 JSON
 ```
 
@@ -108,7 +112,7 @@ ignored live directory under the module. Never use the documentation IP for a li
 
 4. Install the default render. Log in to GHCR and run the image helper with the
    same Docker client. Prepare the [live overlay](../k8s/overlays/upcloud/kustomization.yaml)
-   with the pinned image tag and Git identity. Run the deployment helper, which
+   with the pinned image tag and Git identity. Set `WARREN_K8S_IMAGE_PULL_POLICY=Always` for the isolation test. Run the deployment helper, which
    creates both namespaces and configures their pull secrets. Render again with
    any approved options after their prerequisites exist. Apply the reviewed YAML.
    Removing an option from a render leaves previously installed resources in place.

@@ -6,5 +6,5 @@ network_cidr   = "172.24.20.0/24"
 operator_cidrs = ["192.0.2.10/32"]
 
 worker_groups = {
-  workers = { plan = "CLOUDNATIVE-4xCPU-8GB", min = 2, initial = 2, max = 3 }
+  workers = { plan = "CLOUDNATIVE-4xCPU-8GB", min = 2, initial = 2, max = 10 }
 }

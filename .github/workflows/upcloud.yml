@@ -11,6 +11,10 @@ on:
       - "deploy/upcloud/**"
       - "deploy/k8s/**"
       - "scripts/render-upcloud-addons*.ts"
+      - "scripts/uks/**"
+      - "src/runtime/k8s/**"
+      - "src/server/errors.ts"
+      - "src/warren-config/resources-config.ts"
       - "scripts/upcloud-scripts.test.ts"
 
 permissions:
