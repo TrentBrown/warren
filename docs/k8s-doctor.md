@@ -50,28 +50,34 @@ spec:
 
 Limit the diagnostic identity to get on the three named pods, create on their `pods/exec` subresource (also get for WebSocket clients), get on the two named NetworkPolicies for the snapshot, get on `default/kubernetes` Service and, if used, get on the named cluster-scoped RuntimeClass. Pod reads and exec are sensitive. Kubectl uses PATH, HOME and KUBECONFIG. Authentication plugins that need other environment variables are unsupported. Preparing pods and forwarding a port need separate permissions. Use a private temporary directory.
 
-Set `CTX` to the verified test cluster context in **both terminals**. In the first terminal, forward the chosen Warren Service over loopback. Keep that terminal open and verify the target and port before exporting the **test instance's base operator key** as `WARREN_API_TOKEN` through your secret manager. Do not put it on the command line. Saved profiles and WARREN_BASE_URL do not select the server here.
+Set `CTX` to the verified test cluster context in **both terminals**. In the first terminal, forward the chosen Warren Service over loopback. Keep that terminal open and verify the target and port. Both examples unset the Warren key in a subshell before calling kubectl so its plugins cannot inherit it.
 
 ```sh
-kubectl --context "${CTX:?Set CTX to the test cluster context}" -n warren port-forward --address 127.0.0.1 service/warren 18080:8080
+(
+  unset WARREN_API_TOKEN
+  kubectl --context "${CTX:?Set CTX to the test cluster context}" -n warren port-forward --address 127.0.0.1 service/warren 18080:8080
+)
 ```
 
-In the second terminal, confirm the same context and set `LIVE` and `DONE` to the running and terminal IDs. Capture fresh policy evidence on each invocation. The command trusts the operator to supply this snapshot from the selected context. It checks the namespace and selectors but cannot detect a stale export or a switch to a different cluster with matching labels.
+In the second terminal, confirm the same context and set `LIVE` and `DONE` to the running and terminal IDs. After verifying the private forward, export the **test instance's base operator key** as `WARREN_API_TOKEN` through your secret manager in this terminal only. Do not put it on the command line. Saved profiles and WARREN_BASE_URL do not select the server here. Capture fresh policy evidence on each invocation. The command trusts the operator to supply this snapshot from the selected context. It checks the namespace and selectors but cannot detect a stale export or a switch to a different cluster with matching labels.
 
 ```sh
 (
   set -eu
   snapshot=$(mktemp)
   trap 'rm -f "$snapshot"' EXIT
-  kubectl --context "${CTX:?Set CTX to the test cluster context}" -n warren-runs get networkpolicy \
-    warren-runs-default-deny-ingress warren-runs-restricted-egress -o json > "$snapshot"
+  (
+    unset WARREN_API_TOKEN
+    kubectl --context "${CTX:?Set CTX to the test cluster context}" -n warren-runs get networkpolicy \
+      warren-runs-default-deny-ingress warren-runs-restricted-egress -o json
+  ) > "$snapshot"
   warren doctor k8s --context "$CTX" --namespace warren-runs \
     --port 18080 --run-id "$LIVE" --terminal-run-id "$DONE" \
     --policies "$snapshot" --output pretty
 )
 ```
 
-Use `--agent-process` for a unique Linux process name other than `claude` (up to 15 characters). Use `--runtime-class NAME` to require a particular class. An automatically selected class is checked even without this flag. With neither, the class requirement is satisfied by the default runtime. This checks the resource and running pod, not the implementation of the runtime handler.
+Use `--agent-process` for a unique Linux process name other than `claude` (1 to 15 ASCII letters, digits, dots, underscores or hyphens). Use `--runtime-class NAME` to require a particular class. An automatically selected class is checked even without this flag. With neither, the class requirement is satisfied by the default runtime. This checks the resource and running pod, not the implementation of the runtime handler.
 
 ## Interpret the result
 
@@ -81,6 +87,6 @@ Use `--json` instead of `--output pretty` for one result containing `data.ok` an
 - A pass requires the agent container to time out on TCP to 169.254.169.254 port 80, the peer IP port 8080 and the Kubernetes API Service IP port 443. Controls must connect both before and after. Metadata checks stop at TCP connect and exchange no application data. If the provider disables metadata completely, isolation is unverified. A refusal also fails. The samples do not establish which component dropped traffic.
 - From the agent container, IPv4 DNS for github.com, HTTP 200 from `http://warren.warren.svc.cluster.local:8080/healthz` and certificate-verified TLS to github.com and api.anthropic.com on port 443 must work. No Git or model operation is performed.
 - The doctor checks image IDs and pull-on-launch evidence, the named agent's separate non-root UID and NoNewPrivs, disabled ServiceAccount automount, supported workspace volumes and absence of the default token path. Secret, projected and unknown volume types fail this profile. This cannot detect arbitrary credential copies.
-- The client uses the environment key for both run reads and mints a scoped token locally for the terminal ID. Only the specific V1 terminal 401 on that run's inbox passes. A generic 401 fails. No active inbox is read. Each kubectl call has a 15-second process budget, each loopback request five seconds and each remote probe eight seconds.
+- The client uses the environment key for both run reads and mints a scoped token locally for the terminal ID. The check uses `?peek=1` to avoid claiming messages even if the server accepts the token. Only the specific V1 terminal 401 on that run's inbox passes. A generic 401 fails. No active inbox is read. Each kubectl call has a 15-second process budget, each loopback request five seconds and each remote probe eight seconds.
 
 Stop the private forward and unset the key. Finish the test run using the usual operator workflow. Verify the fixture UIDs and remove just the two test fixtures you created. Restore test deployment settings. The offline tests use simulated Kubernetes responses and a loopback fixture. They cannot certify live admission, registry access, policy enforcement or a particular cluster.

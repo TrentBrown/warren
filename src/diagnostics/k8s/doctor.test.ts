@@ -135,11 +135,12 @@ beforeAll(async () => {
 		hostname: "127.0.0.1",
 		port: 0,
 		fetch(req) {
-			const path = new URL(req.url).pathname;
+			const { pathname: path, search } = new URL(req.url);
 			requests.push(path);
 			const bearer = req.headers.get("authorization")?.slice(7) ?? "";
 			if (
 				path === `/runs/${terminalRunId}/inbox` &&
+				search === "?peek=1" &&
 				verifyRunScopedToken(bearer, token) === terminalRunId
 			)
 				return response();

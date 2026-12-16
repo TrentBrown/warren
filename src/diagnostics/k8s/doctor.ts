@@ -111,7 +111,7 @@ export function warren(o: Target, token: string, timeout = 5000) {
 		},
 		async terminal() {
 			const scoped = createHmacRunTokenMinter(token).mint(o.terminalRunId);
-			const result = await request(`${config.baseUrl}/runs/${o.terminalRunId}/inbox`, {
+			const result = await request(`${config.baseUrl}/runs/${o.terminalRunId}/inbox?peek=1`, {
 				headers: { authorization: `Bearer ${scoped}` },
 			});
 			if (result.status !== 401) return false;
