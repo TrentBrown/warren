@@ -20,7 +20,7 @@ export async function main(
 	}
 	let stage = "operator profile";
 	try {
-		const p = readProfile(source);
+		const p = readProfile(source, destination);
 		if (mode === "prepare") {
 			stage = "private pilot kit preparation and render";
 			prepare(p, destination);

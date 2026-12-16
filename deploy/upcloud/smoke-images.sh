@@ -21,7 +21,7 @@ cleanup() {
     if ! existing=$("${docker_cmd[@]}" image ls --quiet --no-trunc "$tag"); then
       rc=1
     elif [[ -n "$existing" ]]; then
-      "${docker_cmd[@]}" image rm "$tag" >/dev/null || rc=1
+      "${docker_cmd[@]}" image rm "$tag" --no-prune >/dev/null || rc=1
     fi
   done
   rm -rf -- "$work" || rc=1
@@ -49,8 +49,10 @@ done
 for i in "${!images[@]}"; do
   echo "Building ${images[i]} at $revision"
   tag=${tags[i]}
+  # Keep the resulting image distinct from earlier untagged builds.
+  # Never collect untagged parents when removing our disposable tag.
   owned+=("$tag")
-  "${docker_cmd[@]}" build --platform linux/amd64 --load -f "$work/source/${files[i]}" -t "$tag" "$work/source"
+  "${docker_cmd[@]}" build --platform linux/amd64 --load -f "$work/source/${files[i]}" -t "$tag" --label "io.warren.smoke=$suffix" "$work/source"
 done
 
 run=("${docker_cmd[@]}" run --rm --pull=never --platform linux/amd64 --user 1000:1000 --network none -e HOME=/tmp --entrypoint sh)

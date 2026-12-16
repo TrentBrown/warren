@@ -20,7 +20,10 @@ case "$1 $2" in
    if [[ $CASE == collision && $5 == */warren-agent:* ]] || [[ -f "$HOME/\${5##*/}" ]]; then echo existing; fi ;;
  "build --platform")
    [[ $3 == linux/amd64 && $4 == --load && $5 == -f && $7 == -t ]]
-   [[ -f "$6" && ! -e "$9/local" && ! -e "$9/private" && $(cat "$9/tracked") == committed ]]
+   # Force distinct image content even if the daemon already has an identical untagged build.
+   [[ \${9} == --label && \${10} == "io.warren.smoke=\${8##*:}" ]]
+   context="\${11}"
+   [[ -f "$6" && ! -e "$context/local" && ! -e "$context/private" && $(cat "$context/tracked") == committed ]]
    echo "$8" >> "$HOME/built"
    echo owned > "$HOME/\${8##*/}"
    if [[ $CASE == build-failure ]]; then exit 1; fi ;;
@@ -28,6 +31,7 @@ case "$1 $2" in
    [[ "$*" == *"--pull=never --platform linux/amd64 --user 1000:1000 --network none"* ]]
    [[ $CASE != run-failure ]] ;;
  "image rm")
+   [[ $4 == --no-prune ]]
    [[ $(cat "$HOME/\${3##*/}") == owned ]]
    echo "$3" >> "$HOME/removed"
    rm "$HOME/\${3##*/}" ;;

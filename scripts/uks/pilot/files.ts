@@ -27,6 +27,7 @@ function privateDirectory(dir: string) {
 
 function external(path: string) {
 	const full = resolve(path);
+	check(path === full, "canonical absolute path");
 	check(full !== checkout && !full.startsWith(checkout + sep), "outside checkout");
 	return full;
 }
@@ -46,8 +47,9 @@ function read(path: string) {
 	return readFileSync(path, "utf8");
 }
 
-export function readProfile(path: string) {
+export function readProfile(path: string, destination: string) {
 	const full = external(path);
+	check(!full.startsWith(external(destination) + sep), "independent profile");
 	privateDirectory(dirname(full));
 	return profile.parse(JSON.parse(read(full)));
 }

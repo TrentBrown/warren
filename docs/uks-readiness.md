@@ -12,7 +12,7 @@ bun --no-env-file scripts/uks/rehearse.ts
 deploy/upcloud/check-uks.sh
 ```
 
-The [original rehearsal](uks-rehearsal.md) models a 2–10 worker example. Preview also tests a separate **2–3 worker pilot** through a generated mock plan, checks local renders, simulates service responses and runs the real coordinator and CLI against loopback. All fixture addresses, identities, usage and budgets are synthetic. Never grant API access to an example address.
+The [original rehearsal](uks-rehearsal.md) models a 2–10 worker example. Preview also tests a separate **2–3 worker pilot** through a generated mock plan, checks local renders, simulates service responses and runs the real coordinator and CLI against loopback. The hosted preview then runs the separate Docker smoke command on the PR head. All fixture addresses, identities, usage and budgets are synthetic. Never grant API access to an example address.
 
 On a Linux amd64 host with a local Docker daemon and enough free disk, run the image checks separately.
 
@@ -25,7 +25,7 @@ Use `deploy/upcloud/smoke-images.sh --sudo` if Docker needs noninteractive sudo.
 
 ## Prepare private inputs
 
-Use an operator-owned directory on an encrypted local filesystem outside any checkout. Set directory permissions to 0700 and file permissions to 0600. Use canonical paths and regular files with one link, with no concurrent writers. Keep shell tracing and debug logging off. Do not put secrets in the profile, command line, source tree or PR.
+Use an operator-owned directory on an encrypted local filesystem outside any checkout. Set directory permissions to 0700 and file permissions to 0600. Use absolute canonical paths and regular files with one link, with no concurrent writers. Keep shell tracing and debug logging off. Do not put secrets in the profile, command line, source tree or PR.
 
 ```bash
 umask 077
@@ -63,13 +63,13 @@ Create `$profile` privately. Replace **all** example settings. This template del
 
 Use lower-case GitHub names and a short lower-case cluster name starting with a letter. Use alphanumeric labels with spaces, dots, hyphens or underscores, starting with a letter or digit. Use an absolute state path with directories made of letters, digits, underscores and hyphens. Record encrypted backup and isolated restore exercise references. Verify the state directory is dedicated, private and recoverable. The tools only record these settings.
 
-Set positive whole USD cents for the total pilot and positive whole minutes from the first billable creation. The stop owner must monitor time and actual spend, including disks, IPs, control plane, traffic, agent usage and teardown time. Agree on an early stop margin, alert and authorize a cleanup procedure before creation. These are **manual thresholds**. The autoscaler range limits its worker target. The project cap limits a single project to three concurrent runs. Neither caps billing, provides three guaranteed slots or prevents other projects from submitting work.
+Set positive whole USD cents for the total pilot and positive whole minutes from the first billable creation. The stop owner must monitor time and actual spend, including disks, IPs, control plane, traffic, agent usage and teardown time. Agree on an early stop margin, alert and authorize a cleanup procedure before creation. These are **manual thresholds**. The autoscaler range limits its worker target. The server defaults to three concurrent runs per project. A positive project setting for `admission.maxConcurrentRuns` overrides that default. Inspect every pilot project and remove higher overrides before enabling dispatch. Neither caps billing, provides three guaranteed slots or prevents other projects from submitting work.
 
 ```bash
 bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"
 ```
 
-This creates a new private directory after a local render. It refuses overwrites. Keep the original profile separately. Review `operator.json`, `terraform.tfvars.json` and `kustomization.yaml`. The pilot pins us-chi1, dev-md, one CLOUDNATIVE-4xCPU-8GB group starting at two workers with bounds 2–3, a single image revision, Git author, Always run pulls and the existing project cap. Prepare a fresh directory for changes.
+This creates a new private directory after a local render. It refuses overwrites. Keep the original profile separately. Never use a generated record as the original. Review `operator.json`, `terraform.tfvars.json` and `kustomization.yaml`. The pilot pins us-chi1, dev-md, one CLOUDNATIVE-4xCPU-8GB group starting at two workers with bounds 2–3, a single image revision, Git author, Always run pulls and the existing project cap. Prepare a fresh directory for changes.
 
 ## Check prerequisites
 
@@ -109,6 +109,6 @@ Require the selected pair of complete independent GateReeve reviews, resolution 
 **Stop for fresh approval before provisioning.** Bring the checked profile, inventory, pricing, backup and stop plan to that decision privately. After approval, use the following gates.
 
 1. Use a single writer in the private state directory with a copy of the reviewed module's `*.tf`, lockfile and generated variables. Review the plan against the expected new inventory. Back up inputs and state encrypted off-host before and after changes, recording revision, checksums and resource IDs. Never mix with example or existing state.
-2. Verify the cluster context, control plane access and worker readiness. Render add-ons from the actual module output and inspect the 2–3 bounds. Keep warm capacity and experimental runtimes off. Stage only the generated child as `deploy/k8s/overlays/upcloud-live/kustomization.yaml` in a dedicated deployment checkout. Recheck the render and use matching `GHCR_USER`, `GHCR_OWNER` and `WARREN_UKS_SECRETS`. Review the [live procedure](../deploy/upcloud/README.md#future-live-rollout) before any write.
+2. Verify the cluster context, control plane access and worker readiness. For this pilot use the private state directory for **every** OpenTofu command, including output, later plans and teardown. Skip the checkout-based state example in the general procedure. From the repository root set `state` to the approved absolute `stateDirectory` and run `tofu -chdir="$state" output -json addons | bun --no-env-file scripts/render-upcloud-addons.ts` with pipefail enabled. Compare the UUID with the new cluster and inspect the 2–3 bounds. Keep warm capacity and experimental runtimes off. Stage only the generated child as `deploy/k8s/overlays/upcloud-live/kustomization.yaml` in a dedicated deployment checkout. Recheck the render and use matching `GHCR_USER`, `GHCR_OWNER` and `WARREN_UKS_SECRETS`. Review the [live procedure](../deploy/upcloud/README.md#future-live-rollout) before any write.
 3. Keep dispatch paused. Verify access restrictions, private pulls, storage, callbacks and [doctor checks](k8s-doctor.md). Exercise bounded synthetic load, drain and return to two workers. Stop on exposure, budget risk, failed health checks, stalled scaling or uncertain ownership. Require separate approval before any real job or capacity increase.
 4. Capture a consistent database dump and data volume backup. Restore to an isolated target with dispatch and delivery disabled. Compare IDs, run history, files and checksums and record recovery time. Follow the [recovery and teardown checklist](uks-rehearsal.md#recovery-and-separately-authorized-teardown). Retain originals until recovery is proven. Reconcile all billable resources with the owner.

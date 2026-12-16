@@ -142,7 +142,7 @@ test("six private credentials are required independently, reject links and permi
 	chmodSync(f.secrets, 0o755);
 	expect(() => credentials(f.secrets)).toThrow();
 	linkSync(f.source, join(f.root, "other"));
-	expect(() => readProfile(f.source)).toThrow();
+	expect(() => readProfile(f.source, f.kit)).toThrow();
 	expect(() => prepare(sample, join(import.meta.dir, "kit"))).toThrow();
 });
 
@@ -232,4 +232,29 @@ test("missing renderer and invalid inputs have safe CLI diagnostics, no partial 
 	expect(invoke("probe")).toContain("Use prepare");
 	f.write(f.source, "sentinel");
 	expect(invoke("prepare")).toContain("operator profile");
+});
+
+local("the generated record cannot stand in for the original input", async () => {
+	using f = fixture();
+	prepare(sample, f.kit);
+	for (const mode of ["check", "probe"]) {
+		let calls = 0;
+		const result = await main(
+			[mode, join(f.kit, "operator.json"), f.kit, f.secrets],
+			async () => {
+				calls++;
+				throw Error("unexpected");
+			},
+			{ log: () => {}, error: () => {} },
+		);
+		expect([result, calls]).toEqual([1, 0]);
+	}
+});
+
+test("parent traversal cannot hide a symlink in any private path", () => {
+	using f = fixture();
+	const alias = join(f.root, "alias");
+	symlinkSync(tmpdir(), alias);
+	expect(() => credentials(`${alias}/../secrets`)).toThrow();
+	expect(() => readProfile(`${alias}/../source.json`, f.kit)).toThrow();
 });
