@@ -4,14 +4,15 @@ import type {
 	V1PersistentVolumeClaim,
 	V1PodTemplateSpec,
 	V1ResourceQuota,
+	V1Role,
+	V1RoleBinding,
 	V1Service,
 	V1ServiceAccount,
 	V1StatefulSet,
 } from "@kubernetes/client-node";
-import { resolveAdmissionCaps } from "../../src/runtime/k8s/admission.ts";
-import { loadServerConfigFromEnv } from "../../src/server/config.ts";
 import { check, only } from "./check.ts";
-import { credential, literals, named } from "./containers.ts";
+import { credential, named } from "./containers.ts";
+import { controlEnvironment } from "./control.ts";
 
 export function resource<T extends KubernetesObject>(
 	docs: KubernetesObject[],
@@ -112,65 +113,6 @@ function storage(docs: KubernetesObject[], db: V1StatefulSet) {
 	credential(pg, "POSTGRES_DB", "postgres-credentials", "postgres-db");
 }
 
-function controlEnvironment(template: V1PodTemplateSpec) {
-	const c = named(template.spec?.containers, "warren");
-	check(c.image === "registry.invalid/rehearsal/warren:offline-v1", "Warren image");
-	credential(c, "WARREN_API_TOKEN", "warren-secrets", "warren-api-token");
-	credential(c, "WARREN_DB_URL", "warren-secrets", "warren-db-url");
-	credential(c, "GITHUB_TOKEN", "warren-secrets", "github-token");
-	credential(c, "CLAUDE_CODE_OAUTH_TOKEN", "warren-secrets", "claude-code-oauth-token");
-	check(!c.env?.some((e) => e.name === "ANTHROPIC_API_KEY"), "unexpected API key");
-	// The simulation cannot resolve indirect runtime settings. Dropping one
-	// could silently change the run account, pod requests or admission caps.
-	check(
-		!c.envFrom?.length &&
-			!c.env?.some((e) => /^(WARREN_K8S_|WARREN_BIND_)/.test(e.name) && e.value === undefined),
-		"indirect Kubernetes runtime configuration",
-	);
-	check(
-		c.command?.length === 2 &&
-			c.command[0] === "warren" &&
-			c.command[1] === "serve" &&
-			!c.args?.length,
-		"Warren server command",
-	);
-	const env = literals(c);
-	const { transport } = loadServerConfigFromEnv({
-		env: { ...env, WARREN_API_TOKEN: "synthetic-callback" },
-		defaultUiDistDir: "/offline",
-	});
-	check(
-		transport.kind === "tcp" && transport.hostname === "0.0.0.0" && transport.port === 8080,
-		"Warren TCP listener",
-	);
-	check(env.WARREN_RUNTIME === "k8s" && env.WARREN_K8S_NAMESPACE === "warren-runs", "runtime");
-	check(
-		env.WARREN_GIT_AUTHOR_NAME === "warren-rehearsal" &&
-			env.WARREN_GIT_AUTHOR_EMAIL === "rehearsal@example.invalid",
-		"synthetic author",
-	);
-	check(
-		env.WARREN_K8S_CALLBACK_SERVICE === "warren" &&
-			env.WARREN_K8S_CALLBACK_NAMESPACE === "warren" &&
-			env.WARREN_K8S_CALLBACK_PORT === "8080" &&
-			env.WARREN_BIND_PORT === "8080" &&
-			env.WARREN_BIND_HOST === "0.0.0.0",
-		"callback configuration",
-	);
-	const caps = resolveAdmissionCaps(env);
-	check(
-		env.WARREN_K8S_MAX_QUEUE_DEPTH === "50" &&
-			env.WARREN_K8S_MAX_PENDING_PODS === "20" &&
-			env.WARREN_K8S_MAX_PROJECT_CONCURRENCY === "3",
-		"explicit UKS caps",
-	);
-	check(
-		caps.maxProjectConcurrency === 3 && caps.maxPendingPods === 20 && caps.maxQueueDepth === 50,
-		"Warren admission limits",
-	);
-	return env;
-}
-
 export function inspectApplication(docs: KubernetesObject[]) {
 	checkSurface(docs);
 	resource(docs, "Namespace", "warren");
@@ -186,13 +128,11 @@ export function inspectApplication(docs: KubernetesObject[]) {
 	storage(docs, db);
 	const control = resource<V1Deployment>(docs, "Deployment", "warren", "warren").spec?.template;
 	check(control?.spec && db.spec, "application templates");
-	const sa = resource<V1ServiceAccount>(docs, "ServiceAccount", "warren", "warren");
-	check(
-		control.spec.serviceAccountName === "warren" &&
-			!control.spec.imagePullSecrets?.length &&
-			sa.imagePullSecrets?.some((s) => s.name === "ghcr-pull"),
-		"Warren pull credentials",
-	);
 	callback(resource<V1Service>(docs, "Service", "warren", "warren"), control, db.spec.template);
-	return controlEnvironment(control);
+	return controlEnvironment(
+		control.spec,
+		resource<V1ServiceAccount>(docs, "ServiceAccount", "warren", "warren"),
+		resource<V1Role>(docs, "Role", "warren-run-pods", "warren-runs"),
+		resource<V1RoleBinding>(docs, "RoleBinding", "warren-run-pods", "warren-runs"),
+	);
 }

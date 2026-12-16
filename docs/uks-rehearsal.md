@@ -48,7 +48,9 @@ It says nothing about job duration, scale-up time, scale-down time or cost.
 
 The script uses Warren's Kubernetes provider with an in-memory pod list and
 create operation. It checks the rendered control plane, Postgres, Service,
-storage, secret references and generated run pods. Admission is serialized.
+storage, secret references and generated run pods. The server must mount its
+API token and have the run namespace permissions. Run pods must disable token
+automount. Only declarations are checked. Admission is serialized.
 Every accepted pod is immediately visible as Pending. Within each wave the
 model supplies the required workers, moves pods to Running and finishes them
 before retrying deferred work. Run requests are 1 CPU, 2 GiB memory and 10 GiB

@@ -23,3 +23,5 @@ Independent design review passed. No provisioning.
 Round one requested proof of agent Git identity, rejection of indirect service account configuration and candidate-bound build and lint evidence. The revision exercises the production identity helper, checks all four variables on the agent, rejects unresolved Kubernetes inputs and adds regression tests. The nested-resource test resolves the temporary directory's physical path. The final candidate needs fresh verification and review.
 
 Round two cleared the initial blockers. Added server transport resolution to detect Unix socket overrides, including a test for an indirect override. Added regular-file checks and symlink tests for the two add-on inputs.
+
+Round three requested control-plane authentication checks and before-and-after tests. The disabled mount test failed on 84ddb56d and passed with the fix. The revision checks the server token mount, trust bundle, account binding and run permissions separately from the agent's disabled automount. Verification replays bad renders against the earlier commits and the candidate.

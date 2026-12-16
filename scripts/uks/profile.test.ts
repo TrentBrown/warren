@@ -3,6 +3,8 @@ import type {
 	KubernetesObject,
 	V1Deployment,
 	V1Pod,
+	V1Role,
+	V1RoleBinding,
 	V1Service,
 	V1StatefulSet,
 } from "@kubernetes/client-node";
@@ -131,6 +133,44 @@ describe.skipIf(!Bun.which("kubectl"))("UKS application and worker profile", () 
 			named(named(run.spec?.containers, "agent").env, key).value = "wrong";
 			expect(() => checkRunPod(run)).toThrow("Git identity");
 		}
+	});
+
+	test("the server needs its API token, CA and pod permissions to dispatch", () => {
+		for (const patch of [
+			{ automountServiceAccountToken: false },
+			{ automountServiceAccountToken: undefined },
+		]) {
+			const docs = structuredClone(application);
+			const template = resource<V1Deployment>(docs, "Deployment", "warren", "warren").spec
+				?.template;
+			check(template?.spec, "template");
+			Object.assign(template.spec, patch);
+			expect(() => inspectApplication(docs)).toThrow("control plane token");
+		}
+		for (const field of ["Role", "RoleBinding"]) {
+			expect(() => inspectApplication(application.filter((d) => d.kind !== field))).toThrow();
+		}
+		const docs = structuredClone(application);
+		const template = resource<V1Deployment>(docs, "Deployment", "warren", "warren").spec?.template;
+		named(named(template?.spec?.containers, "warren").env, "NODE_EXTRA_CA_CERTS").value = "/wrong";
+		expect(() => inspectApplication(docs)).toThrow("cluster CA");
+	});
+
+	test("require the cross-namespace grant for the control plane", () => {
+		const docs = structuredClone(application);
+		const role = resource<V1Role>(docs, "Role", "warren-run-pods", "warren-runs");
+		const rule = only(role.rules?.filter((r) => r.resources?.includes("pods")) ?? [], "pod grant");
+		rule.verbs = rule.verbs.filter((v) => v !== "create");
+		expect(() => inspectApplication(docs)).toThrow("run permissions");
+		const changed = structuredClone(application);
+		const binding = resource<V1RoleBinding>(
+			changed,
+			"RoleBinding",
+			"warren-run-pods",
+			"warren-runs",
+		);
+		only(binding.subjects ?? [], "subject").namespace = "warren-runs";
+		expect(() => inspectApplication(changed)).toThrow("run account binding");
 	});
 
 	test("pod defaults cannot bypass pull credentials even with automount disabled", () => {
