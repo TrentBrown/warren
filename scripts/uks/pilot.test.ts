@@ -279,9 +279,10 @@ test("credential directory with spaces works with the helper under a fake kubect
 	using f = fixture();
 	const secrets = join(f.root, "pilot [private] inputs");
 	renameSync(f.secrets, secrets);
+	f.write(join(secrets, "postgres-password"), "a/b#c%d:e@f?g\n");
 	expect(credentials(secrets).registry).toBe("ghcr-pat-sentinel");
 	// No Kubernetes binaries in PATH. The fake consumes pipes but never stores arguments.
-	for (const tool of ["dirname", "cat", "tr"]) {
+	for (const tool of ["dirname", "cat", "tr", "jq"]) {
 		const path = Bun.which(tool);
 		if (!path) throw Error(tool);
 		symlinkSync(path, join(f.root, tool));
@@ -289,6 +290,12 @@ test("credential directory with spaces works with the helper under a fake kubect
 	writeFileSync(
 		join(f.root, "kubectl"),
 		`#!/bin/bash
+if [[ "$*" == *"generic postgres-credentials "* ]]; then
+  [[ "$*" == *" --from-literal=postgres-password=a/b#c%d:e@f?g "* ]] || exit 41
+fi
+if [[ "$*" == *"generic warren-secrets "* ]]; then
+  [[ "$*" == *" --from-literal=warren-db-url=postgres://warren:a%2Fb%23c%25d%3Ae%40f%3Fg@postgres.warren.svc:5432/warren "* ]] || exit 42
+fi
 if [[ "$*" == *"apply -f -" ]]; then cat >/dev/null; fi
 if [[ "$*" == *"rollout status deploy/warren"* ]]; then echo done; fi
 `,

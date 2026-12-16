@@ -19,6 +19,8 @@ cd "$REPO"
 GHCR="$(tr -d '\n\r ' < "$C/ghcr-pat")"
 PAT="$(tr -d '\n\r ' < "$C/repo-pat")"
 PGPW="$(cat "$C/postgres-password")"
+# Only the connection URI needs escaping. Keep the database Secret literal.
+PGPW_URI="$(printf '%s' "$PGPW" | jq -sRr @uri)"
 API="$(cat "$C/warren-api-token")"
 OAT="$(tr -d '\n\r ' < "$C/claude-oauth-token")"
 kubectl apply -f deploy/k8s/base/namespaces.yaml
@@ -27,7 +29,7 @@ for ns in warren warren-runs; do
   kubectl -n $ns patch serviceaccount default -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}' >/dev/null
 done
 kubectl -n warren create secret generic postgres-credentials --from-literal=postgres-user=warren --from-literal=postgres-password="$PGPW" --from-literal=postgres-db=warren --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-kubectl -n warren create secret generic warren-secrets --from-literal=warren-api-token="$API" --from-literal=warren-db-url="postgres://warren:${PGPW}@postgres.warren.svc:5432/warren" --from-literal=github-token="$PAT" --from-literal=claude-code-oauth-token="$OAT" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl -n warren create secret generic warren-secrets --from-literal=warren-api-token="$API" --from-literal=warren-db-url="postgres://warren:${PGPW_URI}@postgres.warren.svc:5432/warren" --from-literal=github-token="$PAT" --from-literal=claude-code-oauth-token="$OAT" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl -n warren-runs create secret generic warren-git-token --from-literal=token="$PAT" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl -n warren-runs create secret generic warren-anthropic-key --from-literal=oauth-token="$OAT" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -k deploy/k8s/overlays/upcloud-live
