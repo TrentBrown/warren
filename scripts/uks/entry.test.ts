@@ -6,11 +6,12 @@ import {
 	mkdtempSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fixture, readPlan } from "./render.ts";
+import { checkAddonInputs, fixture, readPlan } from "./render.ts";
 
 const sentinel = "secret-must-never-appear";
 function cli(args: string[] = [], input = "", path = process.env.PATH) {
@@ -137,3 +138,25 @@ exec "${Bun.which("kubectl")}" "$@"
 	},
 	20000,
 );
+
+test("add-on references cannot follow links to local operator files", () => {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "warren-addons-")));
+	try {
+		const target = join(dir, "private");
+		writeFileSync(target, sentinel);
+		const inputs = ["autoscaler-rbac.yaml", "cluster-autoscaler.yaml"].map((name) =>
+			join(dir, name),
+		);
+		for (const file of inputs) writeFileSync(file, "{}");
+		checkAddonInputs(dir);
+		for (const file of inputs) {
+			rmSync(file);
+			symlinkSync(target, file);
+			expect(() => checkAddonInputs(dir)).toThrow("unexpected link");
+			rmSync(file);
+			writeFileSync(file, "{}");
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

@@ -62,6 +62,22 @@ describe.skipIf(!Bun.which("kubectl"))("UKS application and worker profile", () 
 		expect(() => inspectApplication(docs)).toThrow("selector");
 	});
 
+	test("a Unix socket preempts TCP even when host, port and Service match", () => {
+		for (const source of [
+			{ value: "/tmp/warren.sock" },
+			{ valueFrom: { configMapKeyRef: { name: "settings", key: "socket" } } },
+		]) {
+			const docs = structuredClone(application);
+			const template = resource<V1Deployment>(docs, "Deployment", "warren", "warren").spec
+				?.template;
+			named(template?.spec?.containers, "warren").env?.push({
+				name: "WARREN_BIND_SOCKET",
+				...source,
+			});
+			expect(() => inspectApplication(docs)).toThrow(/TCP listener|indirect/);
+		}
+	});
+
 	test("require the exact Postgres credential key", () => {
 		const docs = structuredClone(application);
 		const pg = resource<V1StatefulSet>(docs, "StatefulSet", "postgres", "warren");

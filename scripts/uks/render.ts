@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -74,9 +82,20 @@ const overlay = z.strictObject({
 		.optional(),
 });
 
-function localFile(path: string) {
+function regularFile(path: string) {
 	check(realpathSync(path) === path, "unexpected link in render inputs");
+	check(statSync(path).isFile(), "expected regular manifest");
+}
+
+function localFile(path: string) {
+	regularFile(path);
 	return readFileSync(path, "utf8");
+}
+
+// Match the default renderer inputs. Check before either subprocess starts.
+export function checkAddonInputs(dir: string) {
+	for (const file of ["autoscaler-rbac.yaml", "cluster-autoscaler.yaml"])
+		regularFile(join(dir, file));
 }
 
 function stage(root: string, dir: string) {
@@ -121,6 +140,7 @@ export function renderExample(
 	const dir = mkdtempSync(join(tmpdir(), "warren-rehearsal-"));
 	try {
 		stage(root, dir);
+		checkAddonInputs(join(import.meta.dir, "../../deploy/k8s/overlays/upcloud/addons"));
 		const application = render(dir, "kubectl", [
 			"kustomize",
 			join(dir, "overlays/upcloud-rehearsal"),

@@ -9,6 +9,7 @@ import type {
 	V1StatefulSet,
 } from "@kubernetes/client-node";
 import { resolveAdmissionCaps } from "../../src/runtime/k8s/admission.ts";
+import { loadServerConfigFromEnv } from "../../src/server/config.ts";
 import { check, only } from "./check.ts";
 import { credential, literals, named } from "./containers.ts";
 
@@ -123,10 +124,25 @@ function controlEnvironment(template: V1PodTemplateSpec) {
 	// could silently change the run account, pod requests or admission caps.
 	check(
 		!c.envFrom?.length &&
-			!c.env?.some((e) => e.name.startsWith("WARREN_K8S_") && e.value === undefined),
+			!c.env?.some((e) => /^(WARREN_K8S_|WARREN_BIND_)/.test(e.name) && e.value === undefined),
 		"indirect Kubernetes runtime configuration",
 	);
+	check(
+		c.command?.length === 2 &&
+			c.command[0] === "warren" &&
+			c.command[1] === "serve" &&
+			!c.args?.length,
+		"Warren server command",
+	);
 	const env = literals(c);
+	const { transport } = loadServerConfigFromEnv({
+		env: { ...env, WARREN_API_TOKEN: "synthetic-callback" },
+		defaultUiDistDir: "/offline",
+	});
+	check(
+		transport.kind === "tcp" && transport.hostname === "0.0.0.0" && transport.port === 8080,
+		"Warren TCP listener",
+	);
 	check(env.WARREN_RUNTIME === "k8s" && env.WARREN_K8S_NAMESPACE === "warren-runs", "runtime");
 	check(
 		env.WARREN_GIT_AUTHOR_NAME === "warren-rehearsal" &&
