@@ -25,3 +25,5 @@ Round one requested proof of agent Git identity, rejection of indirect service a
 Round two cleared the initial blockers. Added server transport resolution to detect Unix socket overrides, including a test for an indirect override. Added regular-file checks and symlink tests for the two add-on inputs.
 
 Round three requested control-plane authentication checks and before-and-after tests. The disabled mount test failed on 84ddb56d and passed with the fix. The revision checks the server token mount, trust bundle, account binding and run permissions separately from the agent's disabled automount. Verification replays bad renders against the earlier commits and the candidate.
+
+Round four cleared the control-plane and evidence findings. A valid split Role failed on 565a207c. The check now combines explicit permissions across applicable rules. The regression test covers separate read and write grants, the wrong API group or resource and restrictions to named objects.

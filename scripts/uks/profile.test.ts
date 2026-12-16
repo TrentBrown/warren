@@ -156,11 +156,36 @@ describe.skipIf(!Bun.which("kubectl"))("UKS application and worker profile", () 
 		expect(() => inspectApplication(docs)).toThrow("cluster CA");
 	});
 
+	test("combine split pod permissions only across applicable Role rules", () => {
+		const docs = structuredClone(application);
+		const role = resource<V1Role>(docs, "Role", "warren-run-pods", "warren-runs");
+		const reads = { apiGroups: [""], resources: ["pods"], verbs: ["get", "list", "watch"] };
+		const writes = { ...reads, verbs: ["create", "delete"] };
+		role.rules = [
+			...(role.rules ?? []).filter((r) => !r.resources?.includes("pods")),
+			reads,
+			writes,
+		];
+		expect(inspectApplication(docs).WARREN_RUNTIME).toBe("k8s");
+		for (const patch of [
+			{ apiGroups: ["other"] },
+			{ resources: ["jobs"] },
+			{ resourceNames: ["one"] },
+		]) {
+			const copy = structuredClone(docs);
+			const rules = resource<V1Role>(copy, "Role", "warren-run-pods", "warren-runs").rules;
+			const write = rules?.find((r) => r.resources?.includes("pods") && r.verbs.includes("create"));
+			check(write, "split grant");
+			Object.assign(write, patch);
+			expect(() => inspectApplication(copy)).toThrow("run permissions");
+		}
+	});
+
 	test("require the cross-namespace grant for the control plane", () => {
 		const docs = structuredClone(application);
 		const role = resource<V1Role>(docs, "Role", "warren-run-pods", "warren-runs");
-		const rule = only(role.rules?.filter((r) => r.resources?.includes("pods")) ?? [], "pod grant");
-		rule.verbs = rule.verbs.filter((v) => v !== "create");
+		for (const rule of role.rules ?? [])
+			if (rule.resources?.includes("pods")) rule.verbs = rule.verbs.filter((v) => v !== "create");
 		expect(() => inspectApplication(docs)).toThrow("run permissions");
 		const changed = structuredClone(application);
 		const binding = resource<V1RoleBinding>(

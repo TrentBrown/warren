@@ -26,14 +26,19 @@ function checkRunAccess(role: V1Role, binding: V1RoleBinding) {
 		configmaps: ["get", "list", "create", "delete"],
 		events: ["list", "watch"],
 	})) {
+		// Check the union of explicit grants in this namespace-scoped profile.
+		const granted = new Set(
+			(role.rules ?? [])
+				.filter(
+					(rule) =>
+						rule.apiGroups?.includes("") &&
+						rule.resources?.includes(resource) &&
+						!rule.resourceNames?.length,
+				)
+				.flatMap((rule) => rule.verbs),
+		);
 		check(
-			role.rules?.some(
-				(r) =>
-					r.apiGroups?.includes("") &&
-					r.resources?.includes(resource) &&
-					!r.resourceNames?.length &&
-					verbs.every((v) => r.verbs.includes(v)),
-			),
+			verbs.every((verb) => granted.has(verb)),
 			"run permissions",
 		);
 	}
