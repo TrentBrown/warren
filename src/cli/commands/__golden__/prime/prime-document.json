@@ -158,6 +158,44 @@
       ]
     },
     {
+      "name": "doctor k8s",
+      "description": "check isolation and readiness on an existing Kubernetes test deployment",
+      "options": [
+        {
+          "flags": "--context <name>",
+          "description": "kubectl context for the prepared deployment"
+        },
+        {
+          "flags": "--namespace <name>",
+          "description": "run namespace (default warren-runs)"
+        },
+        {
+          "flags": "--run-id <id>",
+          "description": "running restricted test run"
+        },
+        {
+          "flags": "--terminal-run-id <id>",
+          "description": "previous completed test run on the same server"
+        },
+        {
+          "flags": "--port <number>",
+          "description": "Warren port forwarded on 127.0.0.1 (uses WARREN_API_TOKEN)"
+        },
+        {
+          "flags": "--policies <file>",
+          "description": "fresh JSON list of the two Warren NetworkPolicies"
+        },
+        {
+          "flags": "--agent-process <name>",
+          "description": "Linux process name under PID 1 (default claude)"
+        },
+        {
+          "flags": "--runtime-class <name>",
+          "description": "require this RuntimeClass on the running pod"
+        }
+      ]
+    },
+    {
       "name": "db",
       "description": "database admin tools",
       "options": []
@@ -733,6 +771,14 @@
         "progress": [],
         "events": false,
         "result": "{ok, checks: [{name, ok, message, hint?}]}"
+      },
+      {
+        "command": "doctor k8s",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{ok, checks: [{name, ok, message, hint?}]}",
+        "notes": "A failed or inconclusive check still returns a `result` with `data.ok` false, named checks and corrective hints (exit 1). Invalid usage emits `error` (exit 2)."
       },
       {
         "command": "db migrate-to-postgres",

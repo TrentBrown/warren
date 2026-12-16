@@ -53,6 +53,8 @@ describe("collectCommandReference", () => {
 		expect(byName(commands, "config").isGroup).toBe(true);
 		expect(byName(commands, "db").isGroup).toBe(true);
 		expect(byName(commands, "run").isGroup).toBe(false);
+		expect(byName(commands, "doctor").isGroup).toBe(false);
+		expect(byName(commands, "doctor k8s").isGroup).toBe(false);
 		// Declaration order: a group is immediately followed by its children.
 		const names = commands.map((c) => c.name);
 		expect(names.indexOf("config migrate")).toBe(names.indexOf("config") + 1);
