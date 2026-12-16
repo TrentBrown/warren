@@ -8,6 +8,7 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -264,6 +265,7 @@ local("Git author and canonical private state path survive preparation", () => {
 	const input = {
 		...sample,
 		gitName: "Zoë O'Brien",
+		gitEmail: "operator@localhost",
 		stateDirectory: "/home/operator/.local/state/Warren Pilot",
 	};
 	f.write(f.source, JSON.stringify(input));
@@ -271,4 +273,40 @@ local("Git author and canonical private state path survive preparation", () => {
 	prepare(parsed, f.kit);
 	expect(JSON.parse(readFileSync(join(f.kit, "operator.json"), "utf8"))).toEqual(input);
 	expect(readFileSync(join(f.kit, "kustomization.yaml"), "utf8")).toContain(input.gitName);
+});
+
+test("credential directory with spaces works with the helper under a fake kubectl", () => {
+	using f = fixture();
+	const secrets = join(f.root, "pilot [private] inputs");
+	renameSync(f.secrets, secrets);
+	expect(credentials(secrets).registry).toBe("ghcr-pat-sentinel");
+	// No Kubernetes binaries in PATH. The fake consumes pipes but never stores arguments.
+	for (const tool of ["dirname", "cat", "tr"]) {
+		const path = Bun.which(tool);
+		if (!path) throw Error(tool);
+		symlinkSync(path, join(f.root, tool));
+	}
+	writeFileSync(
+		join(f.root, "kubectl"),
+		`#!/bin/bash
+if [[ "$*" == *"apply -f -" ]]; then cat >/dev/null; fi
+if [[ "$*" == *"rollout status deploy/warren"* ]]; then echo done; fi
+`,
+		{ mode: 0o700 },
+	);
+	const result = Bun.spawnSync(
+		["/bin/bash", join(import.meta.dir, "../../deploy/upcloud/deploy.sh")],
+		{
+			env: {
+				HOME: f.root,
+				PATH: f.root,
+				KUBECONFIG: "/dev/null",
+				GHCR_USER: "fixture",
+				WARREN_UKS_SECRETS: secrets,
+			},
+		},
+	);
+	expect(result.exitCode).toBe(0);
+	expect(result.stdout.toString()).toBe("done\n");
+	expect(result.stderr.toString()).toBe("");
 });

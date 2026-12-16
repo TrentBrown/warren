@@ -45,6 +45,10 @@ export const usage = z.strictObject({
 	networks: count,
 });
 
+// Git accepts single-label domains (including bot@x). Keep identifiers
+// literal through Kubernetes environment expansion and Git parsing.
+const gitIdentity = label.refine((s) => !/[<>]/.test(s) && !s.includes("$(") && !s.includes("$$"));
+
 export const profile = z.strictObject({
 	name: identity.refine((s) => /^[a-z]/.test(s) && s.length >= 2),
 	operator: z.string().refine(operator),
@@ -52,8 +56,8 @@ export const profile = z.strictObject({
 	owner: identity,
 	registryUser: identity,
 	revision: z.string().regex(/^[a-f0-9]{40}$/),
-	gitName: label.refine((s) => !/[<>]/.test(s) && !s.includes("$(") && !s.includes("$$")),
-	gitEmail: z.email(),
+	gitName: gitIdentity,
+	gitEmail: gitIdentity.regex(/^[^\s@]+@[^\s@]+$/),
 	maxSpendUsdCents: z.int().positive(),
 	maxMinutes: z.int().positive(),
 	stopOwner: label,

@@ -16,8 +16,12 @@ C=${WARREN_UKS_SECRETS:-~/.config/warren-uks-spike}; REPO=$(cd "$(dirname "${BAS
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/uks.yaml}"
 [ -r "$KUBECONFIG" ] || { echo "kubeconfig $KUBECONFIG not readable (set KUBECONFIG)" >&2; exit 2; }
 cd "$REPO"
+GHCR="$(tr -d '\n\r ' < "$C/ghcr-pat")"
+PAT="$(tr -d '\n\r ' < "$C/repo-pat")"
+PGPW="$(cat "$C/postgres-password")"
+API="$(cat "$C/warren-api-token")"
+OAT="$(tr -d '\n\r ' < "$C/claude-oauth-token")"
 kubectl apply -f deploy/k8s/base/namespaces.yaml
-GHCR="$(tr -d '\n\r ' < $C/ghcr-pat)"; PAT="$(tr -d '\n\r ' < $C/repo-pat)"; PGPW="$(cat $C/postgres-password)"; API="$(cat $C/warren-api-token)"; OAT="$(tr -d '\n\r ' < $C/claude-oauth-token)"
 for ns in warren warren-runs; do
   kubectl -n $ns create secret docker-registry ghcr-pull --docker-server=ghcr.io --docker-username="$GHCR_USER" --docker-password="$GHCR" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl -n $ns patch serviceaccount default -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}' >/dev/null
