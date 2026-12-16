@@ -88,6 +88,35 @@ describe.skipIf(!Bun.which("kubectl"))("UKS application and worker profile", () 
 		}
 	});
 
+	test("unresolved account configuration cannot fall back to the default", () => {
+		for (const source of ["configMapKeyRef", "secretKeyRef", "envFrom"]) {
+			const docs = structuredClone(application);
+			const template = resource<V1Deployment>(docs, "Deployment", "warren", "warren").spec
+				?.template;
+			const control = named(template?.spec?.containers, "warren");
+			if (source === "envFrom") control.envFrom = [{ configMapRef: { name: "settings" } }];
+			else
+				control.env?.push({
+					name: "WARREN_K8S_SERVICE_ACCOUNT",
+					valueFrom: { [source]: { name: "settings", key: "account" } },
+				});
+			expect(() => inspectApplication(docs)).toThrow("indirect");
+		}
+	});
+
+	test("both sides of the agent commit identity must reach the pod", () => {
+		for (const key of [
+			"GIT_AUTHOR_NAME",
+			"GIT_AUTHOR_EMAIL",
+			"GIT_COMMITTER_NAME",
+			"GIT_COMMITTER_EMAIL",
+		]) {
+			const run = structuredClone(pod);
+			named(named(run.spec?.containers, "agent").env, key).value = "wrong";
+			expect(() => checkRunPod(run)).toThrow("Git identity");
+		}
+	});
+
 	test("pod defaults cannot bypass pull credentials even with automount disabled", () => {
 		for (const patch of [
 			{ imagePullSecrets: [{ name: "override" }] },

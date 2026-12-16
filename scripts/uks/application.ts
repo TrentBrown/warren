@@ -119,6 +119,13 @@ function controlEnvironment(template: V1PodTemplateSpec) {
 	credential(c, "GITHUB_TOKEN", "warren-secrets", "github-token");
 	credential(c, "CLAUDE_CODE_OAUTH_TOKEN", "warren-secrets", "claude-code-oauth-token");
 	check(!c.env?.some((e) => e.name === "ANTHROPIC_API_KEY"), "unexpected API key");
+	// The simulation cannot resolve indirect runtime settings. Dropping one
+	// could silently change the run account, pod requests or admission caps.
+	check(
+		!c.envFrom?.length &&
+			!c.env?.some((e) => e.name.startsWith("WARREN_K8S_") && e.value === undefined),
+		"indirect Kubernetes runtime configuration",
+	);
 	const env = literals(c);
 	check(env.WARREN_RUNTIME === "k8s" && env.WARREN_K8S_NAMESPACE === "warren-runs", "runtime");
 	check(

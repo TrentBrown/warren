@@ -19,3 +19,5 @@
 ## Review Log
 
 Independent design review passed. No provisioning.
+
+Round one requested proof of agent Git identity, rejection of indirect service account configuration and candidate-bound build and lint evidence. The revision exercises the production identity helper, checks all four variables on the agent, rejects unresolved Kubernetes inputs and adds regression tests. The nested-resource test resolves the temporary directory's physical path. The final candidate needs fresh verification and review.

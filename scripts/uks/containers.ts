@@ -65,8 +65,13 @@ export function checkRunPod(pod: V1Pod) {
 		credential(c, "WARREN_GIT_TOKEN", "warren-git-token", "token");
 	}
 	credential(agent, "CLAUDE_CODE_OAUTH_TOKEN", "warren-anthropic-key", "oauth-token");
-	check(
-		literals(agent).WARREN_API_URL === "http://warren.warren.svc.cluster.local:8080",
-		"agent callback URL",
-	);
+	const env = literals(agent);
+	for (const role of ["AUTHOR", "COMMITTER"]) {
+		check(
+			env[`GIT_${role}_NAME`] === "warren-rehearsal" &&
+				env[`GIT_${role}_EMAIL`] === "rehearsal@example.invalid",
+			"agent Git identity",
+		);
+	}
+	check(env.WARREN_API_URL === "http://warren.warren.svc.cluster.local:8080", "agent callback URL");
 }

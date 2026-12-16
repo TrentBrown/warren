@@ -1,4 +1,5 @@
 import type { CoreV1Api, V1Pod } from "@kubernetes/client-node";
+import { injectGitIdentityEnv } from "../../src/runs/spawn/git-identity.ts";
 import { RuntimeAdmissionError } from "../../src/runtime/errors.ts";
 import { K8sProvider } from "../../src/runtime/k8s/provider.ts";
 import { type RenderedError, renderError } from "../../src/server/errors.ts";
@@ -56,8 +57,10 @@ export class Snapshot {
 	readonly pods: V1Pod[] = [];
 	background: V1Pod[] = [];
 	private readonly provider: K8sProvider;
+	private readonly runEnv = { WARREN_API_TOKEN: "synthetic-callback" };
 
 	constructor(serverEnv: Record<string, string>) {
+		injectGitIdentityEnv(this.runEnv, serverEnv);
 		// This is the entire API surface available to the provider. Never load
 		// kubeconfig, open a socket, or run the pod or its init container.
 		const api = {
@@ -98,7 +101,7 @@ export class Snapshot {
 				mode: "batch",
 				network: "restricted",
 				seedFiles: [],
-				env: { WARREN_API_TOKEN: "synthetic-callback" },
+				env: { ...this.runEnv },
 				maxProjectConcurrency,
 			});
 		} catch (error) {

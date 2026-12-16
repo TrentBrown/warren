@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, readPlan } from "./render.ts";
@@ -62,7 +70,7 @@ test("nested remote resources and unreviewed fields fail before starting kubectl
 		writeFileSync(join(dir, "kubectl"), '#!/bin/sh\ntouch "$(dirname "$0")/called"\nexit 1\n', {
 			mode: 0o700,
 		});
-		const root = join(dir, "root");
+		const root = join(realpathSync(dir), "root");
 		cpSync(join(import.meta.dir, "../../deploy/k8s/base"), join(root, "base"), { recursive: true });
 		const pg = join(root, "components/postgres");
 		mkdirSync(pg, { recursive: true });

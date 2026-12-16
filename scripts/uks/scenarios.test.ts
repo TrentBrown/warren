@@ -5,6 +5,8 @@ import { pressure, refusal, Snapshot } from "./admission.ts";
 import { scenarios, simulate } from "./scenarios.ts";
 
 const env = {
+	WARREN_GIT_AUTHOR_NAME: "warren-rehearsal",
+	WARREN_GIT_AUTHOR_EMAIL: "rehearsal@example.invalid",
 	WARREN_K8S_AGENT_IMAGE: "registry.invalid/rehearsal/warren-agent:offline-v1",
 	WARREN_K8S_INIT_IMAGE: "registry.invalid/rehearsal/warren-workspace-init:offline-v1",
 	WARREN_K8S_IMAGE_PULL_POLICY: "Always",

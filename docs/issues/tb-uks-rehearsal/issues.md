@@ -7,7 +7,7 @@
 
 ## I-1 - Preview inputs and rendering
 
-- **Status:** open
+- **Status:** implemented, review pending
 - **Estimate:** small
 - **Plan steps:** P1
 - **Rubric criteria:** R1, R2
@@ -18,7 +18,7 @@ Set the example and mock assertion to 2–10. Add a local overlay with synthetic
 
 ## I-2 - Validate the combined profile
 
-- **Status:** open
+- **Status:** implemented, review pending
 - **Estimate:** small
 - **Plan steps:** P2
 - **Rubric criteria:** R1, R2, R3
@@ -29,7 +29,7 @@ Extract the reviewed fields from parsed documents. Verify namespaces, Services, 
 
 ## I-3 - Rehearse bursts
 
-- **Status:** open
+- **Status:** implemented, review pending
 - **Estimate:** medium
 - **Plan steps:** P3
 - **Rubric criteria:** R4, R5
@@ -40,7 +40,7 @@ Exercise admission against in-memory pod snapshots and the existing error mapper
 
 ## I-4 - Operator path
 
-- **Status:** open
+- **Status:** implemented, review pending
 - **Estimate:** small
 - **Plan steps:** P4
 - **Rubric criteria:** R1, R2, R3, R4, R5, R6
