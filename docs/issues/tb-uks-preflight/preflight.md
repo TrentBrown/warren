@@ -1,6 +1,6 @@
 # Chicago UKS pilot · 16 December 2026
 
-**No-go for provisioning.** This is a preliminary, redacted handoff for [Warren 106dbe9e](https://github.com/TrentBrown/warren/commit/106dbe9e2b2ed1bd799ae7815dd774a8ab47fce7). Account access, deployable private inputs and registry artifacts remain unverified. The plan is still under independent review. No images were published and no cloud resources, state or real jobs were created.
+**No-go for provisioning.** This is a preliminary, redacted handoff for [Warren 106dbe9e](https://github.com/TrentBrown/warren/commit/106dbe9e2b2ed1bd799ae7815dd774a8ab47fce7). Account access, deployable private inputs and registry artifacts remain unverified. Independent planning review passed in round twelve. Operational acceptance remains outstanding. No images were published and no cloud resources, state or real jobs were created.
 
 ## Evidence from the isolated release checkout
 
@@ -28,6 +28,33 @@ The [global USD price list](https://upcloud.com/global/pricing/) quotes $37 per 
 | MaxIOPS at $0.250/GB | $53.35 | $110.45 | $163.80 | ~$0.079 |
 
 The hourly approximation divides the worker subtotal by 672 hours. UpCloud bills nodes by started hour up to 28 days monthly. Churn can produce additional billed hours. These estimates exclude taxes, backups, chargeable traffic, retained resources, model usage and additional services. They do not establish the actual account bill or an approved budget.
+
+## Repeat checks · 16 December 2026 UTC
+
+The isolated branch differs from `106dbe9e2b2ed1bd799ae7815dd774a8ab47fce7` only in this documentation directory. The standalone `bun --no-env-file scripts/uks/rehearse.ts` and `deploy/upcloud/check-uks.sh` both exited zero. The latter ran 17 mock tests, one pilot test, local rendering and all 62 focused Bun tests with no skips or failures. No cloud or Kubernetes credentials were required. On draft `7b1052a1` the commit hook ran `bun run check:all --bail` with 12 passes. Hosted CI, public acceptance, smoke and Docker build also passed on that revision. See the PR for results on subsequent commits.
+
+### Registry events
+
+These read-only checks used the tag `106dbe9e2b2ed1bd799ae7815dd774a8ab47fce7` under `ghcr.io/trentbrown`. Authentication is required to determine whether the tags exist.
+
+1. **warren** — anonymous pull grant returned 401. Skipped anonymous manifest. Authenticated tag and digest unverified.
+2. **warren-agent** — anonymous pull grant returned 401. Skipped anonymous manifest. Authenticated tag and digest unverified.
+3. **warren-workspace-init** — anonymous pull grant returned 401. Skipped anonymous manifest. Authenticated tag and digest unverified.
+4. **Set decision** — blocked with zero writes. No proof of access, package visibility, source binding, digest stability or verified absence. No writer window opened. The pilot probe depends on a checked real kit.
+
+### Private checks
+
+| Check | Result |
+|---|---|
+| Account inventory, effective quotas and usable Chicago capacity | Unverified. No authorized account read completed. |
+| Operator egress, subnet and usage | Unverified. Local route inspection covers only this host. |
+| Spend | Unverified. Compare the peak bill in cents, including started hours, disks, IPs, extras and cleanup, with the approved cap. Actual rates and cap unconfirmed. |
+| Duration | Unverified. Compare elapsed minutes from first billable creation through planned stop plus cleanup with the approved maximum. Neither interval nor limit confirmed. |
+| State, stop owner and recovery | Unverified. No confirmed single writer, backup owner, restore plan or teardown window. |
+| Private draft | Passed location, ownership and mode checks for the resolved file and parent outside the checkouts. |
+| Real kit | Blocked. Twelve required values remain unset. The profile check exited 1 before writing a kit when invoked with `bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"`. Real prepare, check and probe remain unverified. |
+
+The draft invocation passed file references only and returned a generic stage error. The retained check logs, patch and review documents had no matches for private draft values or common credential patterns. No credential contents were supplied to these commands. This covers only the checks performed. The missing credential files and future live invocations still need separate verification.
 
 ## Unresolved checks and safe resumption
 
