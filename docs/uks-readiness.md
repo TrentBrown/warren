@@ -1,0 +1,114 @@
+# Warren UKS pilot readiness
+
+Use this procedure before requesting a deployment. Stop after the checks. Nothing here authorizes publication, provisioning, a real agent run, a fleet migration or teardown.
+
+## Verify the software
+
+Use a clean, trusted Linux checkout with Git, Bash, tar, the pinned Bun version, kubectl with Kustomize, jq and OpenTofu 1.13.11. Run from the repository root. Install dependencies and cache the locked provider first for a disconnected preview.
+
+```bash
+bun install --frozen-lockfile --ignore-scripts
+bun --no-env-file scripts/uks/rehearse.ts
+deploy/upcloud/check-uks.sh
+```
+
+The [original rehearsal](uks-rehearsal.md) models a 2–10 worker example. Preview also tests a separate **2–3 worker pilot** through a generated mock plan, checks local renders, simulates service responses and runs the real coordinator and CLI against loopback. All fixture addresses, identities, usage and budgets are synthetic. Never grant API access to an example address.
+
+On a Linux amd64 host with a local Docker daemon and enough free disk, run the image checks separately.
+
+```bash
+git rev-parse HEAD
+deploy/upcloud/smoke-images.sh
+```
+
+Use `deploy/upcloud/smoke-images.sh --sudo` if Docker needs noninteractive sudo. The build uses a Git archive of HEAD. It may download public dependencies. It checks server CLI help, Git, Bun, Claude version and initialization of a branch from a local repository. Containers run without networking as UID 1000. Temporary tags and the archive are removed. Build caches remain. Keep the build log with the revision. This does not start a connected server or test a model. The separate publication helper pushes and globally prunes images and caches. Keep it off shared build hosts.
+
+## Prepare private inputs
+
+Use an operator-owned directory on an encrypted local filesystem outside any checkout. Set directory permissions to 0700 and file permissions to 0600. Use canonical paths and regular files with one link, with no concurrent writers. Keep shell tracing and debug logging off. Do not put secrets in the profile, command line, source tree or PR.
+
+```bash
+umask 077
+private="$HOME/warren-pilot"
+mkdir -m 700 "$private"
+profile="$private/profile.json"
+kit="$private/kit"
+secrets="$HOME/.config/warren-uks-spike"
+```
+
+Create `$profile` privately. Replace **all** example settings. This template deliberately fails validation. Use the actual stable public egress IPv4 /32 of the operator and verify ownership. Check the private RFC1918 /24 against every connected network, VPN, pod and Service range. Confirm the account, Chicago availability, cluster name uniqueness and the version to deploy.
+
+```json
+{
+  "name": "replace-me",
+  "operator": "192.0.2.10/32",
+  "subnet": "172.24.20.0/24",
+  "owner": "replace-owner",
+  "registryUser": "replace-user",
+  "revision": "REPLACE_WITH_FULL_40_CHARACTER_LOWERCASE_GIT_SHA",
+  "gitName": "Replace Author",
+  "gitEmail": "replace@example.invalid",
+  "maxSpendUsdCents": 0,
+  "maxMinutes": 0,
+  "stopOwner": "Replace Operator",
+  "stateDirectory": "/private/pilot/state",
+  "backupReference": "Replace Backup Record",
+  "restoreReference": "Replace Restore Record",
+  "inUse": {
+    "cores": 0, "memory": 0, "public_ipv4": 0,
+    "managed_kubernetes": 0, "routers": 0, "networks": 0
+  }
+}
+```
+
+Use lower-case GitHub names and a short lower-case cluster name starting with a letter. Use alphanumeric labels with spaces, dots, hyphens or underscores, starting with a letter or digit. Use an absolute state path with directories made of letters, digits, underscores and hyphens. Record encrypted backup and isolated restore exercise references. Verify the state directory is dedicated, private and recoverable. The tools only record these settings.
+
+Set positive whole USD cents for the total pilot and positive whole minutes from the first billable creation. The stop owner must monitor time and actual spend, including disks, IPs, control plane, traffic, agent usage and teardown time. Agree on an early stop margin, alert and authorize a cleanup procedure before creation. These are **manual thresholds**. The autoscaler range limits its worker target. The project cap limits a single project to three concurrent runs. Neither caps billing, provides three guaranteed slots or prevents other projects from submitting work.
+
+```bash
+bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"
+```
+
+This creates a new private directory after a local render. It refuses overwrites. Keep the original profile separately. Review `operator.json`, `terraform.tfvars.json` and `kustomization.yaml`. The pilot pins us-chi1, dev-md, one CLOUDNATIVE-4xCPU-8GB group starting at two workers with bounds 2–3, a single image revision, Git author, Always run pulls and the existing project cap. Prepare a fresh directory for changes.
+
+## Check prerequisites
+
+Provide six separate private files under `$secrets` using an approved credential manager. Use nonempty single-line values for `upcloud-token`, `ghcr-pat`, `repo-pat`, `postgres-password`, `warren-api-token` and `claude-oauth-token`.
+
+```bash
+bun --no-env-file scripts/uks/pilot.ts check "$profile" "$kit" "$secrets"
+```
+
+This re-renders locally, compares every kit file with the supplied original and checks the file layout. It cannot validate credentials or the accuracy of the original. It does not load kubeconfig or OpenTofu state. Exit 2 indicates usage error. Exit 1 identifies the failed stage without printing input values.
+
+### Optional read-only network preflight
+
+Only run this with permission to contact the services. First confirm the current usage in `inUse` account-wide with the operator and inventory, including other zones. Confirm the three full SHA tags exist in the designated GHCR namespace. Building locally does not publish them. If absent, stop and obtain separate approval for a clean build, credential scan and publication. Use the full revision for `IMAGE_TAG`. Keep all private inputs away from build contexts.
+
+```bash
+bun --no-env-file scripts/uks/pilot.ts probe "$profile" "$kit" "$secrets"
+```
+
+This repeats the local checks. It sends the UpCloud bearer token only to [GET /1.3/account](https://developers.upcloud.com/1.3/3-accounts/). Required headroom above declared usage covers 12 cores, 24576 MiB RAM, three public IPv4 addresses, one managed Kubernetes cluster, one router and one network. Verify current prices, storage quota, zone capacity, addresses, actual consumption and any additional resources separately.
+
+The [GHCR pull check](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) uses the specified GitHub login and a classic token with read:packages and package access. It requests pull tokens from `https://ghcr.io/token` and sends HEAD to the matching v2 manifest for each tag. Requests have a ten-second timeout and refuse redirects. Authenticated access requires HTTP 200 with a SHA-256 digest for all three. The anonymous checks must receive 401 or 403 at token or manifest for both `warren-agent` and `warren-workspace-init`. The [public server distribution](../.github/workflows/deploy-gke.yml) means `warren` may allow anonymous reads with the same digest. The report distinguishes public and restricted access. Inconclusive checks stop the procedure.
+
+Even a zero exit gives **partial** evidence. Verify the remaining credentials, authorizations and recovery access separately. Record approved release digests and compare them again on real pulls. Tags can move. No test in preview makes these external requests.
+
+## Handle dispatch outcomes
+
+Record a durable logical work ID, project, coordinator, branch and submission time before dispatch. Save the returned run ID against that work immediately. Inspect Warren run history and the coordinator record before taking further action.
+
+- A mapped HTTP 429 has `runtime_admission_rejected` and a positive Retry-After. The current wrapper exits nonzero with an error record and no header. It submits once. For a confirmed refusal, wait at least the server delay when available. Otherwise recheck capacity with the operator before a manual retry. Use increasing delays with jitter and a maximum of three authorized attempts within the deadline.
+- A gateway timeout can hide a successful submission. The loopback test keeps the accepted run while the wrapper returns `gateway_timeout` with no run ID. Stop, reconcile by project, coordinator, branch, work ID and time, and attach the existing run. Escalate ambiguous matches. Resubmit only after confirming absence and authorization. Never retry on a transport error alone.
+
+## Decision before spending
+
+Require the selected pair of complete independent GateReeve reviews, resolution of every blocker, passing CI, Docker build and UKS preview on the reviewed head. Publish the qualifying review summary to the PR and verify it there. Leave the PR ready and unmerged for the owner. Keep live prerequisites explicitly outstanding until verified.
+
+**Stop for fresh approval before provisioning.** Bring the checked profile, inventory, pricing, backup and stop plan to that decision privately. After approval, use the following gates.
+
+1. Use a single writer in the private state directory with a copy of the reviewed module's `*.tf`, lockfile and generated variables. Review the plan against the expected new inventory. Back up inputs and state encrypted off-host before and after changes, recording revision, checksums and resource IDs. Never mix with example or existing state.
+2. Verify the cluster context, control plane access and worker readiness. Render add-ons from the actual module output and inspect the 2–3 bounds. Keep warm capacity and experimental runtimes off. Stage only the generated child as `deploy/k8s/overlays/upcloud-live/kustomization.yaml` in a dedicated deployment checkout. Recheck the render and use matching `GHCR_USER`, `GHCR_OWNER` and `WARREN_UKS_SECRETS`. Review the [live procedure](../deploy/upcloud/README.md#future-live-rollout) before any write.
+3. Keep dispatch paused. Verify access restrictions, private pulls, storage, callbacks and [doctor checks](k8s-doctor.md). Exercise bounded synthetic load, drain and return to two workers. Stop on exposure, budget risk, failed health checks, stalled scaling or uncertain ownership. Require separate approval before any real job or capacity increase.
+4. Capture a consistent database dump and data volume backup. Restore to an isolated target with dispatch and delivery disabled. Compare IDs, run history, files and checksums and record recovery time. Follow the [recovery and teardown checklist](uks-rehearsal.md#recovery-and-separately-authorized-teardown). Retain originals until recovery is proven. Reconcile all billable resources with the owner.

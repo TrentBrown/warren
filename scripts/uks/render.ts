@@ -15,6 +15,8 @@ import type { KubernetesObject } from "@kubernetes/client-node";
 import { parse, parseAllDocuments } from "yaml";
 import { z } from "zod";
 import { check } from "./check.ts";
+import { checkPilot, overlay as pilotOverlay } from "./pilot/overlay.ts";
+import type { Profile } from "./pilot/profile.ts";
 
 export const fixture = {
 	cluster_id: "00000000-0000-4000-8000-000000000010",
@@ -152,6 +154,23 @@ export function renderExample(
 			JSON.stringify(plan),
 		);
 		return { application, addons };
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+// Only render a locally generated child. Never use paths or patches from
+// operator files as Kustomize inputs.
+export function renderPilot(profile: Profile) {
+	const dir = mkdtempSync(join(tmpdir(), "warren-pilot-"));
+	try {
+		stage(join(import.meta.dir, "../../deploy/k8s"), dir);
+		const live = join(dir, "overlays/upcloud-live");
+		mkdirSync(live);
+		const contents = `${JSON.stringify(pilotOverlay(profile), null, 2)}\n`;
+		writeFileSync(join(live, "kustomization.yaml"), contents);
+		checkPilot(render(dir, "kubectl", ["kustomize", live]), profile);
+		return contents;
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
