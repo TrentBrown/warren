@@ -61,7 +61,7 @@ Create `$profile` privately. Replace **all** example settings. This template del
 }
 ```
 
-Use lower-case GitHub names and a short lower-case cluster name starting with a letter. Use alphanumeric labels with spaces, dots, hyphens or underscores, starting with a letter or digit. Use an absolute state path with directories made of letters, digits, underscores and hyphens. Record encrypted backup and isolated restore exercise references. Verify the state directory is dedicated, private and recoverable. The tools only record these settings.
+Use lower-case GitHub names and a short lower-case cluster name starting with a letter. Use single-line names and references without surrounding whitespace. Git names can contain accents and apostrophes. Avoid angle brackets and Kubernetes variable expansion syntax. Use a canonical absolute state directory such as `/home/operator/.local/state/warren-pilot`. Record encrypted backup and isolated restore exercise references. Verify the state directory is dedicated, private and recoverable. The tools only record these settings.
 
 Set positive whole USD cents for the total pilot and positive whole minutes from the first billable creation. The stop owner must monitor time and actual spend, including disks, IPs, control plane, traffic, agent usage and teardown time. Agree on an early stop margin, alert and authorize a cleanup procedure before creation. These are **manual thresholds**. The autoscaler range limits its worker target. The server defaults to three concurrent runs per project. A positive project setting for `admission.maxConcurrentRuns` overrides that default. Inspect every pilot project and remove higher overrides before enabling dispatch. Neither caps billing, provides three guaranteed slots or prevents other projects from submitting work.
 
@@ -103,6 +103,8 @@ Record a durable logical work ID, project, coordinator, branch and submission ti
 - A gateway timeout can hide a successful submission. The loopback test keeps the accepted run while the wrapper returns `gateway_timeout` with no run ID. Stop, reconcile by project, coordinator, branch, work ID and time, and attach the existing run. Escalate ambiguous matches. Resubmit only after confirming absence and authorization. Never retry on a transport error alone.
 
 ## Decision before spending
+
+Open the PR as a draft. Apply `no-automerge` while it is still a draft and verify the label is present and GitHub auto-merge is disabled. Keep it in draft if either condition fails. Mark it ready only after these checks and recheck both safeguards on the final head. Keep the label until the owner explicitly authorizes merge.
 
 Require the selected pair of complete independent GateReeve reviews, resolution of every blocker, passing CI, Docker build and UKS preview on the reviewed head. Publish the qualifying review summary to the PR and verify it there. Leave the PR ready and unmerged for the owner. Keep live prerequisites explicitly outstanding until verified.
 

@@ -1,4 +1,5 @@
 import { isIPv4 } from "node:net";
+import { resolve } from "node:path";
 import { z } from "zod";
 
 function operator(value: string) {
@@ -33,8 +34,7 @@ const identity = z
 const label = z
 	.string()
 	.min(1)
-	.max(80)
-	.regex(/^[a-zA-Z0-9][a-zA-Z0-9 ._-]*$/);
+	.refine((s) => s.trim() === s && !/\p{Cc}/u.test(s));
 const count = z.int().nonnegative();
 export const usage = z.strictObject({
 	cores: count,
@@ -52,12 +52,12 @@ export const profile = z.strictObject({
 	owner: identity,
 	registryUser: identity,
 	revision: z.string().regex(/^[a-f0-9]{40}$/),
-	gitName: label,
+	gitName: label.refine((s) => !/[<>]/.test(s) && !s.includes("$(") && !s.includes("$$")),
 	gitEmail: z.email(),
 	maxSpendUsdCents: z.int().positive(),
 	maxMinutes: z.int().positive(),
 	stopOwner: label,
-	stateDirectory: z.string().regex(/^([/][A-Za-z0-9_-]+)+$/),
+	stateDirectory: label.refine((s) => s !== "/" && resolve(s) === s),
 	backupReference: label,
 	restoreReference: label,
 	inUse: usage,

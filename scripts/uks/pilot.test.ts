@@ -110,7 +110,7 @@ test("reject placeholder, nonpublic and noncanonical IPs and unsafe or incomplet
 		maxMinutes: [0, 1.2],
 		backupReference: [""],
 		restoreReference: [" "],
-		stateDirectory: ["relative", "/../state"],
+		stateDirectory: ["relative", "/../state", "/", "/a//b", "/a/./b", "/home/state\n"],
 		inUse: [{ ...sample.inUse, cores: -1 }, { ...sample.inUse, routers: 1.5 }, {}],
 		token: ["sentinel"],
 	};
@@ -257,4 +257,18 @@ test("parent traversal cannot hide a symlink in any private path", () => {
 	symlinkSync(tmpdir(), alias);
 	expect(() => credentials(`${alias}/../secrets`)).toThrow();
 	expect(() => readProfile(`${alias}/../source.json`, f.kit)).toThrow();
+});
+
+local("Git author and canonical private state path survive preparation", () => {
+	using f = fixture();
+	const input = {
+		...sample,
+		gitName: "Zoë O'Brien",
+		stateDirectory: "/home/operator/.local/state/Warren Pilot",
+	};
+	f.write(f.source, JSON.stringify(input));
+	const parsed = readProfile(f.source, f.kit);
+	prepare(parsed, f.kit);
+	expect(JSON.parse(readFileSync(join(f.kit, "operator.json"), "utf8"))).toEqual(input);
+	expect(readFileSync(join(f.kit, "kustomization.yaml"), "utf8")).toContain(input.gitName);
 });
