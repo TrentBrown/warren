@@ -123,7 +123,12 @@ export function inspectApplication(docs: KubernetesObject[]) {
 		"warren-runs-quota",
 		"warren-runs",
 	);
-	check(quota.spec?.hard?.pods === "50", "run pod quota");
+	check(
+		quota.spec?.hard?.pods === "50" &&
+			!quota.spec.scopes?.length &&
+			!quota.spec.scopeSelector?.matchExpressions?.length,
+		"namespace-wide run pod quota",
+	);
 	const db = resource<V1StatefulSet>(docs, "StatefulSet", "postgres", "warren");
 	storage(docs, db);
 	const control = resource<V1Deployment>(docs, "Deployment", "warren", "warren").spec?.template;

@@ -3,6 +3,7 @@ import type {
 	KubernetesObject,
 	V1Deployment,
 	V1Pod,
+	V1ResourceQuota,
 	V1Role,
 	V1RoleBinding,
 	V1Service,
@@ -77,6 +78,24 @@ describe.skipIf(!Bun.which("kubectl"))("UKS application and worker profile", () 
 				...source,
 			});
 			expect(() => inspectApplication(docs)).toThrow(/TCP listener|indirect/);
+		}
+	});
+
+	test("the 50-pod backstop must cover the whole run namespace", () => {
+		for (const restriction of [
+			{ scopes: ["Terminating"] },
+			{ scopeSelector: { matchExpressions: [{ scopeName: "Terminating", operator: "Exists" }] } },
+		]) {
+			const docs = structuredClone(application);
+			const quota = resource<V1ResourceQuota>(
+				docs,
+				"ResourceQuota",
+				"warren-runs-quota",
+				"warren-runs",
+			);
+			check(quota.spec, "quota");
+			Object.assign(quota.spec, restriction);
+			expect(() => inspectApplication(docs)).toThrow("run pod quota");
 		}
 	});
 

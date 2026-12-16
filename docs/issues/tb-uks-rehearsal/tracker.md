@@ -27,3 +27,5 @@ Round two cleared the initial blockers. Added server transport resolution to det
 Round three requested control-plane authentication checks and before-and-after tests. The disabled mount test failed on 84ddb56d and passed with the fix. The revision checks the server token mount, trust bundle, account binding and run permissions separately from the agent's disabled automount. Verification replays bad renders against the earlier commits and the candidate.
 
 Round four cleared the control-plane and evidence findings. A valid split Role failed on 565a207c. The check now combines explicit permissions across applicable rules. The regression test covers separate read and write grants, the wrong API group or resource and restrictions to named objects.
+
+Round five confirmed the split Role fix and identified a quota scope gap. A quota restricted to Terminating pods failed the new regression test on badf4bdd. The fix requires a namespace-wide 50-pod quota and tests both scope syntax forms.
