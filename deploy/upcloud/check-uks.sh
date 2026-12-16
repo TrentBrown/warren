@@ -26,6 +26,9 @@ for scenario in example production; do
        addons: .output_changes.addons.after}
   ' "$work/tests.jsonl" > "$work/summary.json"
   cat "$work/summary.json"
+  if [[ "$scenario" == example ]]; then
+    jq -e '.addons' "$work/summary.json" | bun --no-env-file scripts/uks/rehearse.ts --mock-plan
+  fi
   jq -e '.addons' "$work/summary.json" | bun scripts/render-upcloud-addons.ts > "$work/$scenario.yaml"
   grep -E -- '--nodes=|--max-nodes-total=' "$work/$scenario.yaml"
 done
@@ -34,4 +37,4 @@ for path in deploy/upcloud/uks/{terraform.tfvars,custom.auto.tfvars.json,terrafo
   git check-ignore -v "$path"
 done
 deploy/upcloud/check-overlay-render.sh
-bun test scripts/upcloud-scripts.test.ts scripts/render-upcloud-addons.test.ts
+bun test scripts/uks scripts/upcloud-scripts.test.ts scripts/render-upcloud-addons.test.ts
