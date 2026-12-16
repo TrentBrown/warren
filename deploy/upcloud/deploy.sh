@@ -18,10 +18,13 @@ export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/uks.yaml}"
 cd "$REPO"
 GHCR="$(tr -d '\n\r ' < "$C/ghcr-pat")"
 PAT="$(tr -d '\n\r ' < "$C/repo-pat")"
+# Command substitution removes LF. Also accept a single CRLF terminator.
 PGPW="$(cat "$C/postgres-password")"
+PGPW=${PGPW%$'\r'}
 # Only the connection URI needs escaping. Keep the database Secret literal.
 PGPW_URI="$(printf '%s' "$PGPW" | jq -sRr @uri)"
 API="$(cat "$C/warren-api-token")"
+API=${API%$'\r'}
 OAT="$(tr -d '\n\r ' < "$C/claude-oauth-token")"
 kubectl apply -f deploy/k8s/base/namespaces.yaml
 for ns in warren warren-runs; do

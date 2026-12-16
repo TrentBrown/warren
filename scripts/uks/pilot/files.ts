@@ -98,8 +98,9 @@ export function credentials(path: string) {
 	privateDirectory(dir);
 	function required(name: string) {
 		const raw = read(join(dir, name));
-		const value = raw.trim();
-		check(value.length > 0 && !/[\r\n\0]/.test(value), "credential format");
+		const value = raw.replace(/\r?\n$/, "");
+		check(value.trim().length > 0 && !/[\r\n\0]/.test(value), "credential format");
+		if (name !== "postgres-password") check(!/\s/.test(value), "token format");
 		return value;
 	}
 	for (const name of ["warren-api-token", "postgres-password", "repo-pat", "claude-oauth-token"])

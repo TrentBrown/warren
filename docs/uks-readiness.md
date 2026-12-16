@@ -73,7 +73,7 @@ This creates a new private directory after a local render. It refuses overwrites
 
 ## Check prerequisites
 
-Provide six separate private files under `$secrets` using an approved credential manager. Use nonempty single-line values for `upcloud-token`, `ghcr-pat`, `repo-pat`, `postgres-password`, `warren-api-token` and `claude-oauth-token`. Supply the original database password without URL escaping. The helper uses jq to encode it only in the Warren connection URL.
+Provide six separate private files under `$secrets` using an approved credential manager. Use nonempty single-line values for `upcloud-token`, `ghcr-pat`, `repo-pat`, `postgres-password`, `warren-api-token` and `claude-oauth-token`. A single LF or CRLF terminator is optional. Tokens must have no whitespace. Supply the original database password without URL escaping. The helper uses jq to encode it only in the Warren connection URL.
 
 ```bash
 bun --no-env-file scripts/uks/pilot.ts check "$profile" "$kit" "$secrets"

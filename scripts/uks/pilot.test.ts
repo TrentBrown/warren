@@ -280,6 +280,7 @@ test("credential directory with spaces works with the helper under a fake kubect
 	const secrets = join(f.root, "pilot [private] inputs");
 	renameSync(f.secrets, secrets);
 	f.write(join(secrets, "postgres-password"), "a/b#c%d:e@f?g\n");
+	f.write(join(secrets, "warren-api-token"), "warren-sentinel\r\n");
 	expect(credentials(secrets).registry).toBe("ghcr-pat-sentinel");
 	// No Kubernetes binaries in PATH. The fake consumes pipes but never stores arguments.
 	for (const tool of ["dirname", "cat", "tr", "jq"]) {
@@ -295,6 +296,7 @@ if [[ "$*" == *"generic postgres-credentials "* ]]; then
 fi
 if [[ "$*" == *"generic warren-secrets "* ]]; then
   [[ "$*" == *" --from-literal=warren-db-url=postgres://warren:a%2Fb%23c%25d%3Ae%40f%3Fg@postgres.warren.svc:5432/warren "* ]] || exit 42
+  [[ "$*" == *" --from-literal=warren-api-token=warren-sentinel "* ]] || exit 43
 fi
 if [[ "$*" == *"apply -f -" ]]; then cat >/dev/null; fi
 if [[ "$*" == *"rollout status deploy/warren"* ]]; then echo done; fi
@@ -316,4 +318,17 @@ if [[ "$*" == *"rollout status deploy/warren"* ]]; then echo done; fi
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.toString()).toBe("done\n");
 	expect(result.stderr.toString()).toBe("");
+});
+
+test("token files accept one optional LF or CRLF and reject extra lines or whitespace", () => {
+	using f = fixture();
+	const token = join(f.secrets, "ghcr-pat");
+	for (const ending of ["", "\n", "\r\n"]) {
+		f.write(token, `fixture${ending}`);
+		expect(credentials(f.secrets).registry).toBe("fixture");
+	}
+	for (const value of ["fixture\n\n", "fixture\r", " fixture", "fixture ", "f ix", "f\nix"]) {
+		f.write(token, value);
+		expect(() => credentials(f.secrets)).toThrow();
+	}
 });
