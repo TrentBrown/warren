@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { check } from "../check.ts";
-import { images, type Profile, usage } from "./profile.ts";
+import { images, type Profile, pilotWorkers, usage } from "./profile.ts";
 
 type Transport = (url: string, init: RequestInit) => Promise<Response>;
 type Access = { upcloud: string; registry: string };
 const increment = {
-	cores: 12,
-	memory: 24576,
-	public_ipv4: 3,
+	cores: pilotWorkers.cores * pilotWorkers.max,
+	memory: pilotWorkers.memoryGiB * 1024 * pilotWorkers.max,
+	public_ipv4: pilotWorkers.max,
 	managed_kubernetes: 1,
 	routers: 1,
 	networks: 1,

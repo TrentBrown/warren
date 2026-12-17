@@ -4,7 +4,7 @@ Use this procedure before requesting a deployment. Stop after the checks. Nothin
 
 ## Chicago Starter pilot
 
-Use a single `workers` group of `STARTER-4xCPU-8GB` in `us-chi1`. Start at two nodes
+Use a single `workers` group of `STARTER-4xCPU-16GB` in `us-chi1`. Start at two nodes
 and scale between two and three. The [UKS data plane](https://upcloud.com/docs/products/managed-kubernetes/data-plane/)
 supports Starter and [Chicago offers it](https://upcloud.com/docs/products/cloud-servers/availability/).
 Confirm eligibility and capacity for all three nodes in the intended account.
@@ -12,51 +12,83 @@ The [development control plane](https://upcloud.com/docs/products/managed-kubern
 (`dev-md`) has one instance without redundancy.
 
 Each [Starter worker](https://upcloud.com/docs/products/cloud-servers/configurations/)
-bundles four cores, 8 GiB RAM, 40 GiB Standard disk and one public IPv4 address.
-A 4 GiB worker leaves little room for system services alongside a run
-that requests 2 GiB and can use 4 GiB. Keep the group nonempty.
+bundles four cores, 16 GiB RAM, 50 GiB Standard disk and one public IPv4 address.
+[Warren’s own project](../.warren/config.yaml) requests and limits each job to
+8 GiB of RAM. An 8 GiB worker cannot satisfy that request alongside system
+reservations. A third identical worker cannot help a job that exceeds the
+memory available on a single node. Keep the group nonempty.
 [UpCloud warns](https://upcloud.com/docs/guides/scale-managed-kubernetes-cluster/)
 that a zero-node group can stall the autoscaler.
+
+**Migration.** The module now rejects `STARTER-4xCPU-8GB`. Preserve the
+[earlier preflight](https://github.com/TrentBrown/warren/pull/45) as historical
+evidence. Do not reuse its kit, quota result or image checks. From the new
+merged revision, prepare a fresh kit in a new directory and repeat the full
+preflight against that revision and its images. Direct module users with
+existing nodes must assess replacement, disruption and recovery separately.
 
 ### Illustrative costs
 
 Using [UpCloud's global USD rates](https://upcloud.com/global/pricing/) on
-17 December 2026, allow $24 monthly per worker including its disk and IP,
+17 December 2026, allow $32 monthly per worker including its disk and IP,
 and $0 for dev-md. Separately model the 5 GiB Warren and 10 GiB PostgreSQL
 claims as 15 billed GB of MaxIOPS at $0.250 per GB per month, or $3.75.
 Verify storage class, units, minimum sizes and retention.
 
 | Workers | Monthly calculation | Estimated total |
 |---|---|---|
-| Two, including idle time | 2 × $24 + $3.75 | $51.75 |
-| Three all month | 3 × $24 + $3.75 | $75.75 |
+| Two, including idle time | 2 × $32 + $3.75 | $67.75 |
+| Three all month | 3 × $32 + $3.75 | $99.75 |
 
-The third worker adds about $0.036 per started hour ($24 ÷ 672 hours, using
+The third worker adds about $0.0476 per started hour ($32 ÷ 672 hours, using
 the 28-day Starter billing cap). Round each worker lifetime up separately.
 Replacements can add billable hours. Verify [UKS billing](https://upcloud.com/docs/products/managed-kubernetes/billing/)
 and account rates before setting a budget. Estimates exclude taxes,
 backups, retained resources, chargeable traffic and model usage.
 
-The [earlier preflight](https://github.com/TrentBrown/warren/pull/45) modeled
-two Cloud Native workers at $37 each, each with 50 GB Standard disk at
-$0.131/GB and $3.85 for IPv4, plus the same $3.75 application storage.
-That gives $98.55/month. At continuous baseline use the modeled difference is
-($98.55 − $51.75) × 12 = $561.60/year. The earlier disk and IP charges were
-assumptions. The configurations differ in disk size.
+Compared with the previous 8 GiB Starter estimate of $51.75 per month for two
+workers and the same claims, the idle increase is $16 per month or $192 per year.
 
-### Check disk headroom before a go
+### Check capacity before a go
 
-Verify worker disk allocation, usable filesystems and eviction thresholds
-for the intended node image. Reserve space for the OS, kubelet, system pods,
-image cache including upgrades, logs, other workloads and eviction margin.
-Compare remaining space on **each** node with the largest intended concurrent
-run footprint. Check schedulable ephemeral storage against requests separately.
-Use effective project and environment settings. The [defaults](../src/warren-config/resources-config.ts)
-request and limit 10 GiB per run including the workspace. Two such runs
-need 20 GiB before node overhead. Neither nominal disk size nor the project
-cap guarantees fit. Block on insufficient or unknown headroom. Recheck
-allocatable storage and disk pressure before dispatch on real nodes if
-provisioning is later approved.
+Confirm free quota above account-wide usage, including pending allocations in
+other zones. In addition to the [probe checks](#optional-read-only-network-preflight), manually
+verify at least **150 GiB of Standard storage** for three worker disks and
+**15 GiB for application claims** at their actual tier. Add the claims to the
+worker total if the tiers coincide. Allow extra capacity and cost for rounding,
+retention and overlapping replacements. The profile has no per-tier storage
+usage, so a successful probe cannot verify storage headroom.
+
+Check two-worker operation, scale-up to three and a drain with one fewer
+worker available. Determine the largest workload mix that can land on one
+worker across projects under enforced placement and admission rules. Include
+project overrides, initialization, system pods, the Warren server, PostgreSQL
+and the autoscaler. Do not assume even spreading.
+
+- Compare CPU, memory and ephemeral storage requests with each worker’s
+  allocatable resources after other requests. Separately verify available
+  memory against simultaneous peaks.
+- Check actual usable boot disk space and filesystem layout. Allow for the OS,
+  kubelet, system pods, cached images including upgrades, logs, other workloads
+  and eviction margin. Compare the remainder with concurrent peak storage
+  footprints. The [default](../src/warren-config/resources-config.ts) request
+  and limit are 10 GiB per job including its workspace.
+
+For planning, consider **one 8 GiB job or two ordinary jobs per worker**.
+Ordinary jobs request 2 GiB RAM and can use 4 GiB each. These targets have
+no enforcement or placement guarantee. For example, with 1 GiB reserved for
+the system and all three services together at their combined 3,372 MiB memory
+limits, 11,988 MiB remain. An 8 GiB job and a 4 GiB peak need 12,288 MiB.
+
+A burst of 10–20 submissions cannot raise this pilot above three workers.
+The default project cap of three active pods uses a snapshot and can be
+overridden or exceeded by concurrent submissions. A manual HTTP 429 refusal
+requires resubmission. Only admitted pods can wait for Kubernetes placement.
+Do not count refused submissions as pending work or rely on them for scaling.
+
+**Stop on unknown or insufficient headroom**, including an unverified
+co-location bound. Before dispatch on real workers, if separately authorized,
+recheck allocatable resources, memory and disk pressure and placement controls.
 
 ## Verify the software
 
@@ -85,8 +117,8 @@ The separate 2–10 Cloud Native example remains a rehearsal only.
 
 ## Prepare private inputs
 
-Keep the preflight on revision `106dbe9e` as historical evidence. Once the
-Starter change is merged, use that full merged revision for a new profile,
+Keep preflights for `106dbe9e` and `78a14053` as historical evidence. Once the
+16 GiB change is merged, use that full merged revision for a new profile,
 kit, images and preflight. An old kit fails the local comparison. Preserve
 it separately and prepare a new directory. Repeat the account, artifact,
 network, disk, recovery and budget checks before requesting approval.
@@ -167,7 +199,7 @@ Set positive whole USD cents for the total pilot and positive whole minutes from
 bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"
 ```
 
-This creates a new private directory after a local render. It refuses overwrites. Keep the original profile separately. Never use a generated record as the original. Review `operator.json`, `terraform.tfvars.json` and `kustomization.yaml`. The pilot pins us-chi1, dev-md, one STARTER-4xCPU-8GB group starting at two workers with bounds 2–3, a single image revision, Git author, Always run pulls and the existing project cap. Prepare a fresh directory for changes.
+This creates a new private directory after a local render. It refuses overwrites. Keep the original profile separately. Never use a generated record as the original. Review `operator.json`, `terraform.tfvars.json` and `kustomization.yaml`. The pilot pins us-chi1, dev-md, one STARTER-4xCPU-16GB group starting at two workers with bounds 2–3, a single image revision, Git author, Always run pulls and the existing project cap. Prepare a fresh directory for changes.
 
 ## Check prerequisites
 
@@ -187,7 +219,7 @@ Only run this with permission to contact the services. First confirm the current
 bun --no-env-file scripts/uks/pilot.ts probe "$profile" "$kit" "$secrets"
 ```
 
-This repeats the local checks. It sends the UpCloud bearer token only to [GET /1.3/account](https://developers.upcloud.com/1.3/3-accounts/). Required headroom above declared usage covers 12 cores, 24576 MiB RAM, three public IPv4 addresses, one managed Kubernetes cluster, one router and one network. Verify current prices, storage quota, zone capacity, addresses, actual consumption and any additional resources separately.
+This repeats the local checks. It sends the UpCloud bearer token only to [GET /1.3/account](https://developers.upcloud.com/1.3/3-accounts/). Required headroom above declared usage covers 12 cores, 49,152 MiB RAM, three public IPv4 addresses, one managed Kubernetes cluster, one router and one network. Verify current prices, storage quota, zone capacity, addresses, actual consumption and any additional resources separately.
 
 The [GHCR pull check](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) uses the specified GitHub login and a classic token with read:packages and package access. It requests pull tokens from `https://ghcr.io/token` and sends HEAD to the matching v2 manifest for each tag. Requests have a ten-second timeout and refuse redirects. Authenticated access requires HTTP 200 with a SHA-256 digest for all three. The anonymous checks must receive 401 or 403 at token or manifest for both `warren-agent` and `warren-workspace-init`. The [public server distribution](../.github/workflows/deploy-gke.yml) means `warren` may allow anonymous reads with the same digest. The report distinguishes public and restricted access. Inconclusive checks stop the procedure.
 

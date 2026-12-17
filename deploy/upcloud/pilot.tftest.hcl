@@ -18,7 +18,7 @@ run "pilot" {
       upcloud_kubernetes_cluster.warren.control_plane_ip_filter == toset(["172.25.90.0/24", "8.8.8.8/32"]) &&
       !upcloud_kubernetes_cluster.warren.fetch_kubeconfig &&
       length(upcloud_kubernetes_node_group.workers) == 1 &&
-      upcloud_kubernetes_node_group.workers["workers"].plan == "STARTER-4xCPU-8GB" &&
+      upcloud_kubernetes_node_group.workers["workers"].plan == "STARTER-4xCPU-16GB" &&
       upcloud_kubernetes_node_group.workers["workers"].node_count == 2 &&
       output.addons.groups == { workers = { min = 2, max = 3 } }
     )

@@ -62,7 +62,7 @@ variable "operator_cidrs" {
 }
 
 variable "worker_groups" {
-  description = "Named Cloud Native or STARTER-4xCPU-8GB node groups. Initial counts apply only at creation."
+  description = "Named Cloud Native or STARTER-4xCPU-16GB node groups. Initial counts apply only at creation."
   type = map(object({
     plan    = string
     min     = number
@@ -75,12 +75,12 @@ variable "worker_groups" {
     condition = length(var.worker_groups) > 0 && alltrue([
       for name, group in var.worker_groups : try(
         can(regex("^[a-z]([a-z0-9-]*[a-z0-9])?$", name)) &&
-        (group.plan == "STARTER-4xCPU-8GB" || can(regex("^CLOUDNATIVE-[1-9][0-9]*xCPU-[1-9][0-9]*GB$", group.plan))) &&
+        (group.plan == "STARTER-4xCPU-16GB" || can(regex("^CLOUDNATIVE-[1-9][0-9]*xCPU-[1-9][0-9]*GB$", group.plan))) &&
         1 <= group.min && group.min <= group.initial && group.initial <= group.max &&
         alltrue([for n in [group.min, group.initial, group.max] : floor(n) == n]),
         false
       )
     ])
-    error_message = "Define at least one lower-case group with a Cloud Native plan or STARTER-4xCPU-8GB and integer counts 1 <= min <= initial <= max."
+    error_message = "Define at least one lower-case group with a Cloud Native plan or STARTER-4xCPU-16GB and integer counts 1 <= min <= initial <= max."
   }
 }

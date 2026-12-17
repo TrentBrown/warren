@@ -51,12 +51,27 @@ test("probe checks the exact six limits and only the requested pull scopes and m
 	}
 });
 
+test("three 16 GiB workers need 49152 MiB free above declared usage", async () => {
+	expect(sample.inUse.memory).toBeGreaterThan(0);
+	for (const free of [24576, 49151, 49152]) {
+		const memory = sample.inUse.memory + free;
+		const { calls, result } = await simulate({ 0: () => account({ ...limits, memory }) });
+		if (free === 49152) {
+			expect(result.ok).toBe(true);
+			expect(calls).toHaveLength(12);
+		} else {
+			expect(result).toEqual({ ok: false, stage: "UpCloud account and quota headroom" });
+			expect(calls).toHaveLength(1);
+		}
+	}
+});
+
 test("quota headroom requires all dimensions, numeric limits and declared usage", async () => {
 	for (const [key, value] of Object.entries(limits)) {
 		for (const bad of [value - 1, undefined, null, String(value), value + 0.5]) {
 			const { calls, result } = await simulate({ 0: () => account({ ...limits, [key]: bad }) });
 			expect(calls).toHaveLength(1);
-			expect(result.ok).toBe(false);
+			expect(result).toEqual({ ok: false, stage: "UpCloud account and quota headroom" });
 		}
 	}
 });

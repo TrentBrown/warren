@@ -168,11 +168,12 @@ local(
 		const data = JSON.parse(readFileSync(join(f.kit, vars), "utf8"));
 		expect(data).toMatchObject({ zone: "us-chi1", cluster_plan: "dev-md" });
 		expect(data.worker_groups).toEqual({
-			workers: { plan: "STARTER-4xCPU-8GB", min: 2, initial: 2, max: 3 },
+			workers: { plan: "STARTER-4xCPU-16GB", min: 2, initial: 2, max: 3 },
 		});
 		const failure = { code: 1, calls: 0, output: "Unverified: pilot kit and render." };
 		for (const [file, from, to] of [
-			[vars, "STARTER-4xCPU-8GB", "CLOUDNATIVE-4xCPU-8GB"],
+			[vars, "STARTER-4xCPU-16GB", "STARTER-4xCPU-8GB"],
+			[vars, "STARTER-4xCPU-16GB", "CLOUDNATIVE-4xCPU-8GB"],
 			[vars, '"max": 3', '"max": 4'],
 			["operator.json", "mock-pilot", "older-pilot"],
 			["kustomization.yaml", "warren-agent", "previous-agent"],
