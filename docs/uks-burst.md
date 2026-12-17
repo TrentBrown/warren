@@ -42,7 +42,18 @@ changes four server settings. Only the burst rehearsal includes it.
 
 Both limits on active pods count Pending work. A project with a positive
 override replaces the server's project cap. A project resource override
-can also undo a reservation. Automatic triggers have a separate policy.
+can also undo a reservation. These settings cover manual work.
+
+[Automatic dispatch](design/automatic-run-admission.md) has an earlier gate.
+By default each Warren instance allows one queued or running automatic job
+(`WARREN_AUTOMATIC_MAX_CONCURRENT_RUNS=1`). Cron, scheduled seeds, the CI
+fixer and plan-run coordination share that allowance. An optional
+`WARREN_AUTOMATIC_RUN_WINDOW` restricts automatic dispatch and provider retries
+to a time window. Outside that window or without a free slot, due scheduler
+work waits for a later tick before it can reach pod admission. Manual jobs
+do not consume the automatic allowance. The experiment leaves both controls
+unchanged. The manual results do not predict an automated workflow's pace.
+
 The 25 Pending cap allows five other Pending pods before a batch of 20
 would exceed it. These are snapshots, with no atomic guarantee for racing
 submissions. The namespace quota remains a separate Kubernetes check.
@@ -51,8 +62,10 @@ The rehearsal checks Warren's provider with an in-memory list and create
 API. Each creation immediately appears as Pending to the next request.
 The normal setting admits three of ten and three of twenty. It refuses
 seven and seventeen respectively. The burst setting admits both full
-batches from an empty snapshot. The boundary cases check refusal at the
-project limit, at a lower override of two, at 25 Pending and at 50 total.
+batches from an empty snapshot. The boundary field `presentWhenRefused` counts pods
+already present against the relevant limit. For example, 20 active project
+pods cause refusal of submission 21. Other cases use a project override
+of two, 25 Pending or 50 total.
 A confirmed pre-create HTTP 429 leaves no pod for the autoscaler. The
 [namespace quota](https://kubernetes.io/docs/concepts/policy/resource-quotas/)
 can independently reject a write. Neither refusal is queued. See

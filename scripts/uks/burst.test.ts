@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -14,14 +14,17 @@ import { inspectAutoscaler } from "./autoscaler.ts";
 import { burstQuota, capacity } from "./burst-capacity.ts";
 import { check, only } from "./check.ts";
 import { named } from "./containers.ts";
-import { fixture, renderExample } from "./render.ts";
+import { fixture, renderExample, stageInputs } from "./render.ts";
 
 const secret = "burst-do-not-echo";
 function run(args: string[], plan: unknown = {}) {
+	return raw(args, JSON.stringify(plan));
+}
+function raw(args: string[], input: string) {
 	return Bun.spawnSync(
 		[process.execPath, "--no-env-file", join(import.meta.dir, "burst.ts"), ...args],
 		{
-			stdin: Buffer.from(JSON.stringify(plan)),
+			stdin: Buffer.from(input),
 			env: {
 				PATH: process.env.PATH,
 				HOME: "/nonexistent",
@@ -48,10 +51,10 @@ test.skipIf(!Bun.which("kubectl"))(
 			{ jobs: 20, admitted: 3, refused: 17 },
 		]);
 		expect(report.boundaries).toEqual([
-			{ at: 20, reason: "project_concurrency_exceeded", delay: 30 },
-			{ at: 2, reason: "project_concurrency_exceeded", delay: 30 },
-			{ at: 25, reason: "cluster_pending_saturated", delay: 30 },
-			{ at: 50, reason: "queue_depth_exceeded", delay: 30 },
+			{ presentWhenRefused: 20, reason: "project_concurrency_exceeded", delay: 30 },
+			{ presentWhenRefused: 2, reason: "project_concurrency_exceeded", delay: 30 },
+			{ presentWhenRefused: 25, reason: "cluster_pending_saturated", delay: 30 },
+			{ presentWhenRefused: 50, reason: "queue_depth_exceeded", delay: 30 },
 		]);
 		expect(report.batches).toEqual(
 			[
@@ -92,10 +95,25 @@ test("bad arguments, real-looking plans and other ceilings fail without leaking 
 	}
 }, 20000);
 
+test("raw mock input rejects duplicate members before normalization", () => {
+	const valid = JSON.stringify({ ...fixture, groups: { workers: { min: 2, max: 20 } } });
+	for (const input of [
+		valid.replace('"groups"', `"groups":{"hidden":"${secret}"},"groups"`),
+		valid.replace('"workers"', '"workers":{},"workers"'),
+		valid.replace('"max"', '"m\\u0061x":3,"max"'),
+	]) {
+		const result = raw(["--mock-plan"], input);
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout.toString()).toBe("");
+		expect(result.stderr.toString()).toContain("duplicate or ambiguous");
+		expect(result.stderr.toString()).not.toContain(secret);
+	}
+}, 20000);
+
 test("offline staging rejects extra component references", () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "warren-burst-")));
 	try {
-		cpSync(join(import.meta.dir, "../../deploy/k8s"), root, { recursive: true });
+		stageInputs(join(import.meta.dir, "../../deploy/k8s"), root, "burst");
 		const path = join(root, "overlays/upcloud-burst-rehearsal/kustomization.yaml");
 		writeFileSync(
 			path,

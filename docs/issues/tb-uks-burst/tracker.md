@@ -21,3 +21,7 @@ Design review passed. Planning review clarified the scale-down flag, idle target
 ## Verification
 
 The new CLI test failed before implementation. The first integrated preview passed both the new group and the unchanged pilot. The focused burst checks passed after separating resource drift tests for init and agent. The [guide](../../uks-burst.md) describes pending manual checks. No live results claimed.
+
+## Independent review · round 1
+
+The reviewers requested clearer automatic dispatch limits and unambiguous mock input. A duplicate mapping with conflicting groups passed before the fix. Raw stdin regression cases now reject that input, nested duplicates and escaped duplicate keys without echoing data. The guide distinguishes manual submissions from the per-instance automatic gate and its operating window. The fixture now stages only the known graph. The report names the count present when the next submission is refused. All 15 focused CLI and input checks passed.

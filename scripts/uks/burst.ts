@@ -66,7 +66,7 @@ async function boundaries(env: Env) {
 		check(!(await api.attempt("last", override)), "premature refusal");
 		const rejection = await api.attempt("over", override);
 		check(rejection?.reason === reason && api.pods.length === 1, "incorrect admission boundary");
-		results.push({ at: before.length + 1, ...rejection });
+		results.push({ presentWhenRefused: before.length + 1, ...rejection });
 	}
 	return results;
 }
