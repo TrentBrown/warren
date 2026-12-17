@@ -1,8 +1,8 @@
 import type { KubernetesObject, V1Deployment } from "@kubernetes/client-node";
-import { resource } from "./application.ts";
 import { check, only } from "./check.ts";
 import { credential, literals, named } from "./containers.ts";
-import { fixture } from "./render.ts";
+import { resource } from "./manifest.ts";
+import { fixture } from "./mock-plan.ts";
 
 export function inspectAutoscaler(docs: KubernetesObject[], expectedMax: 3 | 10 | 20 = 10) {
 	const kinds = [

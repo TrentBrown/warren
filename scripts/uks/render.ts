@@ -1,13 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	realpathSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -15,6 +7,10 @@ import type { KubernetesObject } from "@kubernetes/client-node";
 import { parse, parseAllDocuments } from "yaml";
 import { z } from "zod";
 import { check } from "./check.ts";
+import { checkAddonInputs, regularFile } from "./manifest.ts";
+
+export { checkAddonInputs } from "./manifest.ts";
+
 import type { fixture } from "./mock-plan.ts";
 import { checkPilot, overlay as pilotOverlay } from "./pilot/overlay.ts";
 import type { Profile } from "./pilot/profile.ts";
@@ -83,20 +79,9 @@ const overlay = z.strictObject({
 		.optional(),
 });
 
-function regularFile(path: string) {
-	check(realpathSync(path) === path, "unexpected link in render inputs");
-	check(statSync(path).isFile(), "expected regular manifest");
-}
-
 function localFile(path: string) {
 	regularFile(path);
 	return readFileSync(path, "utf8");
-}
-
-// Match the default renderer inputs. Check before either subprocess starts.
-export function checkAddonInputs(dir: string) {
-	for (const file of ["autoscaler-rbac.yaml", "cluster-autoscaler.yaml"])
-		regularFile(join(dir, file));
 }
 
 export function stageInputs(root: string, dir: string, profile: "normal" | "burst" = "normal") {

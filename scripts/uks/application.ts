@@ -14,19 +14,9 @@ import { check, only } from "./check.ts";
 import { credential, named } from "./containers.ts";
 import { controlEnvironment } from "./control.ts";
 
-export function resource<T extends KubernetesObject>(
-	docs: KubernetesObject[],
-	kind: string,
-	name: string,
-	namespace?: string,
-): T {
-	return only(
-		docs.filter(
-			(d) => d.kind === kind && d.metadata?.name === name && d.metadata.namespace === namespace,
-		),
-		"missing or duplicate UKS resource",
-	) as T;
-}
+import { resource } from "./manifest.ts";
+
+export { resource } from "./manifest.ts";
 
 function checkSurface(docs: KubernetesObject[]) {
 	const allowed = [

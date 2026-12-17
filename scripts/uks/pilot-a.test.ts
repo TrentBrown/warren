@@ -112,8 +112,37 @@ function render() {
 	return result.stdout;
 }
 
-test("pilot A checks real rendered flag, credential and inventory drift", () => {
+test("preview and renderer import no Warren runtime", async () => {
+	const result = await Bun.build({
+		entrypoints: [
+			join(import.meta.dir, "pilot-a.ts"),
+			join(import.meta.dir, "../render-upcloud-addons.ts"),
+		],
+		root: join(import.meta.dir, "../.."),
+		target: "bun",
+		packages: "external",
+		metafile: true,
+	});
+	expect(result.success).toBe(true);
+	const files = Object.keys(result.metafile?.inputs ?? {});
+	expect(files).toContain("scripts/uks/pilot-a.ts");
+	expect(files.filter((path) => !path.startsWith("scripts/"))).toEqual([]);
+});
+
+const renderedTest = test.skipIf(!Bun.which("kubectl"));
+renderedTest("pilot A checks real rendered flag, credential and inventory drift", () => {
 	const yaml = render();
+	for (const [i, doc] of documents(yaml).entries()) {
+		const changed = documents(yaml);
+		changed[i] = { ...doc, apiVersion: "bogus/v1" };
+		expect(() => inspectAddons(changed)).toThrow();
+		if (doc.kind?.endsWith("Binding")) {
+			const binding = doc as import("@kubernetes/client-node").V1RoleBinding;
+			binding.roleRef.apiGroup = "rbac.authorization.k8s.io/v1";
+			changed[i] = binding;
+			expect(() => inspectAddons(changed)).toThrow();
+		}
+	}
 	expect(inspectAddons(documents(yaml))).toEqual({ min: 2, max: 3 });
 	for (const [from, to] of [
 		["--nodes=2:3:workers", "--nodes=2:3:extra"],
@@ -128,29 +157,31 @@ test("pilot A checks real rendered flag, credential and inventory drift", () => 
 	expect(() => inspectAddons(documents(`${yaml}\n---\nkind: Secret`))).toThrow();
 });
 
-test("standalone CLI rejects arguments, isolates tools and cleans up even on failure", () => {
-	const dir = mkdtempSync(join(tmpdir(), "pilot-a-test-".repeat(9)));
-	const sentinel = "private-test";
-	const run = (...args: string[]) =>
-		spawnSync(cli, args, {
-			cwd: dir,
-			encoding: "utf8",
-			env: {
-				PATH: `${dir}:${process.env.PATH}`,
-				TMPDIR: dir,
-				HOME: dir,
-				TF_VAR_name: sentinel,
-				TF_CLI_ARGS_test: sentinel,
-				TF_DATA_DIR: dir,
-				UPCLOUD_TOKEN: sentinel,
-				KUBECONFIG: sentinel,
-			},
-		});
-	try {
-		writeFileSync(join(dir, "input.auto.tfvars"), sentinel);
-		writeFileSync(
-			join(dir, "tofu"),
-			`#!/bin/sh
+renderedTest(
+	"standalone CLI rejects arguments, isolates tools and cleans up even on failure",
+	() => {
+		const dir = mkdtempSync(join(tmpdir(), "pilot-a-test-".repeat(9)));
+		const sentinel = "private-test";
+		const run = (...args: string[]) =>
+			spawnSync(cli, args, {
+				cwd: dir,
+				encoding: "utf8",
+				env: {
+					PATH: `${dir}:${process.env.PATH}`,
+					TMPDIR: dir,
+					HOME: dir,
+					TF_VAR_name: sentinel,
+					TF_CLI_ARGS_test: sentinel,
+					TF_DATA_DIR: dir,
+					UPCLOUD_TOKEN: sentinel,
+					KUBECONFIG: sentinel,
+				},
+			});
+		try {
+			writeFileSync(join(dir, "input.auto.tfvars"), sentinel);
+			writeFileSync(
+				join(dir, "tofu"),
+				`#!/bin/sh
 set -eu
 test -z "\${TF_DATA_DIR-}\${TF_VAR_name-}\${TF_CLI_ARGS_test-}\${UPCLOUD_TOKEN-}"
 test "$KUBECONFIG" = /dev/null
@@ -168,24 +199,28 @@ PLAN
  *) exit 1 ;;
 esac
 `,
-			{ mode: 0o700 },
-		);
-		const baseline = readdirSync(dir);
-		const wrong = run(sentinel);
-		expect(wrong.status).toBe(2);
-		expect(wrong.stderr).not.toContain(sentinel);
-		const ok = run();
-		expect(ok.status).toBe(0);
-		expect(JSON.parse(ok.stdout).stages).toEqual([
-			{ workers: 2, placed: 2, waiting: 1 },
-			{ workers: 3, placed: 3, waiting: 0 },
-			{ workers: 2, placed: 0, waiting: 0 },
-		]);
-		expect(readdirSync(dir)).toEqual(baseline);
-		writeFileSync(join(dir, "tofu"), "#!/bin/sh\nexit 1\n");
-		expect(run().status).toBe(1);
-		expect(readdirSync(dir)).toEqual(baseline);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-}, 30000);
+				{ mode: 0o700 },
+			);
+			const baseline = readdirSync(dir);
+			const wrong = run(sentinel);
+			expect(wrong.status).toBe(2);
+			expect(wrong.stderr).not.toContain(sentinel);
+			const ok = run();
+			expect(ok.status).toBe(0);
+			expect(JSON.parse(ok.stdout).stages).toEqual([
+				{ workers: 2, placed: 2, waiting: 1 },
+				{ workers: 3, placed: 3, waiting: 0 },
+				{ workers: 2, placed: 0, waiting: 0 },
+			]);
+			expect(readdirSync(dir)).toEqual(baseline);
+			writeFileSync(join(dir, "tofu"), "#!/bin/sh\nexit 1\n");
+			const failed = run();
+			expect(failed.status).toBe(1);
+			expect(failed.stderr).toContain("fmt");
+			expect(readdirSync(dir)).toEqual(baseline);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	},
+	30000,
+);

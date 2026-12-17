@@ -24,3 +24,6 @@ The first focused test failed without the new module. The focused suite subseque
 ## Isolated verification
 
 The first GateReeve verification failed to start the locked provider in the nested scratch directory. Reproduced with a long TMPDIR. Resolving the provider socket relative to the private work directory passed the same real mock test, without leaving managed scratch. The CLI regression test now exercises a long path and checks the working and temporary directories.
+## Independent review · round 1
+
+Corrected three blockers and a diagnostic follow-up. All six add-on API versions and both binding groups are checked. Shared manifest helpers no longer load Warren application modules in the preview. A Bun build checks the local import graph. General tests skip only the two render cases when kubectl is absent. The dedicated UKS script still requires it. The CLI reports the failed OpenTofu stage or a bounded validation message. The new regression tests failed before the fixes and all five focused tests now pass. Without kubectl, three pass and two skip.

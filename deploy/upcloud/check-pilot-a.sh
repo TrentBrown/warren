@@ -34,7 +34,10 @@ fi
 # the private working directory, even when CI supplies a long TMPDIR.
 run_pilot_a_tofu() (
   cd "$work"
-  "${clean[@]}" TMPDIR=. tofu "$@"
+  if ! "${clean[@]}" TMPDIR=. tofu "$@"; then
+    printf 'Pilot A OpenTofu %s failed in the mock workspace.\n' "$1" >&2
+    exit 1
+  fi
 )
 run_pilot_a_tofu fmt -check -recursive
 run_pilot_a_tofu init -backend=false -input=false -lockfile=readonly > /dev/null

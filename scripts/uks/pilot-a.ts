@@ -4,12 +4,12 @@ import { isDeepStrictEqual } from "node:util";
 import type { KubernetesObject, V1Deployment, V1RoleBinding } from "@kubernetes/client-node";
 import { parseAllDocuments } from "yaml";
 import { z } from "zod";
-import { resource } from "./application.ts";
+
 import { inspectAutoscaler } from "./autoscaler.ts";
-import { check, only } from "./check.ts";
+import { check, only, RehearsalFailure } from "./check.ts";
+import { checkAddonInputs, resource } from "./manifest.ts";
 import { fixture, readPlan } from "./mock-plan.ts";
 import { inspectLoad } from "./pilot-a-load.ts";
-import { checkAddonInputs } from "./render.ts";
 
 const changes = z.object({
 	resource_changes: z
@@ -85,6 +85,16 @@ export function documents(text: string): KubernetesObject[] {
 export function inspectAddons(docs: KubernetesObject[]) {
 	const bounds = inspectAutoscaler(docs, 3);
 	const name = "cluster-autoscaler";
+	const apiGroup = "rbac.authorization.k8s.io";
+	for (const doc of docs) {
+		const version =
+			doc.kind === "ServiceAccount"
+				? "v1"
+				: doc.kind === "Deployment"
+					? "apps/v1"
+					: `${apiGroup}/v1`;
+		check(doc.apiVersion === version, "unexpected add-on API version");
+	}
 	for (const kind of ["ServiceAccount", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding"])
 		resource(docs, kind, name, kind.startsWith("Cluster") ? undefined : "kube-system");
 	for (const kind of ["Role", "ClusterRole"]) {
@@ -95,7 +105,8 @@ export function inspectAddons(docs: KubernetesObject[]) {
 			kind === "Role" ? "kube-system" : undefined,
 		);
 		check(
-			binding.roleRef.name === name &&
+			binding.roleRef.apiGroup === apiGroup &&
+				binding.roleRef.name === name &&
 				binding.roleRef.kind === kind &&
 				isDeepStrictEqual(binding.subjects, [
 					{ name, kind: "ServiceAccount", namespace: "kube-system" },
@@ -169,8 +180,11 @@ async function preview() {
 if (import.meta.main) {
 	try {
 		await preview();
-	} catch {
-		console.error("Pilot A preview failed. Check the mock plan, workload and autoscaler render.");
+	} catch (error) {
+		console.error(
+			"Pilot A preview failed:",
+			error instanceof RehearsalFailure ? error.message : "invalid mock plan or manifest",
+		);
 		process.exitCode = 1;
 	}
 }
