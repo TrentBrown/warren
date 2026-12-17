@@ -4,7 +4,7 @@ import { check, only } from "./check.ts";
 import { credential, literals, named } from "./containers.ts";
 import { fixture } from "./render.ts";
 
-export function inspectAutoscaler(docs: KubernetesObject[], expectedMax: 3 | 10 = 10) {
+export function inspectAutoscaler(docs: KubernetesObject[], expectedMax: 3 | 10 | 20 = 10) {
 	const kinds = [
 		"ServiceAccount",
 		"Role",

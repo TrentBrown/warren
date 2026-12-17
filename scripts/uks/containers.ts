@@ -32,7 +32,7 @@ export function literals(c: V1Container) {
 	return env;
 }
 
-export function checkRunPod(pod: V1Pod) {
+export function checkRunPod(pod: V1Pod, expectedMemoryMiB = 2048) {
 	const spec = pod.spec;
 	check(
 		pod.metadata?.namespace === "warren-runs" &&
@@ -51,7 +51,7 @@ export function checkRunPod(pod: V1Pod) {
 	const requests = agent.resources?.requests;
 	check(
 		requests?.cpu === "1000m" &&
-			requests.memory === "2048Mi" &&
+			requests.memory === `${String(expectedMemoryMiB)}Mi` &&
 			requests["ephemeral-storage"] === "10240Mi",
 		"run resource requests",
 	);

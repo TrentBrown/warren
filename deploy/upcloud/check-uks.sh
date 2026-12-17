@@ -24,6 +24,9 @@ run_mock_plans() {
 }
 
 run_mock_plans "$work/tests.jsonl" -var-file=example.tfvars
+jq -e 'select(.type == "test_plan" and .["@testrun"] == "burst") | .test_plan.output_changes.addons.after' "$work/tests.jsonl" |
+  bun --no-env-file scripts/uks/burst.ts --mock-plan
+
 for scenario in example production; do
   echo "Simulated UKS plan: $scenario"
   jq -e --arg scenario "$scenario" '

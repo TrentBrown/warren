@@ -3,6 +3,7 @@ import { injectGitIdentityEnv } from "../../src/runs/spawn/git-identity.ts";
 import { RuntimeAdmissionError } from "../../src/runtime/errors.ts";
 import { K8sProvider } from "../../src/runtime/k8s/provider.ts";
 import { type RenderedError, renderError } from "../../src/server/errors.ts";
+import type { ResourcesConfig } from "../../src/warren-config/resources-config.ts";
 import { check, only } from "./check.ts";
 import { checkRunPod } from "./containers.ts";
 
@@ -59,7 +60,10 @@ export class Snapshot {
 	private readonly provider: K8sProvider;
 	private readonly runEnv = { WARREN_API_TOKEN: "synthetic-callback" };
 
-	constructor(serverEnv: Record<string, string>) {
+	constructor(
+		serverEnv: Record<string, string>,
+		private readonly defaultRequestMiB = 2048,
+	) {
 		injectGitIdentityEnv(this.runEnv, serverEnv);
 		// This is the entire API surface available to the provider. Never load
 		// kubeconfig, open a socket, or run the pod or its init container.
@@ -87,12 +91,19 @@ export class Snapshot {
 		this.provider = new K8sProvider({ coreApi: () => api, serverEnv });
 	}
 
-	async attempt(runId: string, maxProjectConcurrency?: number) {
+	async attempt(
+		runId: string,
+		maxProjectConcurrency?: number,
+		{
+			projectId = project,
+			projectResources,
+		}: { projectId?: string; projectResources?: ResourcesConfig } = {},
+	) {
 		const before = this.pods.length;
 		try {
 			await this.provider.create({
 				runId,
-				projectId: project,
+				projectId,
 				originUrl: "https://example.invalid/demo.git",
 				branch: `warren/${runId}`,
 				baseBranch: "main",
@@ -103,16 +114,17 @@ export class Snapshot {
 				seedFiles: [],
 				env: { ...this.runEnv },
 				maxProjectConcurrency,
+				projectResources,
 			});
 		} catch (error) {
 			check(this.pods.length === before, "write on rejected create");
 			return refusal(error);
 		}
 		const pod = only(this.pods.slice(before), "expected exactly one pod write");
-		checkRunPod(pod);
+		checkRunPod(pod, projectResources?.requests?.memoryMiB ?? this.defaultRequestMiB);
 		check(
 			pod.metadata?.labels?.["warren.io/run-id"] === runId &&
-				pod.metadata.labels["warren.io/project"] === project,
+				pod.metadata.labels["warren.io/project"] === projectId,
 			"pod identity",
 		);
 		return undefined;

@@ -1,0 +1,20 @@
+# Opt-in rehearsal configuration. The subscription pilot must not include it.
+# Project overrides take precedence. See docs/uks-burst.md before considering adoption.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: []
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: warren, namespace: warren}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: warren
+                env:
+                  - {name: WARREN_K8S_MAX_PROJECT_CONCURRENCY, value: "20"}
+                  - {name: WARREN_K8S_MAX_PENDING_PODS, value: "25"}
+                  - {name: WARREN_K8S_MEMORY_REQUEST_MIB, value: "4096"}
+                  - {name: WARREN_K8S_MEMORY_LIMIT_MIB, value: "4096"}

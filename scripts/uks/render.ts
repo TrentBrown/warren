@@ -15,20 +15,11 @@ import type { KubernetesObject } from "@kubernetes/client-node";
 import { parse, parseAllDocuments } from "yaml";
 import { z } from "zod";
 import { check } from "./check.ts";
+import type { fixture } from "./mock-plan.ts";
 import { checkPilot, overlay as pilotOverlay } from "./pilot/overlay.ts";
 import type { Profile } from "./pilot/profile.ts";
 
-export const fixture = {
-	cluster_id: "00000000-0000-4000-8000-000000000010",
-	groups: { workers: { min: 2, max: 10 } },
-};
-
-export function readPlan(input: string, max: 3 | 10 = 10): typeof fixture {
-	const plan: unknown = JSON.parse(input);
-	const expected = { cluster_id: fixture.cluster_id, groups: { workers: { min: 2, max } } };
-	check(isDeepStrictEqual(plan, expected), "expected the UKS mock plan");
-	return expected;
-}
+export { fixture, readPlan } from "./mock-plan.ts";
 
 // A kustomization can fetch remote bases, schemas or patches, even when the
 // top-level overlay looks local. Reconstruct only the reviewed graph.
@@ -60,6 +51,13 @@ const graph: Record<string, { resources: string[]; components?: string[] }> = {
 	},
 	"overlays/upcloud": { resources: ["../../base"], components: ["../../components/postgres"] },
 	"overlays/upcloud-rehearsal": { resources: ["../upcloud"] },
+};
+const burstGraph: typeof graph = {
+	"components/upcloud-burst": { resources: [] },
+	"overlays/upcloud-burst-rehearsal": {
+		resources: ["../upcloud-rehearsal"],
+		components: ["../../components/upcloud-burst"],
+	},
 };
 const overlay = z.strictObject({
 	apiVersion: z.string(),
@@ -101,8 +99,9 @@ export function checkAddonInputs(dir: string) {
 		regularFile(join(dir, file));
 }
 
-function stage(root: string, dir: string) {
-	for (const [name, expected] of Object.entries(graph)) {
+export function stageInputs(root: string, dir: string, profile: "normal" | "burst" = "normal") {
+	const inputs = profile === "burst" ? { ...graph, ...burstGraph } : graph;
+	for (const [name, expected] of Object.entries(inputs)) {
 		const source = join(root, name);
 		const dest = join(dir, name);
 		const spec = overlay.parse(
@@ -139,14 +138,18 @@ function render(dir: string, command: string, args: string[], input = ""): Kuber
 export function renderExample(
 	plan: typeof fixture,
 	root = join(import.meta.dir, "../../deploy/k8s"),
+	profile: "normal" | "burst" = "normal",
 ) {
 	const dir = mkdtempSync(join(tmpdir(), "warren-rehearsal-"));
 	try {
-		stage(root, dir);
+		stageInputs(root, dir, profile);
 		checkAddonInputs(join(import.meta.dir, "../../deploy/k8s/overlays/upcloud/addons"));
 		const application = render(dir, "kubectl", [
 			"kustomize",
-			join(dir, "overlays/upcloud-rehearsal"),
+			join(
+				dir,
+				profile === "burst" ? "overlays/upcloud-burst-rehearsal" : "overlays/upcloud-rehearsal",
+			),
 		]);
 		const addons = render(
 			dir,
@@ -165,7 +168,7 @@ export function renderExample(
 export function renderPilot(profile: Profile) {
 	const dir = mkdtempSync(join(tmpdir(), "warren-pilot-"));
 	try {
-		stage(join(import.meta.dir, "../../deploy/k8s"), dir);
+		stageInputs(join(import.meta.dir, "../../deploy/k8s"), dir);
 		const live = join(dir, "overlays/upcloud-live");
 		mkdirSync(live);
 		const contents = `${JSON.stringify(pilotOverlay(profile), null, 2)}\n`;

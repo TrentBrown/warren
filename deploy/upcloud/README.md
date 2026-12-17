@@ -14,6 +14,9 @@ records measurements and limitations of the original manual setup.
 
 ## Preview locally
 
+For the separate 10–20 job [burst rehearsal](../../docs/uks-burst.md), run
+`bun --no-env-file scripts/uks/burst.ts`. The pilot defaults stay unchanged.
+
 For a disconnected application and scaling check after dependency installation, run
 `bun --no-env-file scripts/uks/rehearse.ts`. See the [offline rehearsal and recovery checklist](../../docs/uks-rehearsal.md).
 The example now permits up to ten billable workers if used live. Review or lower this ceiling first.
