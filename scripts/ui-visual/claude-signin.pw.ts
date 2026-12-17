@@ -51,7 +51,9 @@ test("rehearses sign-in without application traffic", async ({ page }) => {
 				await expect(page.getByText("Offline simulation")).toBeVisible();
 				await expect(page.getByRole("heading", { name: "review-notes-1" })).toBeVisible();
 				await expect(status).toContainText("Awaiting sign-in");
-				await click("Sign in");
+				// Repeated activation at the original coordinates must not hit Cancel.
+				await page.getByRole("button", { name: "Sign in", exact: true }).dblclick();
+				await expect(status).toContainText("Waiting for the local launcher");
 				await expect(
 					page.getByRole("heading", { name: "Simulated trusted local launcher" }),
 				).toBeVisible();
