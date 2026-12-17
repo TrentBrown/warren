@@ -1,0 +1,28 @@
+# Branch Tracker - tb-claude-signin
+
+**Spec:** [spec.md](spec.md)
+**Plan:** [plan.md](plan.md)
+**Issues:** [issues.md](issues.md)
+**Created:** 2026-12-17
+
+## Rubric Status
+
+| # | Criterion | Status | Review | Notes |
+|---|---|---|---|---|
+| R1 | Entry | Implemented | Pending | I-2 |
+| R2 | Handoff | Implemented | Pending | I-1, I-2 |
+| R3 | Identity | Implemented | Pending | I-1 |
+| R4 | Failure states | Implemented | Pending | I-1, I-2 |
+| R5 | Isolation | Implemented | Pending | I-1, I-2, I-3 |
+
+## Review Log
+
+Design review passed after separating delivery from the offline product design. The spec passed validation.
+
+The independent specification review and implementation gate passed. The run uses a local development entry with no production route.
+
+## Verification
+
+Eight Bun tests cover the initial render, bound launcher and time and identity transitions. Two focused Chromium checks cover production exclusion and the exercise with axe, both themes and both viewport widths. The broader rendered suite passed 209 checks with the CI-only golden comparison skipped. The final entry split added a static render test. Both focused Chromium checks passed again after that change. The operator guide describes the remaining decisions. No live behavior was tested.
+
+The first commit gate found that Tailwind generated extra styles for the development entry. Reusing existing scale utilities brought CSS below the unchanged production budget. The bundle guard passed.
