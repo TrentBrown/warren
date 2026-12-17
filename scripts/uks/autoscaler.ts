@@ -4,7 +4,7 @@ import { check, only } from "./check.ts";
 import { credential, literals, named } from "./containers.ts";
 import { fixture } from "./render.ts";
 
-export function inspectAutoscaler(docs: KubernetesObject[]) {
+export function inspectAutoscaler(docs: KubernetesObject[], expectedMax: 3 | 10 = 10) {
 	const kinds = [
 		"ServiceAccount",
 		"Role",
@@ -37,7 +37,8 @@ export function inspectAutoscaler(docs: KubernetesObject[]) {
 	);
 	const group = flag("--nodes");
 	check(
-		group === "--nodes=2:10:workers" && flag("--max-nodes-total") === "--max-nodes-total=10",
+		group === `--nodes=2:${expectedMax}:workers` &&
+			flag("--max-nodes-total") === `--max-nodes-total=${expectedMax}`,
 		"autoscaler limits",
 	);
 	const [min, max] = group.slice("--nodes=".length).split(":");

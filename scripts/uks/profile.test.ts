@@ -263,6 +263,29 @@ describe.skipIf(!Bun.which("kubectl"))("UKS application and worker profile", () 
 		}
 	});
 
+	test("the pilot rejects missing, conflicting and incorrect scaling flags", () => {
+		const docs = structuredClone(addons);
+		const dep = resource<V1Deployment>(docs, "Deployment", "cluster-autoscaler", "kube-system");
+		const c = named(dep.spec?.template.spec?.containers, "cluster-autoscaler");
+		const group = "--nodes=2:3:workers";
+		const cap = "--max-nodes-total=3";
+		c.args = [group, cap];
+		expect(inspectAutoscaler(docs, 3)).toEqual({ min: 2, max: 3 });
+		for (const args of [
+			[group],
+			[cap],
+			[group, "--max-nodes-total=10"],
+			["--nodes=1:3:workers", cap],
+			[group, cap, group],
+		]) {
+			c.args = args;
+			expect(() => inspectAutoscaler(docs, 3)).toThrow();
+		}
+		c.args = [group, cap];
+		c.command?.push("--max-nodes-total=10");
+		expect(() => inspectAutoscaler(docs, 3)).toThrow("duplicate");
+	});
+
 	test("check the rendered cluster, scaling bounds, single group and credentials", () => {
 		const source = JSON.stringify(addons);
 		for (const key of [
