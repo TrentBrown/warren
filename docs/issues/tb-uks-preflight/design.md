@@ -9,7 +9,7 @@ Warren's offline checks and earlier Chicago experiment do not establish deployme
 
 ## Intent
 
-Produce a reviewed operator preflight record for Warren revision 78a140531d8b4fb4f201852fbb6ce7b385e029da. Use the existing pilot tools without changing application or cluster behavior. Full rigor, goal autonomy, no provisioning.
+Produce a reviewed operator preflight record for Warren revision a9a3e238c2e3f93d4dd4320eec43de6f8c8d7477. Use the existing pilot tools without changing application or cluster behavior. Full rigor, goal autonomy, no provisioning.
 
 ## Chosen shape
 
@@ -46,3 +46,8 @@ On 17 December 2026 the operator authorized resumption on the merged Starter rel
 ### Operator storage amendment · 17 December 2026
 
 Use a private encrypted working directory and encrypt archives at the source before any separately approved transfer. This replaces machine-wide inspection. It requires no access to the backup machine or provider for this rehearsal. Keep a distinct recovery key outside the source, verify isolated recovery before go and retain the existing time, spend, ownership and teardown controls. Treat existing unverified drafts as planning material only. The operator guide and report are the deliverables. No changes to the runtime, live state, credentials or infrastructure.
+
+
+### Merged 16 GiB pilot · 17 December 2026
+
+The operator authorized resumption after #47. This supersedes the earlier 8 GiB choice. Use one STARTER-4xCPU-16GB group with 50 GiB Standard and one IPv4 per worker and unchanged bounds. Archive the previous report. Repeat release, quota, pricing, placement and registry checks. Use a fresh profile and kit only with verified protection and inputs. Preserve the synthetic recovery result with its original scope. It cannot establish actual restore time or current custody. Keep publication blocked without all existing safeguards and explicit operator clearance. No change to the mandate or deployment boundary.

@@ -10,10 +10,10 @@
 | # | Criterion (short) | Status | Review | Notes |
 |---|---|---|---|---|
 | R1 | Pinned build evidence | Local checks passed | Provisional | P1 |
-| R2 | Capacity and price | Visible quotas checked | Blocked | P2 |
+| R2 | Capacity and price | Current account and placement evidence incomplete | Blocked | P2 |
 | R3 | Private inputs | Directory rehearsal passed, real inputs incomplete | Blocked | P3 |
-| R4 | Registry | Private packages, three missing tags | Blocked | P4 |
-| R5 | Handoff | Starter no-go recorded | Pending | P5 |
+| R4 | Registry | Anonymous access denied, authenticated evidence required | Blocked | P4 |
+| R5 | Handoff | 16 GiB no-go recorded | Pending | P5 |
 
 ## Review Log
 
@@ -31,8 +31,14 @@ Planning review passed in round twelve with no blocking findings. GateReeve reco
 
 After the owner authorized merging #46 and resuming the live preflight, the separate worktree incorporated main at 78a14053. The [earlier report](preflight-106dbe9e.md) remains historical. Independent review of the amended spec passed and GateReeve authorized implementation. The amendment requires worst-case co-location evidence, authenticated owner visibility and a verified draft handoff.
 
-The [current report](preflight.md) records the regression checks, corrected local image checks, successful limited account and registry reads and outstanding operator controls. No release tags were written. R2–R4 remain blocked. Keep PR #45 in draft. Full operational acceptance and provisioning remain outstanding.
+The [8 GiB report](preflight-78a14053.md) records the regression checks, corrected local image checks, successful limited account and registry reads and outstanding operator controls. No release tags were written. R2–R4 remain blocked. Keep PR #45 in draft. Full operational acceptance and provisioning remain outstanding.
 
 ## Directory and archive protection · 17 December 2026
 
-Independent planning review identified ambiguous draft staging order and a missing wrong-store case. After requiring verified storage before every draft and explicit missing and substituted store tests, the second review passed. GateReeve recorded the amendment and validated the spec. See the [rehearsal results](preflight.md#encrypted-directory-and-backup-rehearsal--17-december-2026-utc). The synthetic checks passed. R3 remains blocked on actual operator and recovery evidence. R2 and R4 are unchanged.
+Independent planning review identified ambiguous draft staging order and a missing wrong-store case. After requiring verified storage before every draft and explicit missing and substituted store tests, the second review passed. GateReeve recorded the amendment and validated the spec. See the [rehearsal results](preflight-78a14053.md#encrypted-directory-and-backup-rehearsal--17-december-2026-utc). The synthetic checks passed. R3 remains blocked on actual operator and recovery evidence. R2 and R4 are unchanged.
+
+## 16 GiB Starter resumption · 17 December 2026
+
+The operator authorized merging #47 and resuming #45. The pinned release is a9a3e238. The first independent planning review required release-specific publication clearance. After that correction the next review passed. Specification lint identified ambiguous wording about publication. Clarifying the GHCR upload requirement passed a third independent review, formal amendment, validation and the implementation check.
+
+The [16 GiB report](preflight.md) records local release, placement and encrypted fixture checks. R1 has local evidence. R2–R4 remain blocked. R5 requires a verified open draft with the outstanding items and a recorded park. No operational acceptance or ready delivery.

@@ -69,13 +69,18 @@ export const profile = z.strictObject({
 export type Profile = z.infer<typeof profile>;
 
 export const images = ["warren", "warren-agent", "warren-workspace-init"] as const;
+
+export const pilotWorkers = { cores: 4, memoryGiB: 16, min: 2, initial: 2, max: 3 } as const;
+
 export function variables(p: Profile) {
+	const { cores, memoryGiB, min, initial, max } = pilotWorkers;
+	const plan = `STARTER-${cores}xCPU-${memoryGiB}GB`;
 	return {
 		name: p.name,
 		zone: "us-chi1",
 		network_cidr: p.subnet,
 		operator_cidrs: [p.operator],
 		cluster_plan: "dev-md",
-		worker_groups: { workers: { plan: "STARTER-4xCPU-8GB", min: 2, initial: 2, max: 3 } },
+		worker_groups: { workers: { plan, min, initial, max } },
 	};
 }

@@ -48,3 +48,15 @@
 - **Options:** Require disk status on two machines or exercise a protected Linux mount and a separate recipient-encrypted archive.
 - **Decision:** Use gocryptfs and age with disposable local test material. Require a mount check before access, authenticated recovery with independent keys and prior approval for any transfer. Keep live staging blocked on actual evidence.
 - **Reversibility:** Another verified directory and archive implementation can replace the tools after repeating the checks. No existing data is moved.
+
+## 8. Resume after #47
+
+- **Answered by:** human
+- **Decision:** Merge #47 and resume #45 with full rigor and goal autonomy. Stop before provisioning.
+
+## 9. Revalidation
+
+- **Answered by:** agent
+- **Options:** Overwrite prior observations or preserve them with their revision.
+- **Decision:** Preserve the prior report, validate the merged 16 GiB release separately and keep the draft blocked on any missing proof. Use a Deep reviewer (GPT-6.3 Astra, high) because a mistaken capacity or release decision could authorize expensive or unsafe work.
+- **Reversibility:** Repeat the checks against a newly selected release and retain this record.
