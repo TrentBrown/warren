@@ -49,6 +49,18 @@ test("only the exact parsed mock output is accepted", () => {
 	}
 });
 
+test("pilot add-ons accept only the synthetic 2–3 worker group and cluster", () => {
+	const pilot = { ...fixture, groups: { workers: { min: 2, max: 3 } } };
+	expect(readPlan(JSON.stringify(pilot), 3)).toEqual(pilot);
+	for (const plan of [
+		fixture,
+		{ ...pilot, cluster_id: "another" },
+		{ ...pilot, groups: { ...pilot.groups, burst: { min: 1, max: 3 } } },
+	]) {
+		expect(() => readPlan(JSON.stringify(plan), 3)).toThrow();
+	}
+});
+
 test("the offline preview refuses a missing kubectl before mock plans", () => {
 	const dir = mkdtempSync(join(tmpdir(), "uks-path-"));
 	try {

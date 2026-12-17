@@ -196,6 +196,22 @@ run "suffixed_starter" {
   expect_failures = [var.worker_groups]
 }
 
+run "lowercase_starter" {
+  command = plan
+  variables {
+    worker_groups = { workers = { plan = "starter-4xcpu-8gb", min = 2, initial = 2, max = 3 } }
+  }
+  expect_failures = [var.worker_groups]
+}
+
+run "malformed_starter" {
+  command = plan
+  variables {
+    worker_groups = { workers = { plan = "STARTER-4xCPU8GB", min = 2, initial = 2, max = 3 } }
+  }
+  expect_failures = [var.worker_groups]
+}
+
 run "starter_zero" {
   command = plan
   variables {
