@@ -12,35 +12,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { KubernetesObject } from "@kubernetes/client-node";
-import { isScalar, parse, parseAllDocuments, parseDocument } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 import { z } from "zod";
 import { check } from "./check.ts";
+import type { fixture } from "./mock-plan.ts";
 import { checkPilot, overlay as pilotOverlay } from "./pilot/overlay.ts";
 import type { Profile } from "./pilot/profile.ts";
 
-export const fixture = {
-	cluster_id: "00000000-0000-4000-8000-000000000010",
-	groups: { workers: { min: 2, max: 10 } },
-};
-
-export function readPlan(input: string, max: 3 | 10 | 20 = 10): typeof fixture {
-	// Require JSON syntax, then check the original mapping nodes. JSON.parse
-	// alone silently keeps just the last occurrence of a duplicate key.
-	const plan: unknown = JSON.parse(input);
-	const doc = parseDocument(input, { schema: "json", uniqueKeys: true, logLevel: "error" });
-	check(!doc.errors.length, "duplicate or ambiguous mock plan members");
-	const expected = { cluster_id: fixture.cluster_id, groups: { workers: { min: 2, max } } };
-	check(isDeepStrictEqual(plan, expected), "expected the UKS mock plan");
-	// JSON.parse can round a fractional bound into an allowed integer.
-	for (const key of ["min", "max"] as const) {
-		const token = doc.getIn(["groups", "workers", key], true);
-		check(
-			isScalar(token) && token.source === String(expected.groups.workers[key]),
-			"expected canonical integer worker counts",
-		);
-	}
-	return expected;
-}
+export { fixture, readPlan } from "./mock-plan.ts";
 
 // A kustomization can fetch remote bases, schemas or patches, even when the
 // top-level overlay looks local. Reconstruct only the reviewed graph.
