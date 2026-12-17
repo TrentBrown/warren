@@ -23,10 +23,11 @@ export const fixture = {
 	groups: { workers: { min: 2, max: 10 } },
 };
 
-export function readPlan(input: string) {
+export function readPlan(input: string, max: 3 | 10 = 10): typeof fixture {
 	const plan: unknown = JSON.parse(input);
-	check(isDeepStrictEqual(plan, fixture), "expected the UKS example mock plan");
-	return fixture;
+	const expected = { cluster_id: fixture.cluster_id, groups: { workers: { min: 2, max } } };
+	check(isDeepStrictEqual(plan, expected), "expected the UKS mock plan");
+	return expected;
 }
 
 // A kustomization can fetch remote bases, schemas or patches, even when the

@@ -76,6 +76,6 @@ export function variables(p: Profile) {
 		network_cidr: p.subnet,
 		operator_cidrs: [p.operator],
 		cluster_plan: "dev-md",
-		worker_groups: { workers: { plan: "CLOUDNATIVE-4xCPU-8GB", min: 2, initial: 2, max: 3 } },
+		worker_groups: { workers: { plan: "STARTER-4xCPU-8GB", min: 2, initial: 2, max: 3 } },
 	};
 }

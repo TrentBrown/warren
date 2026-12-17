@@ -160,15 +160,48 @@ test("the project cap is checked independently of worker bounds", () => {
 
 const local = test.skipIf(!Bun.which("kubectl"));
 local(
+	"the Starter kit rejects stale files before check or probe can contact services",
+	async () => {
+		using f = fixture();
+		expect(await f.run("prepare")).toMatchObject({ code: 0, calls: 0 });
+		const vars = "terraform.tfvars.json";
+		const data = JSON.parse(readFileSync(join(f.kit, vars), "utf8"));
+		expect(data).toMatchObject({ zone: "us-chi1", cluster_plan: "dev-md" });
+		expect(data.worker_groups).toEqual({
+			workers: { plan: "STARTER-4xCPU-8GB", min: 2, initial: 2, max: 3 },
+		});
+		const failure = { code: 1, calls: 0, output: "Unverified: pilot kit and render." };
+		for (const [file, from, to] of [
+			[vars, "STARTER-4xCPU-8GB", "CLOUDNATIVE-4xCPU-8GB"],
+			[vars, '"max": 3', '"max": 4'],
+			["operator.json", "mock-pilot", "older-pilot"],
+			["kustomization.yaml", "warren-agent", "previous-agent"],
+		] as const) {
+			const path = join(f.kit, file);
+			const original = readFileSync(path, "utf8");
+			expect(original).toContain(from);
+			f.write(path, original.replace(from, to));
+			for (const mode of ["check", "probe"]) expect(await f.run(mode)).toEqual(failure);
+			f.write(path, original);
+		}
+		expect(await f.run("check")).toMatchObject({ code: 0, calls: 0 });
+	},
+	20000,
+);
+
+local(
 	"private prepare, drift, refusal of overwrite, local checks and opt-in probe",
 	async () => {
 		using f = fixture();
 		expect(await f.run("prepare")).toMatchObject({ code: 0, calls: 0 });
-		expect(statSync(f.kit).mode & 0o7777).toBe(0o700);
 		const files = readdirSync(f.kit).sort();
 		expect(files).toEqual(["kustomization.yaml", "operator.json", "terraform.tfvars.json"]);
 		const paths = files.map((name) => join(f.kit, name));
-		for (const path of paths) expect(statSync(path).mode & 0o7777).toBe(0o600);
+		for (const path of [f.kit, ...paths]) {
+			const stat = statSync(path);
+			expect(process.getuid?.()).toBe(stat.uid);
+			expect(stat.mode & 0o7777).toBe(path === f.kit ? 0o700 : 0o600);
+		}
 		const record = (name: string) => JSON.parse(readFileSync(join(f.kit, name), "utf8"));
 		expect(record("operator.json")).toEqual(sample);
 		expect(record("terraform.tfvars.json")).toEqual(variables(sample));

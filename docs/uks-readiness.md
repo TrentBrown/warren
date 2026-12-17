@@ -2,6 +2,62 @@
 
 Use this procedure before requesting a deployment. Stop after the checks. Nothing here authorizes publication, provisioning, a real agent run, a fleet migration or teardown.
 
+## Chicago Starter pilot
+
+Use a single `workers` group of `STARTER-4xCPU-8GB` in `us-chi1`. Start at two nodes
+and scale between two and three. The [UKS data plane](https://upcloud.com/docs/products/managed-kubernetes/data-plane/)
+supports Starter and [Chicago offers it](https://upcloud.com/docs/products/cloud-servers/availability/).
+Confirm eligibility and capacity for all three nodes in the intended account.
+The [development control plane](https://upcloud.com/docs/products/managed-kubernetes/control-plane/)
+(`dev-md`) has one instance without redundancy.
+
+Each [Starter worker](https://upcloud.com/docs/products/cloud-servers/configurations/)
+bundles four cores, 8 GiB RAM, 40 GiB Standard disk and one public IPv4 address.
+A 4 GiB worker leaves little room for system services alongside a run
+that requests 2 GiB and can use 4 GiB. Keep the group nonempty.
+[UpCloud warns](https://upcloud.com/docs/guides/scale-managed-kubernetes-cluster/)
+that a zero-node group can stall the autoscaler.
+
+### Illustrative costs
+
+Using [UpCloud's global USD rates](https://upcloud.com/global/pricing/) on
+17 December 2026, allow $24 monthly per worker including its disk and IP,
+and $0 for dev-md. Separately model the 5 GiB Warren and 10 GiB PostgreSQL
+claims as 15 billed GB of MaxIOPS at $0.250 per GB per month, or $3.75.
+Verify storage class, units, minimum sizes and retention.
+
+| Workers | Monthly calculation | Estimated total |
+|---|---|---|
+| Two, including idle time | 2 × $24 + $3.75 | $51.75 |
+| Three all month | 3 × $24 + $3.75 | $75.75 |
+
+The third worker adds about $0.036 per started hour ($24 ÷ 672 hours, using
+the 28-day Starter billing cap). Round each worker lifetime up separately.
+Replacements can add billable hours. Verify [UKS billing](https://upcloud.com/docs/products/managed-kubernetes/billing/)
+and account rates before setting a budget. Estimates exclude taxes,
+backups, retained resources, chargeable traffic and model usage.
+
+The [earlier preflight](https://github.com/TrentBrown/warren/pull/45) modeled
+two Cloud Native workers at $37 each, each with 50 GB Standard disk at
+$0.131/GB and $3.85 for IPv4, plus the same $3.75 application storage.
+That gives $98.55/month. At continuous baseline use the modeled difference is
+($98.55 − $51.75) × 12 = $561.60/year. The earlier disk and IP charges were
+assumptions. The configurations differ in disk size.
+
+### Check disk headroom before a go
+
+Verify worker disk allocation, usable filesystems and eviction thresholds
+for the intended node image. Reserve space for the OS, kubelet, system pods,
+image cache including upgrades, logs, other workloads and eviction margin.
+Compare remaining space on **each** node with the largest intended concurrent
+run footprint. Check schedulable ephemeral storage against requests separately.
+Use effective project and environment settings. The [defaults](../src/warren-config/resources-config.ts)
+request and limit 10 GiB per run including the workspace. Two such runs
+need 20 GiB before node overhead. Neither nominal disk size nor the project
+cap guarantees fit. Block on insufficient or unknown headroom. Recheck
+allocatable storage and disk pressure before dispatch on real nodes if
+provisioning is later approved.
+
 ## Verify the software
 
 Use a clean, trusted Linux checkout with Git, Bash, tar, the pinned Bun version, kubectl with Kustomize, jq and OpenTofu 1.13.11. Run from the repository root. Install dependencies and cache the locked provider first for a disconnected preview.
@@ -23,7 +79,49 @@ deploy/upcloud/smoke-images.sh
 
 Use `deploy/upcloud/smoke-images.sh --sudo` if Docker needs noninteractive sudo. The build uses a Git archive of HEAD. It may download public dependencies. It checks server CLI help, Git, Bun, Claude version and initialization of a branch from a local repository. Containers run without networking as UID 1000. Temporary tags and the archive are removed. Build caches remain. Keep the build log with the revision. This does not start a connected server or test a model. The separate publication helper pushes and globally prunes images and caches. Keep it off shared build hosts.
 
+The pilot preview checks the mock plan's add-on output through Kustomize.
+Expect exactly `--nodes=2:3:workers` and `--max-nodes-total=3` for this group.
+The separate 2–10 Cloud Native example remains a rehearsal only.
+
 ## Prepare private inputs
+
+Keep the preflight on revision `106dbe9e` as historical evidence. Once the
+Starter change is merged, use that full merged revision for a new profile,
+kit, images and preflight. An old kit fails the local comparison. Preserve
+it separately and prepare a new directory. Repeat the account, artifact,
+network, disk, recovery and budget checks before requesting approval.
+
+### Prepare credentials before private entry
+
+For read-only checks, prepare the first two files below. Save values in a
+credential manager and use private entry only. Keep them out of chat, Git,
+command arguments, shell history, logs and review material.
+
+1. **`ghcr-pat`** — in GitHub Developer settings, select Personal access tokens,
+   Tokens (classic), then Generate new token (classic). Give it a short expiry
+   and check only [`read:packages`](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+   The login in `registryUser` must be able to pull `warren`, `warren-agent`
+   and `warren-workspace-init` under `owner`. Leave repository, write and
+   delete scopes unchecked.
+2. **`upcloud-token`** — use a dedicated [Limited access workspace member](https://upcloud.com/docs/getting-started/workspaces/api-tokens/)
+   with custom read access. Confirm visibility of account limits, usage,
+   servers, disks, IPs, networks, routers, UKS, zones, plans and prices.
+   As that member, open Workspace settings → API tokens and
+   [create a short-lived token](https://upcloud.com/docs/guides/managing-api-tokens/).
+   Disable token creation and restrict source IPs to the verified caller where
+   possible. Owner and Full access tokens carry write access. If a restricted
+   view is unavailable or incomplete, stop and obtain operator verification.
+   Hidden inventory cannot count as spare capacity.
+
+The complete local kit check also requires four runtime files. **`repo-pat`**
+is for authorized repository operations, **`postgres-password`** for the database,
+**`warren-api-token`** for Warren API authentication and **`claude-oauth-token`**
+for agent access to Claude. The probe sends only the first two credentials
+to their respective services. Registry publication and infrastructure changes
+including autoscaler writes require separate authorization and appropriately
+scoped access. Keep write credentials out of the preflight.
+
+### Profile and kit
 
 Use an operator-owned directory on an encrypted local filesystem outside any checkout. Set directory permissions to 0700 and file permissions to 0600. Use absolute canonical paths and regular files with one link, with no concurrent writers. Keep shell tracing and debug logging off. Do not put secrets in the profile, command line, source tree or PR.
 
@@ -69,7 +167,7 @@ Set positive whole USD cents for the total pilot and positive whole minutes from
 bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"
 ```
 
-This creates a new private directory after a local render. It refuses overwrites. Keep the original profile separately. Never use a generated record as the original. Review `operator.json`, `terraform.tfvars.json` and `kustomization.yaml`. The pilot pins us-chi1, dev-md, one CLOUDNATIVE-4xCPU-8GB group starting at two workers with bounds 2–3, a single image revision, Git author, Always run pulls and the existing project cap. Prepare a fresh directory for changes.
+This creates a new private directory after a local render. It refuses overwrites. Keep the original profile separately. Never use a generated record as the original. Review `operator.json`, `terraform.tfvars.json` and `kustomization.yaml`. The pilot pins us-chi1, dev-md, one STARTER-4xCPU-8GB group starting at two workers with bounds 2–3, a single image revision, Git author, Always run pulls and the existing project cap. Prepare a fresh directory for changes.
 
 ## Check prerequisites
 

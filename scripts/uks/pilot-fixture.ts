@@ -1,6 +1,8 @@
 import { join } from "node:path";
+import { inspectAutoscaler } from "./autoscaler.ts";
 import { prepare } from "./pilot/files.ts";
 import { profile } from "./pilot/profile.ts";
+import { readPlan, renderExample } from "./render.ts";
 
 // Mock plans only. This address exercises public address validation.
 // It does not designate an operator and must never be used to grant access.
@@ -25,5 +27,11 @@ export const sample = profile.parse({
 if (import.meta.main) {
 	const root = process.argv[2];
 	if (!root) throw Error("Missing mock plan directory");
-	prepare(sample, join(root, "pilot"));
+	if (root === "--check-addons") {
+		const plan = readPlan(await Bun.stdin.text(), 3);
+		const { addons } = renderExample(plan);
+		console.log("Pilot autoscaler", inspectAutoscaler(addons, 3));
+	} else {
+		prepare(sample, join(root, "pilot"));
+	}
 }
