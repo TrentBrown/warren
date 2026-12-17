@@ -1,6 +1,9 @@
 # Warren on UpCloud Managed Kubernetes (UKS)
 
-For the Chicago pilot follow the [pilot readiness guide](../../docs/uks-readiness.md).
+For **infrastructure only**, start with [Pilot A](../../docs/uks-pilot-a.md).
+It keeps Warren on Playpen and exercises a separate mock plan without application secrets.
+
+For the separate in-cluster Warren deployment follow the [pilot readiness guide](../../docs/uks-readiness.md).
 It uses two to three `STARTER-4xCPU-16GB` workers in one group. The module accepts
 this exact Starter size alongside the existing Cloud Native plans. This change
 rejects `STARTER-4xCPU-8GB` inputs, including old kits. Prepare a fresh kit and

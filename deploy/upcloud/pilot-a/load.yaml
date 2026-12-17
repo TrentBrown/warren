@@ -1,0 +1,50 @@
+# Reserved capacity with no computation. Create only in an approved disposable cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pilot-a
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: isolate, namespace: pilot-a}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: seats, namespace: pilot-a}
+spec:
+  replicas: 3
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: seats}
+  template:
+    metadata:
+      labels: {app: seats}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: seats}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: pause
+          # registry.k8s.io/pause:3.10.1, Linux amd64 manifest
+          image: registry.k8s.io/pause@sha256:e5b941ef8f71de54dc3a13398226c269ba217d06650a21bd3afcf9d890cf1f41
+          resources:
+            requests: {cpu: "1", memory: 4Gi, ephemeral-storage: 10Gi}
+            limits: {cpu: "1", memory: 4Gi, ephemeral-storage: 10Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
