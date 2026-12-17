@@ -1,5 +1,9 @@
 # Only used in the disposable preview with scripts/uks/pilot-fixture.ts.
-mock_provider "upcloud" {}
+mock_provider "upcloud" {
+  mock_resource "upcloud_kubernetes_cluster" {
+    defaults = { id = "00000000-0000-4000-8000-000000000010" }
+  }
+}
 
 run "pilot" {
   command = plan
@@ -14,10 +18,10 @@ run "pilot" {
       upcloud_kubernetes_cluster.warren.control_plane_ip_filter == toset(["172.25.90.0/24", "8.8.8.8/32"]) &&
       !upcloud_kubernetes_cluster.warren.fetch_kubeconfig &&
       length(upcloud_kubernetes_node_group.workers) == 1 &&
-      upcloud_kubernetes_node_group.workers["workers"].plan == "CLOUDNATIVE-4xCPU-8GB" &&
+      upcloud_kubernetes_node_group.workers["workers"].plan == "STARTER-4xCPU-8GB" &&
       upcloud_kubernetes_node_group.workers["workers"].node_count == 2 &&
-      output.addons.groups.workers == { min = 2, max = 3 }
+      output.addons.groups == { workers = { min = 2, max = 3 } }
     )
-    error_message = "Expected the synthetic Chicago pilot and a two-to-three worker group."
+    error_message = "Expected the Chicago Starter pilot with two to three workers."
   }
 }

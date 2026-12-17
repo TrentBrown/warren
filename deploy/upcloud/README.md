@@ -1,6 +1,8 @@
 # Warren on UpCloud Managed Kubernetes (UKS)
 
-See the [pilot readiness guide](../../docs/uks-readiness.md) for the smaller 2–3 worker configuration, local image smoke tests and private preflight.
+For the Chicago pilot follow the [pilot readiness guide](../../docs/uks-readiness.md).
+It uses two to three STARTER-4xCPU-8GB workers. The module accepts that exact
+Starter plan alongside the existing Cloud Native plans.
 
 Start with the [OpenTofu module](uks/main.tf). It describes a router, a private DHCP network,
 a UKS cluster and its worker groups. Kustomize renders the add-ons separately.
@@ -28,6 +30,8 @@ The [example](uks/example.tfvars) plans a dev-md cluster in us-chi1 with two
 CLOUDNATIVE-4xCPU-8GB workers. The autoscaler range is 2–10 nodes. The second
 simulation uses prod-md-ha with two groups and a combined ceiling of nine.
 The script prints both resource summaries and the rendered scaling arguments.
+It also generates a disposable pilot kit, checks its mock plan and verifies the
+rendered pilot autoscaler bounds. Keep the 2–10 example out of the pilot.
 For the full simulated plans, run these commands in a fresh checkout.
 
 ```bash

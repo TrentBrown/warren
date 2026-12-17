@@ -49,6 +49,37 @@ test("only the exact parsed mock output is accepted", () => {
 	}
 });
 
+test("pilot add-ons accept only the synthetic 2–3 worker group and cluster", () => {
+	const pilot = { ...fixture, groups: { workers: { min: 2, max: 3 } } };
+	expect(readPlan(JSON.stringify(pilot), 3)).toEqual(pilot);
+	for (const plan of [
+		fixture,
+		{ ...pilot, cluster_id: "another" },
+		{ ...pilot, groups: { ...pilot.groups, burst: { min: 1, max: 3 } } },
+	]) {
+		expect(() => readPlan(JSON.stringify(plan), 3)).toThrow();
+	}
+});
+
+test("the offline preview refuses a missing kubectl before mock plans", () => {
+	const dir = mkdtempSync(join(tmpdir(), "uks-path-"));
+	try {
+		for (const tool of ["dirname", "mktemp", "rm"]) {
+			const path = Bun.which(tool);
+			if (!path) throw Error(`Missing ${tool}`);
+			symlinkSync(path, join(dir, tool));
+		}
+		const result = Bun.spawnSync(
+			["/bin/bash", join(import.meta.dir, "../../deploy/upcloud/check-uks.sh")],
+			{ env: { PATH: dir } },
+		);
+		expect(result.exitCode).toBe(127);
+		expect(result.stderr.toString()).toContain("kubectl");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("bad JSON, live data, unexpected options and missing tools fail privately", () => {
 	for (const result of [
 		cli(["--mock-plan"], sentinel),
