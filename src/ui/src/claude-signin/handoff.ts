@@ -6,7 +6,8 @@ interface Target {
 }
 
 interface Binding extends Target {
-	readonly attempt: number;
+	readonly sequence: number;
+	readonly attempt: symbol | null;
 }
 
 export const outcomes = {
@@ -40,13 +41,14 @@ export interface Demo {
 	phase: Phase;
 }
 
-export function freshDemo(attempt: number): Demo {
+export function freshDemo(sequence: number): Demo {
 	return {
 		binding: {
-			attempt,
-			run: `review-notes-${attempt}`,
-			pod: `worker-${attempt}`,
-			uid: `demo-pod-${attempt}`,
+			sequence,
+			attempt: null,
+			run: `review-notes-${sequence}`,
+			pod: `worker-${sequence}`,
+			uid: `demo-pod-${sequence}`,
 		},
 		phase: { kind: "waiting" },
 	};
@@ -61,7 +63,7 @@ function matches(a: Target, b: Target): boolean {
 }
 
 function restart(state: Demo, action: Action): Demo {
-	return action.kind === "restart" ? freshDemo(state.binding.attempt + 1) : state;
+	return action.kind === "restart" ? freshDemo(state.binding.sequence + 1) : state;
 }
 
 function finish(state: Demo, reply: Reply, now: number): Demo {
@@ -90,7 +92,11 @@ export function advance(
 	if (phase.kind === "ready") return restart(state, action);
 	if (action.kind === "cancel") return close("cancelled");
 	if (phase.kind === "waiting" && action.kind === "sign-in") {
-		return { binding, phase: { kind: "launcher", deadline: now + 60_000 } };
+		// A waiting run cannot issue replies. Only this launch owns the in-memory identity.
+		return {
+			binding: { ...binding, attempt: Symbol() },
+			phase: { kind: "launcher", deadline: now + 60_000 },
+		};
 	}
 	if (phase.kind !== "launcher" || action.kind !== "reply") return state;
 	return finish(state, action.reply, now);

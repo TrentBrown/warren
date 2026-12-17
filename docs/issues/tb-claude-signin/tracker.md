@@ -26,3 +26,9 @@ The independent specification review and implementation gate passed. The run use
 Eight Bun tests cover the initial render, bound launcher and time and identity transitions. Two focused Chromium checks cover production exclusion and the exercise with axe, both themes and both viewport widths. The broader rendered suite passed 209 checks with the CI-only golden comparison skipped. The final entry split added a static render test. Both focused Chromium checks passed again after that change. The operator guide describes the remaining decisions. No live behavior was tested.
 
 The first commit gate found that Tailwind generated extra styles for the development entry. Reusing existing scale utilities brought CSS below the unchanged production budget. The bundle guard passed.
+
+## Independent review, round 1
+
+A reply made while waiting could be replayed after Sign in. A failing regression test reproduced readiness instead of the expected launcher state. The run sequence now names the fixture only. Sign in creates a unique in-memory attempt identity. The regression also rejects a result from a second launch for the same run. Nine Bun tests pass, including the new case.
+
+Updated the body and identifier typography and used the base surface token. The two Chromium checks and bundle-size guard passed. Include a separate bundle receipt with the next independent assessment.
