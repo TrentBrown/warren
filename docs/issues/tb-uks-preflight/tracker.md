@@ -10,9 +10,9 @@
 | # | Criterion (short) | Status | Review | Notes |
 |---|---|---|---|---|
 | R1 | Pinned build evidence | Local checks passed | Provisional | P1 |
-| R2 | Capacity and price | Current account and placement evidence incomplete | Blocked | P2 |
+| R2 | Capacity and price | Partial quota evidence, placement unverified | Blocked | P2 |
 | R3 | Private inputs | Directory rehearsal passed, real inputs incomplete | Blocked | P3 |
-| R4 | Registry | Anonymous access denied, authenticated evidence required | Blocked | P4 |
+| R4 | Registry | Private packages verified, three release tags absent | Blocked | P4 |
 | R5 | Handoff | 16 GiB no-go recorded | Pending | P5 |
 
 ## Review Log
