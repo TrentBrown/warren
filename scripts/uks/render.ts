@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { KubernetesObject } from "@kubernetes/client-node";
-import { parse, parseAllDocuments, parseDocument } from "yaml";
+import { isScalar, parse, parseAllDocuments, parseDocument } from "yaml";
 import { z } from "zod";
 import { check } from "./check.ts";
 import { checkPilot, overlay as pilotOverlay } from "./pilot/overlay.ts";
@@ -31,6 +31,14 @@ export function readPlan(input: string, max: 3 | 10 | 20 = 10): typeof fixture {
 	check(!doc.errors.length, "duplicate or ambiguous mock plan members");
 	const expected = { cluster_id: fixture.cluster_id, groups: { workers: { min: 2, max } } };
 	check(isDeepStrictEqual(plan, expected), "expected the UKS mock plan");
+	// JSON.parse can round a fractional bound into an allowed integer.
+	for (const key of ["min", "max"] as const) {
+		const token = doc.getIn(["groups", "workers", key], true);
+		check(
+			isScalar(token) && token.source === String(expected.groups.workers[key]),
+			"expected canonical integer worker counts",
+		);
+	}
 	return expected;
 }
 

@@ -110,6 +110,20 @@ test("raw mock input rejects duplicate members before normalization", () => {
 	}
 }, 20000);
 
+test("worker counts cannot round into the allowed range", () => {
+	const valid = JSON.stringify({ ...fixture, groups: { workers: { min: 2, max: 20 } } });
+	for (const input of [
+		valid.replace('"max":20', '"max":20.000000000000001'),
+		valid.replace('"min":2', '"min":1.99999999999999999'),
+		valid.replace('"max":20', '"max":2e1'),
+	]) {
+		const result = raw(["--mock-plan"], input);
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout.toString()).toBe("");
+		expect(result.stderr.toString()).toContain("integer worker counts");
+	}
+}, 20000);
+
 test("offline staging rejects extra component references", () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "warren-burst-")));
 	try {

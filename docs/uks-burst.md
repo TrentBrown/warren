@@ -22,6 +22,7 @@ The first command uses fixed fixtures. The second runs locked OpenTofu
 mock plans and pipes the burst plan's add-on output to the same command
 with `--mock-plan`. Only the synthetic cluster ID and one workers group
 with bounds 2–20 are accepted in that mode. A failed check exits nonzero.
+Use unique keys and plain integer worker counts. Decimal and exponent forms fail validation.
 The normal [2–10 example](uks-rehearsal.md) and [2–3 pilot](uks-readiness.md)
 remain separate. Never apply the [synthetic overlay](../deploy/k8s/overlays/upcloud-burst-rehearsal/kustomization.yaml).
 It uses invalid registry names. No secrets, provider account, kubeconfig,

@@ -25,3 +25,7 @@ The new CLI test failed before implementation. The first integrated preview pass
 ## Independent review · round 1
 
 The reviewers requested clearer automatic dispatch limits and unambiguous mock input. A duplicate mapping with conflicting groups passed before the fix. Raw stdin regression cases now reject that input, nested duplicates and escaped duplicate keys without echoing data. The guide distinguishes manual submissions from the per-instance automatic gate and its operating window. The fixture now stages only the known graph. The report names the count present when the next submission is refused. All 15 focused CLI and input checks passed.
+
+## Independent review · round 2
+
+Both reviewers confirmed the earlier fixes. A fractional worker ceiling rounded to 20 during JSON parsing and passed the check. The renderer now checks both original number tokens. Regression cases cover rounding in both bounds and exponent notation.

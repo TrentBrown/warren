@@ -20,6 +20,7 @@ inputs too, run `deploy/upcloud/check-uks.sh`. This separate preview requires
 OpenTofu, Git and jq and may download the locked provider. It checks the
 initial node count and pipes only the example mock plan's add-on output to
 the same command with `--mock-plan`. That mode accepts just this JSON value.
+Use unique keys and plain integer worker counts. Decimal and exponent forms fail validation.
 
 ```json
 {"cluster_id":"00000000-0000-4000-8000-000000000010","groups":{"workers":{"min":2,"max":10}}}
