@@ -7,55 +7,55 @@
 
 ## I-1 - Image verification
 
-- **Status:** open
+- **Status:** local verification passed, acceptance pending
 - **Estimate:** medium
 - **Plan steps:** P1
 - **Rubric criteria:** R1
 - **Depends on:** none
-- **PR:** -
+- **PR:** #45
 
 Verify the pinned release using a clean build, smoke and scan.
 
 ## I-2 - Capacity
 
-- **Status:** open
+- **Status:** blocked on account and node evidence
 - **Estimate:** medium
 - **Plan steps:** P2
 - **Rubric criteria:** R2
 - **Depends on:** none
-- **PR:** -
+- **PR:** #45
 
-Verify public Chicago UKS support, price and capacity including the third worker and network non-overlap. Record separate spend and duration verdicts including cleanup.
+Verify public Chicago UKS support, price and capacity including the third worker and network non-overlap. Check Starter eligibility, physical disk and schedulable headroom per worker for worst permitted co-location under R2. Record separate spend and duration verdicts including cleanup.
 
 ## I-3 - Operator inputs
 
-- **Status:** open
+- **Status:** blocked on operator inputs
 - **Estimate:** medium
 - **Plan steps:** P3
 - **Rubric criteria:** R3
 - **Depends on:** none
-- **PR:** -
+- **PR:** #45
 
-Stage a private draft independently in an owner-only directory outside all checkouts. Verify the handling of credentials and private values across every channel. Prepare and check the real kit on confirmed inputs independently of the capacity verdict.
+Preserve the older evidence separately. Stage a fresh private Starter draft independently in an owner-only directory outside all checkouts. Verify the handling of credentials and private values across every channel. Prepare and check the real kit on confirmed inputs independently of the capacity verdict.
 
 ## I-4 - Registry
 
-- **Status:** open
+- **Status:** blocked on publication prerequisites
 - **Estimate:** medium
 - **Plan steps:** P4
 - **Rubric criteria:** R4
 - **Depends on:** none
-- **PR:** -
+- **PR:** #45
 
-Check anonymous GHCR access independently. Publication requires successful P1 (I-1) and the R4 registry prerequisites including set-wide verification of all three target tags before the first write, independent pull and writer access for all three packages before the first write, owner, visibility and exclusive writer confirmation. It is independent of P2 and P3. Require independent readback. Run the pilot probe with checked P3 inputs even if P2 reports adverse results. Record the ordered redacted pre-write decision for the full set, each operation and readback, or a blocked decision and zero writes. For a read-only success verify three existing images and unchanged digests, record zero writes and omit writer-specific evidence.
+Check anonymous GHCR access independently. Publication requires successful P1 (I-1) and the R4 registry prerequisites including set-wide verification of all three target tags before the first write, independent pull and writer access for all three packages before the first write, authenticated package visibility and anonymous denials on known worker manifests before the set decision, owner and exclusive writer confirmation. It is independent of P2 and P3. Require independent readback. Run the pilot probe with checked P3 inputs even if P2 reports adverse results. Record the ordered redacted pre-write decision for the full set, each operation and readback, or a blocked decision and zero writes. For a read-only success require all R4 checks including authenticated owner package metadata confirming ownership and effective visibility for each package, both workers private and the server private or explicitly approved public. Missing, adverse or inconsistent metadata means no-go even with successful pulls and anonymous denials. For success also verify three existing images and unchanged digests, record zero writes and omit writer-specific evidence.
 
 ## I-5 - Decision record
 
-- **Status:** open
+- **Status:** no-go recorded, draft handoff pending
 - **Estimate:** medium
 - **Plan steps:** P5
 - **Rubric criteria:** R5
 - **Depends on:** none
-- **PR:** -
+- **PR:** #45
 
-Deliver the sanitized operator decision and gate evidence independently, including blockers when earlier steps are incomplete. Require zero exit status for bun --no-env-file scripts/uks/rehearse.ts and deploy/upcloud/check-uks.sh on the pinned source. Require 17 mocked OpenTofu tests including example and production, the additional pilot test, Kustomize preview and the complete bun test scripts/uks scripts/upcloud-scripts.test.ts scripts/render-upcloud-addons.test.ts suite with no failures or skips. Require bun run check:all --bail via the commit hook on the docs candidate. Missing or failed local gates block both go and ready delivery regardless of hosted CI.
+Deliver docs/issues/tb-uks-preflight/preflight.md with the sanitized operator decision and gate evidence independently, including blockers when earlier steps are incomplete. Require zero exit status for bun --no-env-file scripts/uks/rehearse.ts and deploy/upcloud/check-uks.sh on the pinned source. Require 24 mocked OpenTofu tests including example and production, the additional Starter pilot test, Kustomize preview with 2–3 worker bounds and a total maximum of 3 and the complete bun test scripts/uks scripts/upcloud-scripts.test.ts scripts/render-upcloud-addons.test.ts suite with no failures or skips. Require bun run check:all --bail via the commit hook on the docs candidate. If draft access fails, retain the local no-go, record R5 as incomplete and retry parking once access returns. Missing or failed local gates block both go and ready delivery regardless of hosted CI.

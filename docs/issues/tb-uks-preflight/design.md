@@ -9,7 +9,7 @@ Warren's offline checks and earlier Chicago experiment do not establish deployme
 
 ## Intent
 
-Produce a reviewed operator preflight record for Warren revision 106dbe9e2b2ed1bd799ae7815dd774a8ab47fce7. Use the existing pilot tools without changing application or cluster behavior. Full rigor, goal autonomy, no provisioning.
+Produce a reviewed operator preflight record for Warren revision 78a140531d8b4fb4f201852fbb6ce7b385e029da. Use the existing pilot tools without changing application or cluster behavior. Full rigor, goal autonomy, no provisioning.
 
 ## Chosen shape
 
@@ -40,3 +40,5 @@ Registry or account access can be unavailable. Anonymous denials are inconclusiv
 ## Changes
 
 Clarified digest binding, repeat runs and the exclusive writer requirement following independent design assessment.
+
+On 17 December 2026 the operator authorized resumption on the merged Starter release. Keep prior evidence historical. Require a fresh profile, kit and image checks against this exact revision. Use one STARTER-4xCPU-8GB group, two initial workers and bounds 2–3. Confirm eligibility, bundled disk and IP pricing, physical and schedulable storage headroom including other uses, upgrade cache, eviction margin and effective run storage before a go. Missing evidence blocks a go.

@@ -1,66 +1,69 @@
-# Chicago UKS pilot · 16 December 2026
+# Chicago Starter pilot · 17 December 2026 UTC
 
-**No-go for provisioning.** This is a preliminary, redacted handoff for [Warren 106dbe9e](https://github.com/TrentBrown/warren/commit/106dbe9e2b2ed1bd799ae7815dd774a8ab47fce7). Account access, deployable private inputs and registry artifacts remain unverified. Independent planning review passed in round twelve. Operational acceptance remains outstanding. No images were published and no cloud resources, state or real jobs were created.
+**No-go for provisioning.** Read-only access worked. All three proposed image tags were absent from the authenticated registry view. The account passes preliminary quota checks on visible resources. Capacity, node storage and operator controls remain unverified.
 
-## Evidence from the isolated release checkout
+Release [`78a140531d8b4fb4f201852fbb6ce7b385e029da`](https://github.com/TrentBrown/warren/commit/78a140531d8b4fb4f201852fbb6ce7b385e029da) is the squash merge of [#46](https://github.com/TrentBrown/warren/pull/46). All evidence below is for that release. The [16 December Cloud Native report](preflight-106dbe9e.md) is historical. No registry writes, infrastructure changes, live state, cluster access or jobs.
 
-The [UKS preview](../../../deploy/upcloud/check-uks.sh) passed 17 existing mock OpenTofu cases, the additional two-to-three-worker pilot plan and 62 tests. Local Kustomize rendering used synthetic inputs. These checks do not attest an actual account.
+## Chicago account and cost
 
-A disposable copy of the [smoke harness](../../../deploy/upcloud/smoke-images.sh) used a Git archive of the full merged revision, unique tags and collision refusal. It built the three linux/amd64 images and checked them as UID 1000 with networking disabled. A first wrapper attempt stopped at a shell syntax error before scanning. The corrected run exited zero and included the [publication helper's filename check](../../../deploy/upcloud/build-push.sh) as root without networking on all three final filesystems. No matching filenames were reported. This scan has exclusions and cannot rule out embedded data or secrets in earlier layers. The trap removed only run-owned tags without parent pruning. Zero smoke tags remained. No registry login or shared cache cleanup occurred.
+The **read-only** [account](https://developers.upcloud.com/1.3/3-accounts/), [plan](https://developers.upcloud.com/1.3/7-plans/), [price](https://developers.upcloud.com/1.3/4-pricing/), server, storage, network, router, IP, cluster, Kubernetes plan and zone queries all returned HTTP 200. No response bodies are included. The pilot uses one `workers` group, two nodes initially and a range of two to three.
 
-| Image | Local smoke result | Local Docker ID (SHA-256) |
+| Check | Observed result | Still required |
 |---|---|---|
-| warren | Server CLI help passed. Connected startup untested. | `5c33848738dca01700047b7c2669272daf805e430978c53f09d12f428eac9379` |
-| warren-agent | Bun, Git and Claude version checks passed | `5c387982a315b5735a5c427bed554e2ca3051f3b4483599d5bbe3db739d3e429` |
-| warren-workspace-init | Local Git clone, expected branch and content passed | `50d0963da0f76d75a295bb9812ff449bd4ce34c8399d7ae3ee8e83f7f220327c` |
+| Eligibility | The account lists dev-md, us-chi1, STARTER-4xCPU-8GB and a Chicago Starter price. The plan shape matched four cores, 8 GiB and 40 GiB Standard. | Confirm the workspace, availability of three UKS workers, version and billing eligibility. A catalog entry does not reserve capacity. |
+| Quotas | After visible usage, the observed limits allow 12 more cores, 24,576 MiB, three public IPv4 addresses, one managed cluster, one router and one network. | Confirm complete all-zone visibility, pending allocations and any extra capacity needed during replacement. |
+| Storage quotas | The visible Standard and MaxIOPS balances cover the modeled three 40 GiB worker disks and 15 GiB of claims respectively. | Confirm allocation units, rounding, actual tiers and retention. Disk quota does not establish usable space on a worker. |
+| Network | No candidate name collision or subnet overlap in the visible cluster and private network sets. No explicit IPv4 route conflict on this host. | Confirm the operator egress /32, private /24 and all connected, VPN, pod and Service ranges. |
 
-These disposable IDs give no evidence about remote bytes. Repeat smoke and scan on the exact retained publication artifacts and bind the platform, config and manifest digests before upload.
+[Chicago UKS](https://upcloud.com/docs/products/managed-kubernetes/availability/) offers the [single-instance dev-md control plane](https://upcloud.com/docs/products/managed-kubernetes/control-plane/). [UKS workers](https://upcloud.com/docs/products/managed-kubernetes/data-plane/) support [Starter in Chicago](https://upcloud.com/docs/products/cloud-servers/availability/). The [bundle](https://upcloud.com/docs/products/cloud-servers/configurations/) includes the Standard disk and one IPv4 address per worker.
 
-## Public support and illustrative costs
+**Public estimate, USD.** At [17 December rates](https://upcloud.com/global/pricing/), allow $0 for dev-md and $24 per worker including disk and IP. Model the 5 GiB Warren and 10 GiB PostgreSQL claims as 15 billed GB at $0.250 for MaxIOPS, or $3.75 per month. Two workers cost an estimated $51.75 per month including those claims. Three cost $75.75. The third adds about $0.036 per started hour ($24 ÷ 672 with the 28-day Starter cap). Round each worker lifetime separately. Taxes, backups, chargeable traffic, retained resources, churn and model usage are extra. The account price listing was checked for presence only. Verify actual rates, units and currency before approving a budget.
 
-UpCloud lists [Chicago](https://upcloud.com/docs/products/managed-kubernetes/availability/), the [single-instance dev-md control plane](https://upcloud.com/docs/products/managed-kubernetes/control-plane/) and [Cloud Native workers](https://upcloud.com/docs/products/managed-kubernetes/data-plane/). The pilot starts with two CLOUDNATIVE-4xCPU-8GB workers and permits three. Warren defaults to three concurrent runs per project. Check project overrides before allowing dispatch. This says nothing about the number of jobs that will fit. The [development control plane](https://upcloud.com/docs/products/managed-kubernetes/billing/) is free and lacks redundancy.
+### Disk and scheduling decision
 
-The [global USD price list](https://upcloud.com/global/pricing/) quotes $37 per worker per month. [Cloud Native plans](https://upcloud.com/docs/products/cloud-servers/configurations/) exclude storage and IPs. Allow $3.85 per public IPv4 per month using the additional-address rate pending account confirmation. Illustrate 50 GB per worker, matching the disk size used in the [earlier experiment](../spike/upcloud-k8s/evidence/p5-go-ahead-and-credential-requests.md). The [current module](../../../deploy/upcloud/uks/main.tf) does not pin the worker disk size or tier. Budget a further $3.75 per month for the 5 GiB Warren and 10 GiB PostgreSQL requests using 15 billed GB of MaxIOPS as an approximation. Verify actual provisioning increments, units, class and retention.
+Both **physical headroom** and **schedulable headroom** remain unverified. The [run defaults](../../../src/warren-config/resources-config.ts) request one CPU, 2 GiB RAM and 10 GiB ephemeral storage with a 10 GiB storage limit. Two default runs on one worker need 20 GiB and three need 30 GiB. Those examples establish neither a safe count nor a placement limit. The default three-run cap applies per project and can be overridden.
 
-| Assumed worker disk | Per worker per month | Two workers with application storage | Three workers with application storage | Extra worker per started hour |
-|---|---:|---:|---:|---:|
-| Standard at $0.131/GB | $47.40 | $98.55 | $145.95 | ~$0.071 |
-| MaxIOPS at $0.250/GB | $53.35 | $110.45 | $163.80 | ~$0.079 |
+Verify the worst permitted co-location across projects during normal operation, drain and scale-up. Compare the largest permitted concurrent footprints to space left after OS, kubelet, system pods, image cache and upgrades, logs, other workloads and eviction margin. Compare requests separately with allocatable storage net of other requests. Require credible evidence for the chosen node image and effective overrides before a go. Recheck on actual nodes before dispatch if provisioning is separately approved.
 
-The hourly approximation divides the worker subtotal by 672 hours. UpCloud bills nodes by started hour up to 28 days monthly. Churn can produce additional billed hours. These estimates exclude taxes, backups, chargeable traffic, retained resources, model usage and additional services. They do not establish the actual account bill or an approved budget.
+## Local release checks
 
-## Repeat checks · 16 December 2026 UTC
+The separate preflight worktree includes the merged release. The application, deployment scripts and Docker inputs match that revision. The standalone `bun --no-env-file scripts/uks/rehearse.ts` and [offline preview](../../../deploy/upcloud/check-uks.sh) both exited zero. The preview passed 24 general OpenTofu cases, one generated Starter plan, a Kustomize autoscaler minimum of two and maximum of three, and all 66 focused Bun tests without skips. The separate Cloud Native example still scales from two to ten. See PR #45 for the documentation commit hook and hosted results.
 
-The isolated branch differs from `106dbe9e2b2ed1bd799ae7815dd774a8ab47fce7` only in this documentation directory. The standalone `bun --no-env-file scripts/uks/rehearse.ts` and `deploy/upcloud/check-uks.sh` both exited zero. The latter ran 17 mock tests, one pilot test, local rendering and all 62 focused Bun tests with no skips or failures. No cloud or Kubernetes credentials were required. On draft `7b1052a1` the commit hook ran `bun run check:all --bail` with 12 passes. Hosted CI, public acceptance, smoke and Docker build also passed on that revision. See the PR for results on subsequent commits.
+The [smoke harness](../../../deploy/upcloud/smoke-images.sh) ran from a disposable copy pinned to the release with the [publication helper](../../../deploy/upcloud/build-push.sh)'s final filesystem filename check added. The first attempt exited 127 at CLI startup. Extracting the Git archive under umask 077 produced a root-owned entry point with mode 0700. Re-extracting under 022 in a private temporary directory preserved the committed 0755 mode. The resulting three Linux amd64 images passed the following checks as UID 1000 with networking disabled. The corrected wrapper, including scans and cleanup, exited zero.
 
-### Registry events
+| Image | Smoke result | Local Docker ID (SHA-256) | Reported bytes |
+|---|---|---|---:|
+| warren | Server CLI help only passed | `5274824664bd628102bb9acc971637e0aa25a76906cb570e77bf325c0584ac81` | 899009456 |
+| warren-agent | Bun, Git and Claude versions passed | `ab697e51cde18451b513bfd9eca2f2b2775383acc0f479a01450977ac4b6087b` | 1058177792 |
+| warren-workspace-init | Git clone, branch and content passed | `6e0ee5fe7a9a7bd74b996e8f1d648288873c724b85984756f007c726543a5c34` | 254176182 |
 
-These read-only checks used the tag `106dbe9e2b2ed1bd799ae7815dd774a8ab47fce7` under `ghcr.io/trentbrown`. Authentication is required to determine whether the tags exist.
+Docker reported 2.06 GiB in aggregate. Layer sharing, unpacking and upgrade overlap make this unsuitable as an actual node cache measurement. Each root-level scan with networking disabled found no matching credential filenames. The scan excludes paths such as dependency trees and system certificates and cannot rule out embedded values or earlier layers.
 
-1. **warren** — anonymous pull grant returned 401. Skipped anonymous manifest. Authenticated tag and digest unverified.
-2. **warren-agent** — anonymous pull grant returned 401. Skipped anonymous manifest. Authenticated tag and digest unverified.
-3. **warren-workspace-init** — anonymous pull grant returned 401. Skipped anonymous manifest. Authenticated tag and digest unverified.
-4. **Set decision** — blocked with zero writes. No proof of access, package visibility, source binding, digest stability or verified absence. No writer window opened. The pilot probe depends on a checked real kit.
+Both attempts used unique tags with collision refusal and removed only run-created tags without pruning. Zero smoke tags remained. No registry login was persisted. The disposable local IDs cannot substitute for published manifest digests. Smoke and scan the exact retained release artifacts before publication and bind platform, config and manifest digests without rebuilding.
 
-### Private checks
+## Registry checks in execution order
 
-| Check | Result |
+Target namespace `ghcr.io/trentbrown`, tag `78a140531d8b4fb4f201852fbb6ce7b385e029da`. Checks used TLS, fixed service hosts and no redirects. The package names below are in request order.
+
+1. Anonymous, repository-specific pull grants for `warren`, `warren-agent` and `warren-workspace-init` each returned 401. The clients skipped anonymous manifest requests. Denial does not establish tag existence.
+2. Authenticated `warren` tag HEAD returned 404. Tag listing and a known manifest HEAD both returned 200 with a valid digest on the manifest.
+3. Authenticated `warren-agent` tag HEAD returned 404. Tag listing and a known manifest HEAD both returned 200 with a valid digest on the manifest.
+4. Authenticated `warren-workspace-init` tag HEAD returned 404. Tag listing and a known manifest HEAD both returned 200 with a valid digest on the manifest.
+5. The checkout's GitHub session returned 403 on package metadata. A separate [authenticated metadata read](https://docs.github.com/en/rest/packages/packages#get-a-package-for-a-user) with package read access returned 200 for **each** package, confirming TrentBrown ownership and private visibility. For each in order, an existing manifest returned 200 with authentication and its anonymous pull grant returned 401.
+6. **Set decision — blocked, zero writes.** All three target tags were missing from the authorized view. No operator-confirmed writer window, scoped publishing credential or retained release artifacts. No remote digest or source binding for this revision. No real pilot probe without a checked kit.
+
+Do not reuse these observations as permission to push. Confirm the intended owner and visibility, exclusive control including automation, writer permissions, independent pull access and exact tested artifact digests. Repeat visibility and known-manifest checks and classify all three tags **inside** the window before a single set decision. Preserve existing tags. Stop on ambiguity or a partial failure. Require independent manifest, platform and config readback and the real pilot probe.
+
+## Private inputs and operator actions
+
+| Item | Result on 17 December |
 |---|---|
-| Account inventory, effective quotas and usable Chicago capacity | Unverified. No authorized account read completed. |
-| Operator egress, subnet and usage | Unverified. Local route inspection covers only this host. |
-| Spend | Unverified. Compare the peak bill in cents, including started hours, disks, IPs, extras and cleanup, with the approved cap. Actual rates and cap unconfirmed. |
-| Duration | Unverified. Compare elapsed minutes from first billable creation through planned stop plus cleanup with the approved maximum. Neither interval nor limit confirmed. |
-| State, stop owner and recovery | Unverified. No confirmed single writer, backup owner, restore plan or teardown window. |
-| Private draft | Passed location, ownership and mode checks for the resolved file and parent outside the checkouts. |
-| Real kit | Blocked. Twelve required values remain unset. The profile check exited 1 before writing a kit when invoked with `bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"`. Real prepare, check and probe remain unverified. |
+| Profile and usage | A fresh draft pins the merged revision. Twelve values remain unset including six account-wide usage values. The visible subset cannot establish those values. Operator identity, network and usage are unconfirmed. |
+| State and recovery | Unverified. Confirm a dedicated encrypted single-writer state directory, owner, off-host backup and isolated restore references, recovery owner and teardown conditions. No live state created. |
+| Spend | Unverified. Require a named stop owner and a cent cap. Compare the three-worker projection including started hours, IP and disk charges, extras and cleanup reserve against it. |
+| Duration | Unverified. Separately compare wall minutes from first billable creation through planned stop plus cleanup against the approved maximum. Block if either limit is missing or exceeded. |
+| Kit and credentials | Draft preparation exited 1 at operator profile validation with no kit written. The two read-only credentials were used through private entry. No six-file runtime set was staged. Real prepare, check and probe remain unverified. |
 
-The draft invocation passed file references only and returned a generic stage error. The retained check logs, patch and review documents had no matches for private draft values or common credential patterns. No credential contents were supplied to these commands. This covers only the checks performed. The missing credential files and future live invocations still need separate verification.
+**Handling.** The draft and its parent passed resolved-path, ownership, single-link file and 0600/0700 mode checks outside the worktrees. The local command was `bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"`. Read clients used `python3 -I <client> <private-file-reference>` with values in memory. Arguments used file references, output was restricted to redacted results and raw account responses were not logged. No credential values, addresses, actual usage, recovery references or private settings were put into the patch or reviewer inputs. Recheck all six file permissions and locations on the real kit.
 
-## Unresolved checks and safe resumption
-
-- **Account and network.** Unverified. The candidate subnet did not overlap this host's explicit IPv4 routes. Confirm the intended account, current all-zone inventory, Chicago capacity, stable operator egress, cluster name, router and connected network, VPN, service and pod ranges. Verify spare quota for 12 cores, 24576 MiB, three public IPv4 addresses, one managed cluster, one router, one network and sufficient disks for the peak plus both claims. Recheck version compatibility.
-- **Operator inputs.** No verified profile or six-file credential set available. A private 0600 draft in a 0700 directory pins the merged revision and leaves unknown fields unset. The preparation command rejected it before writing a kit. Real preparation, local credential checks and the authenticated probe remain pending. Follow the [operator guide](../../uks-readiness.md) using private files and a credential manager. Keep secrets out of process arguments, logs and review evidence.
-- **Registry.** For each of warren, warren-agent and warren-workspace-init in the proposed GHCR owner namespace, the anonymous repository pull-token request returned 401. The grant step stopped before manifest HEAD. Tag existence, content, visibility and authorized pull access remain unknown. No tag was modified. Verify the intended package permissions, owner and exclusive writer window including automation. Check independent reads and authenticated existence for all three full revision tags before writing. Preserve existing tags and require matching trusted evidence. Verify exact digests and platform independently after a push. Stop on ambiguity or a partial result.
-- **Budget and recovery.** Unverified. Name the stop owner and agree on total USD cents and minutes from first billable creation. Allow a margin for started hours, peak load, backups and cleanup. Reject over-budget or uncertain plans. Require dedicated encrypted single-writer state and off-host backups with an owner and restore exercise. After separate approval, verify inventory and checksums and restore database and data to an isolated target with dispatch and delivery disabled. Keep originals until recovery is demonstrated. Stop on failed health checks, unexpected exposure, work ambiguity or budget risk. Drain, reconcile and require separate teardown approval, including retained disks. Audit all zones afterwards.
-
-Do not provision from this handoff. A new decision requires confirmed private evidence and fresh approval. Kubelet pulls, scaling, real job behavior and recovery remain untested.
+Follow the [operator guide](../../uks-readiness.md). Stop on budget risk, health failure, unexpected access or ambiguous work. Obtain separate approval before provisioning, jobs or teardown. Verify encrypted backups and checksums and exercise recovery on an isolated target with dispatch and delivery disabled. Preserve originals until recovery succeeds. Drain and reconcile before authorized teardown, then audit all zones including retained disks. Actual pulls, scheduling, scaling, running jobs and recovery remain untested.

@@ -22,3 +22,17 @@
 - **Options:** Publish as each image is checked or evaluate the full set first.
 - **Decision:** Require exclusive control, independent pull access and classification of the entire set before a write. Do not infer that a tag is available from an anonymous denial.
 - **Reversibility:** Resolve gaps in package ownership or access before repeating the checks. Never replace or delete a tag during preflight.
+
+## 4. Starter revision and capacity
+
+- **Answered by:** agent
+- **Options:** Reuse the earlier Cloud Native profile or recheck the exact merged Starter revision.
+- **Decision:** Retain the old report separately and use a new private draft. Count the bundled disk and IPv4 once. Treat visible account quota as partial evidence. Require verified scheduling and physical headroom for worst permitted co-location.
+- **Reversibility:** Recheck at the actual concurrency, account rates, image set and zone availability before a provisioning decision.
+
+## 5. Missing image tags
+
+- **Answered by:** agent
+- **Options:** Treat a 404 as permission to push or verify publication preconditions as a set.
+- **Decision:** Stop with zero registry writes. Package reads and verified visibility do not establish a writer window or immutable release evidence.
+- **Reversibility:** Repeat all checks under confirmed exclusive control if publication is authorized and the required access is available.

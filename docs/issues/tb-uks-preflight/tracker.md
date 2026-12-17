@@ -10,10 +10,10 @@
 | # | Criterion (short) | Status | Review | Notes |
 |---|---|---|---|---|
 | R1 | Pinned build evidence | Local checks passed | Provisional | P1 |
-| R2 | Capacity and price | Public rates checked | Blocked | P2 |
+| R2 | Capacity and price | Visible quotas checked | Blocked | P2 |
 | R3 | Private inputs | Private draft only | Blocked | P3 |
-| R4 | Registry | Anonymous grants denied | Blocked | P4 |
-| R5 | Handoff | No-go recorded | Pending | P5 |
+| R4 | Registry | Private packages, three missing tags | Blocked | P4 |
+| R5 | Handoff | Starter no-go recorded | Pending | P5 |
 
 ## Review Log
 
@@ -26,3 +26,9 @@ The operator authorized continuing at round seven. Rounds seven through ten clar
 Planning review passed in round twelve with no blocking findings. GateReeve recorded implementation authorization under goal autonomy. Operational acceptance and final review remain outstanding.
 
 [Preflight evidence](preflight.md) remains a no-go. The operator inputs and authenticated checks are incomplete. Keep PR #45 in draft and recheck against the pinned revision before a decision.
+
+## Starter resumption · 17 December 2026
+
+After the owner authorized merging #46 and resuming the live preflight, the separate worktree incorporated main at 78a14053. The [earlier report](preflight-106dbe9e.md) remains historical. Independent review of the amended spec passed and GateReeve authorized implementation. The amendment requires worst-case co-location evidence, authenticated owner visibility and a verified draft handoff.
+
+The [current report](preflight.md) records the regression checks, corrected local image checks, successful limited account and registry reads and outstanding operator controls. No release tags were written. R2–R4 remain blocked. Keep PR #45 in draft. Full operational acceptance and provisioning remain outstanding.
