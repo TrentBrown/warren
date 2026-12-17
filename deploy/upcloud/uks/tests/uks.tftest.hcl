@@ -251,3 +251,26 @@ run "starter_inverted" {
   }
   expect_failures = [var.worker_groups]
 }
+
+run "burst" {
+  command = plan
+
+  variables {
+    worker_groups = {
+      workers = { plan = "STARTER-4xCPU-16GB", min = 2, initial = 2, max = 20 }
+    }
+  }
+
+  assert {
+    condition = (
+      upcloud_kubernetes_cluster.warren.zone == "us-chi1" &&
+      upcloud_kubernetes_cluster.warren.plan == "dev-md" &&
+      !upcloud_kubernetes_cluster.warren.fetch_kubeconfig &&
+      length(upcloud_kubernetes_node_group.workers) == 1 &&
+      upcloud_kubernetes_node_group.workers["workers"].plan == "STARTER-4xCPU-16GB" &&
+      upcloud_kubernetes_node_group.workers["workers"].node_count == 2 &&
+      output.addons.groups == { workers = { min = 2, max = 20 } }
+    )
+    error_message = "Expected the separate Chicago Starter burst rehearsal with two to twenty workers."
+  }
+}

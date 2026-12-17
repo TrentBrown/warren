@@ -27,6 +27,9 @@ the same command with `--mock-plan`. That mode accepts just this JSON value.
 
 ## Read the result
 
+For first-attempt refusals without simulated retries and the separate 16 GiB
+worker model, see [the burst rehearsal](uks-burst.md).
+
 Warren's UKS deployment defaults to three active runs per project. Extra
 workers cannot raise that cap. In the model a single project submits a whole
 burst. Warren decides which runs can create a pod. Each simulated worker

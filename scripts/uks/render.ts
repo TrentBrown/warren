@@ -23,7 +23,7 @@ export const fixture = {
 	groups: { workers: { min: 2, max: 10 } },
 };
 
-export function readPlan(input: string, max: 3 | 10 = 10): typeof fixture {
+export function readPlan(input: string, max: 3 | 10 | 20 = 10): typeof fixture {
 	const plan: unknown = JSON.parse(input);
 	const expected = { cluster_id: fixture.cluster_id, groups: { workers: { min: 2, max } } };
 	check(isDeepStrictEqual(plan, expected), "expected the UKS mock plan");
@@ -60,6 +60,13 @@ const graph: Record<string, { resources: string[]; components?: string[] }> = {
 	},
 	"overlays/upcloud": { resources: ["../../base"], components: ["../../components/postgres"] },
 	"overlays/upcloud-rehearsal": { resources: ["../upcloud"] },
+};
+const burstGraph: typeof graph = {
+	"components/upcloud-burst": { resources: [] },
+	"overlays/upcloud-burst-rehearsal": {
+		resources: ["../upcloud-rehearsal"],
+		components: ["../../components/upcloud-burst"],
+	},
 };
 const overlay = z.strictObject({
 	apiVersion: z.string(),
@@ -101,8 +108,8 @@ export function checkAddonInputs(dir: string) {
 		regularFile(join(dir, file));
 }
 
-function stage(root: string, dir: string) {
-	for (const [name, expected] of Object.entries(graph)) {
+function stage(root: string, dir: string, inputs = graph) {
+	for (const [name, expected] of Object.entries(inputs)) {
 		const source = join(root, name);
 		const dest = join(dir, name);
 		const spec = overlay.parse(
@@ -139,14 +146,18 @@ function render(dir: string, command: string, args: string[], input = ""): Kuber
 export function renderExample(
 	plan: typeof fixture,
 	root = join(import.meta.dir, "../../deploy/k8s"),
+	profile: "normal" | "burst" = "normal",
 ) {
 	const dir = mkdtempSync(join(tmpdir(), "warren-rehearsal-"));
 	try {
-		stage(root, dir);
+		stage(root, dir, profile === "burst" ? { ...graph, ...burstGraph } : graph);
 		checkAddonInputs(join(import.meta.dir, "../../deploy/k8s/overlays/upcloud/addons"));
 		const application = render(dir, "kubectl", [
 			"kustomize",
-			join(dir, "overlays/upcloud-rehearsal"),
+			join(
+				dir,
+				profile === "burst" ? "overlays/upcloud-burst-rehearsal" : "overlays/upcloud-rehearsal",
+			),
 		]);
 		const addons = render(
 			dir,

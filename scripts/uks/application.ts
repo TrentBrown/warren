@@ -113,7 +113,10 @@ function storage(docs: KubernetesObject[], db: V1StatefulSet) {
 	credential(pg, "POSTGRES_DB", "postgres-credentials", "postgres-db");
 }
 
-export function inspectApplication(docs: KubernetesObject[]) {
+export function inspectApplication(
+	docs: KubernetesObject[],
+	profile: "normal" | "burst" = "normal",
+) {
 	checkSurface(docs);
 	resource(docs, "Namespace", "warren");
 	resource(docs, "Namespace", "warren-runs");
@@ -139,5 +142,6 @@ export function inspectApplication(docs: KubernetesObject[]) {
 		resource<V1ServiceAccount>(docs, "ServiceAccount", "warren", "warren"),
 		resource<V1Role>(docs, "Role", "warren-run-pods", "warren-runs"),
 		resource<V1RoleBinding>(docs, "RoleBinding", "warren-run-pods", "warren-runs"),
+		profile,
 	);
 }

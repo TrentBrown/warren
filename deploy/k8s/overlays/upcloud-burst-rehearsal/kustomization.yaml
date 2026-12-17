@@ -1,0 +1,5 @@
+# Synthetic image names and identity. Render locally only.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../upcloud-rehearsal]
+components: [../../components/upcloud-burst]

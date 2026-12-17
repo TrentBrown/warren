@@ -49,6 +49,7 @@ export function controlEnvironment(
 	sa: V1ServiceAccount,
 	role: V1Role,
 	binding: V1RoleBinding,
+	profile: "normal" | "burst",
 ) {
 	check(
 		spec.serviceAccountName === "warren" &&
@@ -117,14 +118,24 @@ export function controlEnvironment(
 		"callback configuration",
 	);
 	const caps = resolveAdmissionCaps(env);
+	const burst = profile === "burst";
+	const project = burst ? 20 : 3;
+	const pending = burst ? 25 : 20;
+	if (burst)
+		check(
+			env.WARREN_K8S_MEMORY_REQUEST_MIB === "4096" && env.WARREN_K8S_MEMORY_LIMIT_MIB === "4096",
+			"burst memory settings",
+		);
 	check(
 		env.WARREN_K8S_MAX_QUEUE_DEPTH === "50" &&
-			env.WARREN_K8S_MAX_PENDING_PODS === "20" &&
-			env.WARREN_K8S_MAX_PROJECT_CONCURRENCY === "3",
+			env.WARREN_K8S_MAX_PENDING_PODS === String(pending) &&
+			env.WARREN_K8S_MAX_PROJECT_CONCURRENCY === String(project),
 		"explicit UKS caps",
 	);
 	check(
-		caps.maxProjectConcurrency === 3 && caps.maxPendingPods === 20 && caps.maxQueueDepth === 50,
+		caps.maxProjectConcurrency === project &&
+			caps.maxPendingPods === pending &&
+			caps.maxQueueDepth === 50,
 		"Warren admission limits",
 	);
 	return env;
