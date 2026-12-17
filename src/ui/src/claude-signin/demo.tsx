@@ -57,6 +57,7 @@ export function Simulation() {
 	}, [phase]);
 
 	const active = phase.kind === "launcher" || phase.kind === "ready";
+	const finished = phase.kind === "closed" || phase.kind === "ready";
 	return (
 		<main className="mx-auto flex max-w-2xl flex-col gap-5 px-3.5 pt-6 pb-12 text-xs md:px-6">
 			<header className="flex flex-col gap-2">
@@ -83,16 +84,13 @@ export function Simulation() {
 					{phase.kind === "closed" && <p>Start a fresh demo to try again.</p>}
 				</div>
 				<div className="flex flex-wrap gap-2">
-					{phase.kind === "waiting" && (
-						<Button onClick={() => send({ kind: "sign-in" })}>Sign in</Button>
-					)}
-					{phase.kind === "waiting" || phase.kind === "launcher" ? (
-						<Button variant="outline" onClick={() => send({ kind: "cancel" })}>
-							Cancel
-						</Button>
-					) : (
-						<Button onClick={() => send({ kind: "restart" })}>New demo</Button>
-					)}
+					<Button disabled={phase.kind !== "waiting"} onClick={() => send({ kind: "sign-in" })}>
+						Sign in
+					</Button>
+					<Button variant="outline" disabled={finished} onClick={() => send({ kind: "cancel" })}>
+						Cancel
+					</Button>
+					{finished && <Button onClick={() => send({ kind: "restart" })}>New demo</Button>}
 				</div>
 			</section>
 			{phase.kind === "launcher" && (

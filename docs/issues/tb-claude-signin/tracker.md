@@ -32,3 +32,7 @@ The first commit gate found that Tailwind generated extra styles for the develop
 A reply made while waiting could be replayed after Sign in. A failing regression test reproduced readiness instead of the expected launcher state. The run sequence now names the fixture only. Sign in creates a unique in-memory attempt identity. The regression also rejects a result from a second launch for the same run. Nine Bun tests pass, including the new case.
 
 Updated the body and identifier typography and used the base surface token. The two Chromium checks and bundle-size guard passed. Include a separate bundle receipt with the next independent assessment.
+
+## Independent review, round 2
+
+Both reviewers accepted the earlier corrections. A double-click could cancel sign-in when Cancel replaced the first button. Chromium reproduced this at 53d41667. Keeping both buttons in order and disabling inactive controls passed the same double-click test at both viewport widths and in both themes.
