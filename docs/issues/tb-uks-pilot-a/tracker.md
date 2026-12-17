@@ -21,3 +21,6 @@ The design passed. The first specification review identified three missing accep
 ## Verification
 
 The first focused test failed without the new module. The focused suite subsequently passed, followed by the integrated offline preview and its 80 tests. No operator input or live test result is claimed.
+## Isolated verification
+
+The first GateReeve verification failed to start the locked provider in the nested scratch directory. Reproduced with a long TMPDIR. Resolving the provider socket relative to the private work directory passed the same real mock test, without leaving managed scratch. The CLI regression test now exercises a long path and checks the working and temporary directories.

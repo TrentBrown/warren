@@ -30,11 +30,16 @@ clean=(env -i "PATH=$PATH" "HOME=$work" "TMPDIR=$work" KUBECONFIG=/dev/null CHEC
 if [[ -n "${TF_CLI_CONFIG_FILE:-}" ]]; then
   clean+=("TF_CLI_CONFIG_FILE=$TF_CLI_CONFIG_FILE")
 fi
-tofu_cmd=("${clean[@]}" tofu "-chdir=$work")
-"${tofu_cmd[@]}" fmt -check -recursive
-"${tofu_cmd[@]}" init -backend=false -input=false -lockfile=readonly > /dev/null
-"${tofu_cmd[@]}" validate > /dev/null
-"${tofu_cmd[@]}" test -json -verbose > "$work/mock.jsonl"
+# Go provider sockets have a short path limit. Resolve them relative to
+# the private working directory, even when CI supplies a long TMPDIR.
+run_pilot_a_tofu() (
+  cd "$work"
+  "${clean[@]}" TMPDIR=. tofu "$@"
+)
+run_pilot_a_tofu fmt -check -recursive
+run_pilot_a_tofu init -backend=false -input=false -lockfile=readonly > /dev/null
+run_pilot_a_tofu validate > /dev/null
+run_pilot_a_tofu test -json -verbose > "$work/mock.jsonl"
 jq -es 'map(select(.type == "test_plan")) | if length == 1 and .[0]["@testrun"] == "pilot_a"
   then .[0].test_plan else error("expected only the Pilot A plan") end' "$work/mock.jsonl" |
   "${clean[@]}" bun --no-env-file scripts/uks/pilot-a.ts

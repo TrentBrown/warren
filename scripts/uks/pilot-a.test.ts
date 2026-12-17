@@ -129,7 +129,7 @@ test("pilot A checks real rendered flag, credential and inventory drift", () => 
 });
 
 test("standalone CLI rejects arguments, isolates tools and cleans up even on failure", () => {
-	const dir = mkdtempSync(join(tmpdir(), "pilot-a-test-"));
+	const dir = mkdtempSync(join(tmpdir(), "pilot-a-test-".repeat(9)));
 	const sentinel = "private-test";
 	const run = (...args: string[]) =>
 		spawnSync(cli, args, {
@@ -154,12 +154,13 @@ test("standalone CLI rejects arguments, isolates tools and cleans up even on fai
 set -eu
 test -z "\${TF_DATA_DIR-}\${TF_VAR_name-}\${TF_CLI_ARGS_test-}\${UPCLOUD_TOKEN-}"
 test "$KUBECONFIG" = /dev/null
-test "$HOME" = "\${1#-chdir=}"
+test "$HOME" = "$PWD"
+test "$TMPDIR" = .
 test ! -f "$HOME/input.auto.tfvars"
-case "$2" in
+case "$1" in
  fmt|validate) ;;
- init) test "$3 $4 $5" = "-backend=false -input=false -lockfile=readonly" ;;
- test) test "$3 $4" = "-json -verbose"
+ init) test "$2 $3 $4" = "-backend=false -input=false -lockfile=readonly" ;;
+ test) test "$2 $3" = "-json -verbose"
  cat <<'PLAN'
 ${JSON.stringify({ type: "test_plan", "@testrun": "pilot_a", test_plan: plan() })}
 PLAN
