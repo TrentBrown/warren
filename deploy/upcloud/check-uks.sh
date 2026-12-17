@@ -52,5 +52,6 @@ jq -e 'select(.type == "test_plan" and .["@testrun"] == "pilot") | .test_plan.ou
 for path in deploy/upcloud/uks/{terraform.tfvars,custom.auto.tfvars.json,terraform.tfstate,terraform.tfstate.backup,change.tfplan,live/addons.yaml}; do
   git check-ignore -v "$path"
 done
+deploy/upcloud/check-pilot-a.sh
 deploy/upcloud/check-overlay-render.sh
 bun test scripts/uks scripts/upcloud-scripts.test.ts scripts/render-upcloud-addons.test.ts
