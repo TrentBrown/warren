@@ -36,3 +36,15 @@
 - **Options:** Treat a 404 as permission to push or verify publication preconditions as a set.
 - **Decision:** Stop with zero registry writes. Package reads and verified visibility do not establish a writer window or immutable release evidence.
 - **Reversibility:** Repeat all checks under confirmed exclusive control if publication is authorized and the required access is available.
+
+## 6. Operating controls and storage
+
+- **Answered by:** human
+- **Decision:** The owner accepted the private limits and recovery responsibilities for planning only, then authorized directory encryption and encrypted archives in place of machine-wide checks. Keep the stop before provisioning.
+
+## 7. Rehearsal method
+
+- **Answered by:** agent
+- **Options:** Require disk status on two machines or exercise a protected Linux mount and a separate recipient-encrypted archive.
+- **Decision:** Use gocryptfs and age with disposable local test material. Require a mount check before access, authenticated recovery with independent keys and prior approval for any transfer. Keep live staging blocked on actual evidence.
+- **Reversibility:** Another verified directory and archive implementation can replace the tools after repeating the checks. No existing data is moved.

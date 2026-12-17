@@ -58,12 +58,28 @@ Do not reuse these observations as permission to push. Confirm the intended owne
 
 | Item | Result on 17 December |
 |---|---|
-| Profile and usage | A fresh draft pins the merged revision. Twelve values remain unset including six account-wide usage values. The visible subset cannot establish those values. Operator identity, network and usage are unconfirmed. |
-| State and recovery | Unverified. Confirm a dedicated encrypted single-writer state directory, owner, off-host backup and isolated restore references, recovery owner and teardown conditions. No live state created. |
-| Spend | Unverified. Require a named stop owner and a cent cap. Compare the three-worker projection including started hours, IP and disk charges, extras and cleanup reserve against it. |
-| Duration | Unverified. Separately compare wall minutes from first billable creation through planned stop plus cleanup against the approved maximum. Block if either limit is missing or exceeded. |
+| Profile and usage | The provisional draft pins the merged revision. The owner approved the limits and roles for planning. Three fields passed schema validation. Nine fields remain unset, including six account-wide usage values. Operator egress, network and usage remain unconfirmed. The draft predates directory verification and cannot be used for the kit. |
+| State and recovery | The owner accepted single-writer, stop and recovery responsibilities. Actual protected storage, recipient, key custody, off-host backup and isolated restore evidence remain unverified. Teardown requires separate approval. No live state created. |
+| Spend | Unverified. The owner accepted a cent cap for planning. Compare the three-worker projection including started hours, IP and disk charges, extras and cleanup reserve against it. |
+| Duration | Unverified. A planning limit and cleanup reserve were accepted. Separately compare wall minutes from first billable creation through planned stop plus cleanup against the approved maximum. Block if either limit is missing or exceeded. |
 | Kit and credentials | Draft preparation exited 1 at operator profile validation with no kit written. The two read-only credentials were used through private entry. No six-file runtime set was staged. Real prepare, check and probe remain unverified. |
 
-**Handling.** The draft and its parent passed resolved-path, ownership, single-link file and 0600/0700 mode checks outside the worktrees. The local command was `bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"`. Read clients used `python3 -I <client> <private-file-reference>` with values in memory. Arguments used file references, output was restricted to redacted results and raw account responses were not logged. No credential values, addresses, actual usage, recovery references or private settings were put into the patch or reviewer inputs. Recheck all six file permissions and locations on the real kit.
+### Encrypted directory and backup rehearsal · 17 December 2026 UTC
+
+**Local rehearsal passed. Real recovery remains unverified.** The owner approved protecting the private directory and encrypting archives before transfer. The [storage procedure](../../uks-protected-storage.md) supersedes the proposed whole-disk and FileVault checks. This amendment used no provider credentials, remote worker, Mac connection or file transfer. It changes the operator procedure only. The runtime remains pinned to the release above.
+
+With temporary copies of gocryptfs 2.6.1 and age 1.2.1, an unprivileged Linux session exercised the documented Bash checks using two disposable stores and throwaway keys. The sole test data was synthetic. The tests ran outside Git and used the repository's [pilot fixture](../../../scripts/uks/pilot-fixture.ts) and six dummy files.
+
+| Test | Observed result |
+|---|---|
+| Missing mount | The guard rejected the write before creating a marker, including after final unmount. |
+| Wrong store | A different encrypted source at the expected mount point failed. Substituting a different configuration at the same backing path also failed. Both used matching permissions. Neither created a marker. |
+| Intended store | The guarded marker write passed. The CLI accepted the synthetic profile, prepared the kit and passed local checks. Bun resolved temporary storage inside the mount. After unmount and remount the marker matched and the kit passed again. |
+| Recipient and archive | A recipient mismatch stopped creation. The wrong identity and truncated ciphertext both failed decryption. The truncated archive also failed the independent checksum comparison. No failed output was extracted. |
+| Restore | The first intact check rejected a checksum line with a filename field. After retaining just the digest, the complete rehearsal passed. The intact archive decrypted to private scratch space before extraction. The marker and multi-block binary matched byte for byte. The temporary mount was closed and disposable keys removed. |
+
+The local identity and recovery area were test substitutes on the same host. They cannot prove independent key access, actual destination protection, restore time or database recovery. Before staging a real draft, verify the operator's actual mount and backing store and re-create the inputs there. Before a go, obtain approval for a harmless off-host rehearsal and verify the actual isolated recovery path. Preserve the originals and block on failure. No existing inputs were moved.
+
+**Earlier handling.** The draft and its parent passed resolved-path, ownership, single-link file and 0600/0700 mode checks outside the worktrees. The local command was `bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"`. Read clients used `python3 -I <client> <private-file-reference>` with values in memory. Arguments used file references, output was restricted to redacted results and raw account responses were not logged. No credential values, addresses, actual usage, recovery references or private settings were put into the patch or reviewer inputs. Recheck all six file permissions and locations on the real kit.
 
 Follow the [operator guide](../../uks-readiness.md). Stop on budget risk, health failure, unexpected access or ambiguous work. Obtain separate approval before provisioning, jobs or teardown. Verify encrypted backups and checksums and exercise recovery on an isolated target with dispatch and delivery disabled. Preserve originals until recovery succeeds. Drain and reconcile before authorized teardown, then audit all zones including retained disks. Actual pulls, scheduling, scaling, running jobs and recovery remain untested.

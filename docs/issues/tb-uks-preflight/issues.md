@@ -36,7 +36,7 @@ Verify public Chicago UKS support, price and capacity including the third worker
 - **Depends on:** none
 - **PR:** #45
 
-Preserve the older evidence separately. Stage a fresh private Starter draft independently in an owner-only directory outside all checkouts. Verify the handling of credentials and private values across every channel. Prepare and check the real kit on confirmed inputs independently of the capacity verdict.
+Preserve the older evidence separately. Start independently with synthetic data only. Verify the intended encrypted mount and backing store before staging private data, including drafts. Require the guard to refuse both a missing mount and a different encrypted store at the same path without writing the marker. Without verified protection leave the existing draft unused, stage nothing real and block R3. Only after verification re-create the private Starter draft in that mount outside all checkouts. Verify the handling of credentials and private values across every channel. Prepare and check the real kit on confirmed inputs independently of the capacity verdict. Update the private storage procedure and test it locally with synthetic data. Require the actual encrypted mount, pre-transfer encryption, independent key custody and isolated recovery evidence under R3. Retain a no-go on any gap, even if the local rehearsal passes. No machine-wide encryption check.
 
 ## I-4 - Registry
 
