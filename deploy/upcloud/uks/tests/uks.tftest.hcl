@@ -188,10 +188,26 @@ run "smaller_starter" {
   expect_failures = [var.worker_groups]
 }
 
+run "old_starter" {
+  command = plan
+  variables {
+    worker_groups = { workers = { plan = "STARTER-4xCPU-8GB", min = 2, initial = 2, max = 3 } }
+  }
+  expect_failures = [var.worker_groups]
+}
+
+run "two_core_starter" {
+  command = plan
+  variables {
+    worker_groups = { workers = { plan = "STARTER-2xCPU-16GB", min = 2, initial = 2, max = 3 } }
+  }
+  expect_failures = [var.worker_groups]
+}
+
 run "suffixed_starter" {
   command = plan
   variables {
-    worker_groups = { workers = { plan = "STARTER-4xCPU-8GB-extra", min = 2, initial = 2, max = 3 } }
+    worker_groups = { workers = { plan = "STARTER-4xCPU-16GB-extra", min = 2, initial = 2, max = 3 } }
   }
   expect_failures = [var.worker_groups]
 }
@@ -199,7 +215,7 @@ run "suffixed_starter" {
 run "lowercase_starter" {
   command = plan
   variables {
-    worker_groups = { workers = { plan = "starter-4xcpu-8gb", min = 2, initial = 2, max = 3 } }
+    worker_groups = { workers = { plan = "starter-4xcpu-16gb", min = 2, initial = 2, max = 3 } }
   }
   expect_failures = [var.worker_groups]
 }
@@ -207,7 +223,7 @@ run "lowercase_starter" {
 run "malformed_starter" {
   command = plan
   variables {
-    worker_groups = { workers = { plan = "STARTER-4xCPU8GB", min = 2, initial = 2, max = 3 } }
+    worker_groups = { workers = { plan = "STARTER-4xCPU16GB", min = 2, initial = 2, max = 3 } }
   }
   expect_failures = [var.worker_groups]
 }
@@ -215,7 +231,7 @@ run "malformed_starter" {
 run "starter_zero" {
   command = plan
   variables {
-    worker_groups = { workers = { plan = "STARTER-4xCPU-8GB", min = 0, initial = 2, max = 3 } }
+    worker_groups = { workers = { plan = "STARTER-4xCPU-16GB", min = 0, initial = 2, max = 3 } }
   }
   expect_failures = [var.worker_groups]
 }
@@ -223,7 +239,7 @@ run "starter_zero" {
 run "starter_fractional" {
   command = plan
   variables {
-    worker_groups = { workers = { plan = "STARTER-4xCPU-8GB", min = 2, initial = 2.5, max = 3 } }
+    worker_groups = { workers = { plan = "STARTER-4xCPU-16GB", min = 2, initial = 2.5, max = 3 } }
   }
   expect_failures = [var.worker_groups]
 }
@@ -231,7 +247,7 @@ run "starter_fractional" {
 run "starter_inverted" {
   command = plan
   variables {
-    worker_groups = { workers = { plan = "STARTER-4xCPU-8GB", min = 2, initial = 3, max = 2 } }
+    worker_groups = { workers = { plan = "STARTER-4xCPU-16GB", min = 2, initial = 3, max = 2 } }
   }
   expect_failures = [var.worker_groups]
 }

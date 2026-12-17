@@ -1,6 +1,6 @@
 const limits = {
 	cores: 16,
-	memory: 28672,
+	memory: 53248, // 4096 MiB in use plus three 16 GiB workers
 	public_ipv4: 4,
 	managed_kubernetes: 2,
 	routers: 2,

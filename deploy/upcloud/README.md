@@ -1,8 +1,11 @@
 # Warren on UpCloud Managed Kubernetes (UKS)
 
 For the Chicago pilot follow the [pilot readiness guide](../../docs/uks-readiness.md).
-It uses two to three STARTER-4xCPU-8GB workers. The module accepts that exact
-Starter plan alongside the existing Cloud Native plans.
+It uses two to three `STARTER-4xCPU-16GB` workers in one group. The module accepts
+this exact Starter size alongside the existing Cloud Native plans. This change
+rejects `STARTER-4xCPU-8GB` inputs, including old kits. Prepare a fresh kit and
+repeat the pilot preflight for the merged revision. For existing infrastructure,
+review replacement and recovery separately before considering an upgrade.
 
 Start with the [OpenTofu module](uks/main.tf). It describes a router, a private DHCP network,
 a UKS cluster and its worker groups. Kustomize renders the add-ons separately.
