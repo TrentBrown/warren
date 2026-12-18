@@ -1,5 +1,7 @@
 # Warren on UpCloud Managed Kubernetes (UKS)
 
+For private, fixed two-worker development, start with the [offline synthetic profile](../../docs/uks-private-dev.md).
+
 For **infrastructure only**, start with [Pilot A](../../docs/uks-pilot-a.md).
 It keeps Warren on Playpen and exercises a separate mock plan without application secrets.
 
