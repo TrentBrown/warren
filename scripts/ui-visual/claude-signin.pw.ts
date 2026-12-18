@@ -91,6 +91,16 @@ test("rehearses sign-in without application traffic", async ({ page }) => {
 		await click("New demo");
 		await click("Cancel");
 		await expect(status).toContainText("cancelled");
+		// A short window can scroll back as the launcher closes. A repeated
+		// outcome click must not activate a different simulation control.
+		await page.setViewportSize({ width: 1440, height: 480 });
+		await click("New demo");
+		await click("Sign in");
+		await page.evaluate(() => window.scrollTo(0, 110));
+		await page.getByRole("button", { name: "Included subscription", exact: true }).dblclick();
+		await expect(status).toContainText("Simulated readiness confirmed");
+		await click("Simulate pod replacement");
+		await expect(status).toContainText("Run or pod changed");
 		expect(unexpected).toEqual([]);
 	} finally {
 		await server.close();
