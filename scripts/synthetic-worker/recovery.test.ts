@@ -226,3 +226,22 @@ for (const commitsAheadBase of [undefined, "other"]) {
 		expect((await f.repos.runs.require(row.id)).state).toBe("failed");
 	});
 }
+
+for (const [reason, patch] of Object.entries({
+	failure: { events: [{ kind: "reap_failed", payload: { step: "branch_push" } }] },
+	error: { stages: [{ stage: "branch_push", status: "ok", error: "failed" }, result.stages[1]] },
+	duplicate: { stages: [...result.stages, { stage: "branch_push", status: "skipped" }] },
+	dirty: { dirtyPaths: ["unexpected"] },
+})) {
+	test(`rejects contradictory success evidence: ${reason}`, async () => {
+		await using f = await setup();
+		const { worker, token, row } = await f.start();
+		const { attemptId } = await intent(worker, token);
+		await worker.callback(token, "finalize-result", undefined, {
+			version: 1,
+			attemptId,
+			result: { ...result, ...patch, prBranch: row.branch },
+		});
+		expect((await f.repos.runs.require(row.id)).state).toBe("failed");
+	});
+}

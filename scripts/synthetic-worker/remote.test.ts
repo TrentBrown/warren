@@ -120,6 +120,9 @@ async function run(mode: keyof typeof states) {
 		});
 		expect(steer.status).toBe(400);
 		expect(await repos.steers.countByRun(id)).toBe(0);
+		expect(await get("/runs")).toMatchObject({
+			runs: [{ id, runtimeBackend: "k8s", remoteFixture: true, projectId: null }],
+		});
 		const spec = api.current;
 		if (!spec) throw new Error("no worker");
 		const token = values(spec.spec?.containers[0]).WARREN_API_TOKEN ?? "";
@@ -137,6 +140,9 @@ async function run(mode: keyof typeof states) {
 		expect(
 			(await secureRequest(`${endpoint}/runs/${id}/inbox`, tls.cert, pod.secret, "GET")).status,
 		).toBe(403);
+		spec.status = { phase: "Pending" };
+		await remoteWorker.tick();
+		spec.status = { phase: "Running" };
 		const worker = await pod.launch(spec, endpoint);
 		const captured = pod.capture(worker, api);
 		if (mode === "wait") {
@@ -160,6 +166,7 @@ async function run(mode: keyof typeof states) {
 				runtimeBackend: "k8s",
 				state: states[mode],
 				workerUsage: { memory: "43Mi" },
+				workerPhase: "Running",
 			},
 		});
 		const atEnd = await repos.events.listByRun(id);

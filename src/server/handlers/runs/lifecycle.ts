@@ -232,7 +232,9 @@ async function projectRunsWithCaps(
 		return {
 			...projected,
 			maxCostUsd: fact?.maxCostUsd ?? null,
-			runtimeBackend: run.workerId === REMOTE_WORKER ? "k8s" : (fact?.runtimeBackend ?? null),
+			...(run.workerId === REMOTE_WORKER
+				? { remoteFixture: true, runtimeBackend: "k8s" }
+				: { runtimeBackend: fact?.runtimeBackend ?? null }),
 		};
 	});
 }

@@ -93,3 +93,14 @@ export function runCostLabel(row: RunRow): string {
 	if (row.costBasis === "subscription_estimate") return `~${formatCostUsd(row.costUsd)} est.`;
 	return formatCostUsd(row.costUsd);
 }
+
+/** A fixture has no project by design. Keep local missing-project labels intact. */
+export function inventoryProject(
+	row: RunRow,
+	projects: ReadonlyMap<string, string>,
+	missing = "deleted project",
+) {
+	if (row.remoteFixture) return "K8s fixture";
+	if (row.projectId === null) return missing;
+	return projectLabel(projects.get(row.projectId), row.projectId);
+}

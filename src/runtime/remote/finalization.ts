@@ -17,10 +17,14 @@ function success(
 		value.commitsAheadBase === "main" &&
 		value.prBranch === branch &&
 		!value.delivery &&
-		!value.stages.some((s) => s.status === "failed") &&
-		["branch_push", "commits_ahead"].every((stage) =>
-			value.stages.some((s) => s.stage === stage && s.status === "ok"),
-		)
+		!value.dirtyPaths?.length &&
+		!value.workspacePlansBody &&
+		Object.keys(value.artifacts).length === 0 &&
+		value.events.length === 0 &&
+		value.stages.length === 2 &&
+		value.stages[0]?.stage === "branch_push" &&
+		value.stages[1]?.stage === "commits_ahead" &&
+		value.stages.every((s) => s.status === "ok" && s.error === undefined)
 	);
 }
 

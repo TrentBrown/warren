@@ -87,6 +87,10 @@ export class RemoteWorker {
 	}
 	private async pin(row: RunRow, pod: V1Pod) {
 		const uid = this.identity.verifyPod(row, pod);
+		const phase = pod.status?.phase;
+		const known =
+			phase === "Running" || phase === "Pending" || phase === "Succeeded" || phase === "Failed";
+		await this.history.record("worker.phase", { phase: known ? phase : "Unknown" });
 		const d = descriptor(row);
 		const started = row.state === "queued" && pod.status?.phase === "Running";
 		if (d.uid && !started) return row;
@@ -144,8 +148,6 @@ export class RemoteWorker {
 	private async reconcile(row: RunRow, pod: V1Pod) {
 		const phase = pod.status?.phase;
 		const ended = phase === "Succeeded" || phase === "Failed";
-		const known = ended || phase === "Running" || phase === "Pending";
-		await this.history.record("worker.phase", { phase: known ? phase : "Unknown" });
 		if (!isTerminalRunState(row.state) && (phase === "Running" || ended))
 			await this.history.sample(this.api);
 		if (ended && !isTerminalRunState(row.state)) {

@@ -72,3 +72,42 @@ for (const c of cases.filter((x) => x.page.id === "run-detail")) {
 		});
 	});
 }
+
+for (const c of cases.filter((x) => x.page.id === "operations" || x.page.id === "runs")) {
+	test.describe(c.name, () => {
+		test.use({ viewport: c.size, colorScheme: c.theme });
+		test(`projectless fixture in ${c.page.id} ${c.viewport} ${c.theme}`, async ({ page }) => {
+			await page.route(/\/runs(?:\?.*)?$/, async (route) => {
+				if (route.request().isNavigationRequest()) return route.continue();
+				const response = await route.fetch();
+				const data = await response.json();
+				const row = data.runs[0];
+				await route.fulfill({
+					response,
+					json: {
+						...data,
+						total: 1,
+						runs: [
+							{
+								...row,
+								state: "queued",
+								startedAt: null,
+								endedAt: null,
+								projectId: null,
+								remoteFixture: true,
+								runtimeBackend: "k8s",
+								agentName: "warren-synthetic",
+								prompt: "Disposable Kubernetes fixture",
+								sandboxRunId: null,
+								sandboxId: null,
+							},
+						],
+					},
+				});
+			});
+			await openCase(page, c, fixture);
+			await expect(page.getByText(/K8s fixture/).first()).toBeAttached();
+			await expect(page.getByText(/deleted project|orphaned|awaiting admission/i)).toHaveCount(0);
+		});
+	});
+}

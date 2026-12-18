@@ -6,7 +6,7 @@ import {
 	InventoryRowCard,
 } from "@/components/ui/inventory-card.tsx";
 import { costNoteToneOf, stateCellOf, sublineOf } from "@/pages/runs/runs-card.helpers.ts";
-import { formatDuration, projectLabel, runCostLabel } from "@/pages/runs/runs-format.ts";
+import { formatDuration, inventoryProject, runCostLabel } from "@/pages/runs/runs-format.ts";
 
 /**
  * The mobile arm of the Runs inventory (warren-dea8 / pl-7e38 step 20):
@@ -55,11 +55,7 @@ export function RunsCardList({
 					key={row.id}
 					now={now}
 					row={row}
-					projectName={
-						row.projectId === null
-							? "deleted project"
-							: projectLabel(projectIndex.get(row.projectId), row.projectId)
-					}
+					projectName={inventoryProject(row, projectIndex)}
 				/>
 			))}
 		</InventoryCardList>
