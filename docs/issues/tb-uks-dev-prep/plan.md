@@ -14,11 +14,13 @@ Build an independent renderer and prepare image inputs without invoking a contai
 ## Steps
 
 - **P1.** Add static UKS example, image preparation, deterministic fixture and strict offline input handling under deploy/upcloud and scripts/uks. **Advances:** R1, R2.
-- **P2.** Render isolated namespaces, denial and allow rules, control and Postgres with dedicated storage and required secrets. **Advances:** R3, R4.
+- **P2.** Render isolated namespaces, denial and allow rules, control and Postgres with dedicated storage and required secrets. Require evidence of encryption and Retain reclaim policy on each actual Warren, PostgreSQL and run fixture volume before use. **Advances:** R3, R4.
 - **P3.** Add quota, scoped RBAC, fail-closed admission and explicit opt-in. Verify the enabled RBAC, quota and policy together accept a compliant Warren-built pod. Test locked and invalid cases offline. **Advances:** R2, R3, R5.
 - **P4.** Test production wiring, local fixture clone and invalid inputs. Document private access, deployment preconditions, recovery and remaining integration. **Advances:** R1, R2, R3, R4, R5, R6.
 
 - **P5.** Replace image-local fixture copies with one marked bare origin. Enforce the shared mounts and absolute path via admission, then verify tracked success mode, exact marker, clone, claim, receipt and denial behavior. **Advances:** R7.
+
+- **P6.** Isolate the retained run fixture on RWO, prepare a matching immutable main seed, disable PRs and test production finalize, reap and independent post-release checks of the retained claim directory, matching receipt for that run ID and sole commit parent equal to the immutable main SHA before opt-in. **Advances:** R2, R4, R6, R7.
 
 ## Verification
 

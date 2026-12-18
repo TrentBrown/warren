@@ -9,7 +9,7 @@
 
 - **Status:** implemented, review pending
 - **Estimate:** unknown
-- **Plan steps:** P1, P2, P3, P4, P5
+- **Plan steps:** P1, P2, P3, P4, P5, P6
 - **Rubric criteria:** R1, R2, R3, R4, R5, R6, R7
 - **Depends on:** none
 - **PR:** -
