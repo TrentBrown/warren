@@ -9,6 +9,8 @@ fi
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 revision=$(git rev-parse --verify 'HEAD^{commit}')
 mkdir -- "$1"
+# Only clean a directory this invocation successfully created.
+trap 'rm -rf -- "$1"' EXIT
 # The private parent guards the export. COPY must retain access for UID 1000.
 umask 022
 git archive "$revision" Dockerfile .dockerignore package.json bun.lock bunfig.toml tsconfig.json src \
@@ -26,4 +28,5 @@ DOCKER
 for file in Dockerfile deploy/docker/Dockerfile.workspace-init; do
   printf '\nUSER 1000:1000\n' >> "$1/$file"
 done
+trap - EXIT
 printf 'Prepared control and workspace-init inputs from %s\n' "$revision"

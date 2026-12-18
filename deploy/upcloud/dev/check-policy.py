@@ -5,7 +5,10 @@ import re
 import sys
 from copy import deepcopy
 
-from celpy import Environment, celtypes, json_to_cel
+if len(sys.argv) == 1:
+    from celpy import Environment, celtypes, json_to_cel
+else:
+    sys.exit("Policy check accepts no arguments")
 
 fixture = json.load(sys.stdin)
 (policy,) = (
@@ -86,6 +89,7 @@ if not accepts(pod) or accepts(pod, "other"):
     sys.exit("Unexpected admission for the standard pod or identity")
 
 for target, key, value in [
+    ("initContainers", "WARREN_SEED_MANIFEST", "/other/seeds.json"),
     ("containers", "WARREN_RUN_ID", "run_other"),
     ("containers", "WARREN_BRANCH", "main"),
     ("initContainers", "WARREN_BRANCH", "unrelated"),
@@ -98,6 +102,24 @@ for target, key, value in [
         sys.exit(f"Unexpected admission for changed {key}")
 
 changes = [
+    ("initContainers", {"env": [{"name": "WARREN_API_TOKEN", "value": "wrong"}]}),
+    ("initContainers", {"env": [{"name": "WARREN_API_URL", "value": "wrong"}]}),
+    (
+        "containers",
+        {"env": [{"name": "WARREN_SEED_MANIFEST", "value": "/seeds/seeds.json"}]},
+    ),
+    ("containers", {"env": [{"name": "WARREN_REPO_URL", "value": "/wrong"}]}),
+    ("initContainers", {"env": [pod["spec"]["containers"][0]["env"][0]]}),
+    (
+        "initContainers",
+        {
+            "volumeMounts": [
+                m
+                for m in pod["spec"]["initContainers"][0]["volumeMounts"]
+                if m["name"] != "seeds"
+            ]
+        },
+    ),
     ("containers", {"image": "other"}),
     (
         "containers",

@@ -53,4 +53,11 @@ export async function rehearsal(input: string, runId = "run_offline") {
 	};
 }
 
-if (import.meta.main) console.log(JSON.stringify(await rehearsal(await Bun.stdin.text())));
+if (import.meta.main) {
+	if (process.argv.length !== 2) {
+		console.error("Rehearsal accepts no arguments");
+		process.exitCode = 1;
+	} else {
+		console.log(JSON.stringify(await rehearsal(await Bun.stdin.text())));
+	}
+}

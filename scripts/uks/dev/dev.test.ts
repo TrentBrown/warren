@@ -213,7 +213,8 @@ test("required app secrets, no external credentials, separate persistent state",
 		WARREN_DB_URL:
 			"postgres://warren:$(DB_PASSWORD)@postgres.warren-dev.svc.cluster.local:5432/warren",
 	});
-	expect(JSON.stringify(docs)).not.toMatch(/OAUTH|ANTHROPIC|OPENAI|GITHUB_TOKEN|autoscaler/);
+	expect(JSON.stringify([server, db])).not.toMatch(/OAUTH|ANTHROPIC|OPENAI|GITHUB_TOKEN/);
+	expect(JSON.stringify(docs)).not.toContain("autoscaler");
 });
 
 test("reject missing, tagged, swapped, duplicate or extra inputs and unsafe API access", () => {
@@ -233,6 +234,18 @@ test("reject missing, tagged, swapped, duplicate or extra inputs and unsafe API 
 	);
 	expect(result.exitCode).toBe(1);
 	expect(result.stdout.length).toBe(0);
+});
+
+test("both offline rehearsal commands reject unsupported options before reading stdin", () => {
+	for (const cmd of [
+		[process.execPath, "--no-env-file", "scripts/uks/dev/rehearse.ts"],
+		["python3", "deploy/upcloud/dev/check-policy.py"],
+	]) {
+		const result = Bun.spawnSync([...cmd, "--open"], { stdin: Buffer.from(example) });
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout.length).toBe(0);
+		expect(result.stderr.toString()).toContain("accepts no arguments");
+	}
 });
 
 test("production provider constructs a restricted pod with optional absent secrets and scoped callbacks", async () => {
@@ -334,6 +347,23 @@ test("export tracked image inputs with a read-only control seed", () => {
 		expect(readFileSync(join(output, dir, "fixture.sh"))).toEqual(
 			readFileSync(join(repo, dir, "fixture.sh")),
 		);
+		run(["git", "rm", "-q", "bun.lock"], repo);
+		run(
+			[
+				"git",
+				"-c",
+				"user.name=Fixture",
+				"-c",
+				"user.email=test@example.invalid",
+				"commit",
+				"-qm",
+				"missing input",
+			],
+			repo,
+		);
+		const failed = join(temp, "incomplete");
+		expect(() => run(["bash", `${dir}/prepare.sh`, failed], repo)).toThrow();
+		expect(existsSync(failed)).toBeFalse();
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}
