@@ -60,6 +60,7 @@
 
 import { homedir } from "node:os";
 import { extractAgentEventEnvelope } from "../../core/event-envelope.ts";
+import type { OfflineSignIn } from "../../core/offline-signin.ts";
 import {
 	type AdapterRuntimeEvent,
 	type AgentRuntimeAdapter,
@@ -89,10 +90,7 @@ import {
 	withCrossUidKill,
 } from "./agent-uid-drop.ts";
 import { type FinalizeEntrypointDeps, runFinalizeEntrypoint } from "./finalize-entrypoint.ts";
-
-/* -------------------------------------------------------------------------- */
-/* Env — lives in `./agent-entrypoint-env.ts` (file-size ratchet, warren-cb93)  */
-/* -------------------------------------------------------------------------- */
+import { waitForOfflineSignIn } from "./offline-signin.ts";
 
 export type { AgentEntrypointEnv, AgentEnvSource } from "./agent-entrypoint-env.ts";
 export {
@@ -101,10 +99,6 @@ export {
 	parseAgentEntrypointEnv,
 	parseAgentFrontmatter,
 } from "./agent-entrypoint-env.ts";
-
-/* -------------------------------------------------------------------------- */
-/* Injectable deps                                                            */
-/* -------------------------------------------------------------------------- */
 
 /** The default adapter registry: warren's built-in runtime adapters. */
 const DEFAULT_ADAPTER_REGISTRY: { get(id: string): AgentRuntimeAdapter | undefined } = {
@@ -411,8 +405,11 @@ export const EXIT_FINALIZE_NOT_DELIVERED = 75;
  */
 export async function runAgentEntrypoint(
 	envSource: AgentEnvSource,
-	deps: AgentEntrypointDeps = {},
+	deps: AgentEntrypointDeps & { offlineSignIn?: OfflineSignIn } = {},
 ): Promise<number> {
+	if (deps.offlineSignIn !== undefined) {
+		return waitForOfflineSignIn(deps.offlineSignIn, envSource, deps.registerCancelSignal);
+	}
 	const log = deps.log ?? ((m: string) => console.error(m));
 	const env = parseAgentEntrypointEnv(envSource);
 	const result = await runAgent(env, deps);

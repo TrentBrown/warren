@@ -1,35 +1,38 @@
 # Try Claude sign-in offline
 
-Rehearse one trusted thread on a fresh Kubernetes worker. This development page uses synthetic data in browser memory. It has no access to a worker or account. Even a successful result leaves work stopped.
+Rehearse one trusted thread on a fresh simulated Kubernetes worker. The development page and the Kubernetes agent entrypoint exercise the same in-memory wait. The page uses its own double and sends no application requests. Neither path can sign in or start work. All names, results and times are synthetic.
 
 ## Run the demonstration
 
-Use a checkout with the UI dependencies installed. From the repository root, run `bun run ui:dev`. Open `/claude-signin.html` on the local address Vite prints. For example, use `http://localhost:5173/claude-signin.html` when Vite uses its default port. Leave the Warren backend off. The production build has no demonstration page.
+With the UI dependencies installed, run `bun run ui:dev` at the repository root. Open `/claude-signin.html` on the local address Vite prints. Leave the Warren backend off. The production build excludes this page.
 
-1. Find **Offline simulation**, **review-notes-1** and **Awaiting sign-in**. Check the pod name and UID.
-2. Select **Sign in**. The second panel represents a trusted launcher on your computer. Compare its target with the run above it. In a real design, you would interact directly with unmodified Claude Code inside that pod. Do not enter account details anywhere in Warren.
-3. Choose **Included subscription** to simulate positive evidence. Readiness lasts 30 seconds. There is no action to dispatch the thread.
-4. Select **New demo** for a new run and pod. Try the other outcomes below. Reloading discards the whole simulation and restarts its numbering.
+1. Find **Offline simulation**, **review-notes-1** and **Awaiting sign-in**. Check the pod name and UID. The one-minute wait starts when the worker is claimed.
+2. Select **Sign in**. In **Simulated trusted local launcher**, check the operator, run, cluster, namespace, pod, UID, container and UTC expiry. Cancel if anything differs. Do not enter account details in Warren.
+3. Select **Confirm handoff** once. Only now do the synthetic outcomes appear. In a future approved implementation you would interact directly with unmodified Claude Code on that worker outside Warren.
+4. Select **Included subscription**. This fixture asserts successful authentication, eligibility, included capacity and exclusion of paid fallback together. Readiness lasts at most 30 seconds. Work stays stopped.
+5. Select **New demo** for a different run and pod. Reloading discards the exercise and restarts its display numbering. The new worker cannot accept an earlier confirmation or reply.
 
 | Try | Expected result |
 |---|---|
-| Cancel before or during sign-in | The attempt ends. |
-| Leave the launcher unanswered for 60 seconds | The attempt times out. |
-| Select **No subscription** or **Unclear subscription** | Warren cannot confirm included use and stops. |
+| Cancel before confirmation, in the launcher or while ready | The worker is released. |
+| Wait 60 seconds from initialization before submitting a result | The handoff times out, even if you just confirmed it. |
+| Select **Signed in only**, **No subscription** or **Unclear subscription** | Included use is unverified and the attempt ends. |
+| Select **Unclear billing** or **Paid fallback possible** | The attempt ends because Warren cannot rule out charges. |
 | Select **Expired sign-in** or let readiness expire | Warren reports expiry. |
-| Select **Simulate pod replacement** in the launcher or while ready | The UID changes under the same pod name. Warren invalidates the attempt. |
+| Select **Simulate pod replacement** or **Simulate worker loss** | A changed UID under the same name or loss of observation invalidates the attempt, including readiness. |
 
-The time limits illustrate the flow. They say nothing about provider session lifetimes. Run `bun test src/ui/src/claude-signin` for wrong-run, wrong-pod, replay and deadline cases. With Chromium installed, run `bun run check:ui-visual --build claude-signin.pw.ts` for the rendered checks.
+## Exercise the worker boundary
+
+Run `bun test src/core/offline-signin.test.ts src/runtime/k8s/agent-entrypoint src/ui/src/claude-signin`. With Chromium installed, run `bun run check:ui-visual --build claude-signin.pw.ts` for rendered checks.
+
+The [entrypoint tests](../src/runtime/k8s/agent-entrypoint.offline-signin.test.ts) pass an optional `offlineSignIn` double to [runAgentEntrypoint](../src/runtime/k8s/agent-entrypoint.ts). No environment flag, HTTP route or deployment selects it. Without that dependency the existing agent path is unchanged. The exercise rejects a missing or different run, another runtime or a second claim. It waits before reading prompts or callback credentials, draining the inbox, preparing the agent workspace, spawning an agent, emitting events or collecting artifacts. It exits nonzero on termination, even after simulated readiness. The earlier Kubernetes workspace init container is outside this test.
+
+The [lifecycle](../src/core/offline-signin.ts) compares the current simulated operator and worker with the fixed target at each step. Confirmation and the resulting launcher each require the original in-memory object for that phase. A copied object, old reply or duplicate click cannot grant or extend readiness. Cancellation, signal, loss, replacement, timeout and refusal close the double. This releases only in-memory resources. No pod is created or deleted.
 
 ## What remains blocked
 
-The simulated launcher receives the run, pod name, UID and attempt. It returns that binding and one of three results for ready, unconfirmed subscription or expired sign-in. Both panels run in the same page. Nothing authenticates a person or proves eligibility.
+- **Native interaction.** Anthropic's [CLI reference](https://code.claude.com/docs/en/cli-reference) documents native sign-in and authentication status. It does not establish a trusted handoff from Warren to one native sign-in process in a specific pod. A future proposal must verify the installation, origin and operator independently, recheck the live target and expiry, and restrict interaction to that process. No general shell or browser terminal. Login links, codes, terminal traffic, credentials and session state must stay outside Warren, logs and artifacts.
+- **Permission and billing.** Review Anthropic's [hosting and credential rules](https://code.claude.com/docs/en/legal-and-compliance) for the exact workload. Direct operator sign-in to an unmodified binary is distinct from offering account login in Warren. [Authentication methods](https://code.claude.com/docs/en/authentication) can have different billing paths. Login status does not establish included capacity, authorization for this workload or prevention of paid fallback through expiry and exhaustion. No supported proof of those guarantees was identified here. Stop if any remains unresolved.
+- **Isolation and cleanup.** Require a fresh isolated worker with no inherited credentials or shared session state. Prove revocation and cleanup on cancellation, timeout, replacement, loss and crashes before approving live use. Do not pool, retry automatically or reuse the worker.
 
-A real design needs separate decisions and authorization.
-
-- **Browser to local helper.** Establish how a trusted installation verifies Warren's origin, the operator and a single-use request. Require explicit confirmation of the cluster, namespace, run, pod UID and container. Reject replay, replacement and stale results. The simulation implements no browser bridge.
-- **Direct native interaction.** Restrict the connection to the intended Claude Code process in the selected worker. Keep the provider's native choices intact. Keep login links, codes, terminal traffic, credentials and session state out of Warren, its logs and its artifacts. A general shell is outside the design.
-- **Worker lifecycle.** The [current entry point](../src/runtime/k8s/agent-entrypoint.ts) prepares and starts work. A real design would need a separate waiting phase before work, identity checks at each transition and confirmed cleanup on cancellation, timeout, replacement or loss. No pooling, automatic retry or state reuse.
-- **Eligibility and billing.** Resolve whether the provider permits this hosting model, direct sign-in and intended workload. Require reliable evidence of the intended subscription, included capacity and exclusion of paid fallback through expiry or exhaustion. If permission or proof is missing, stop. A sign-in result alone cannot authorize a job.
-
-[Provider policy #50](https://github.com/TrentBrown/warren/issues/50) and [the proposed live pilot #51](https://github.com/TrentBrown/warren/issues/51) remain separate.
+Live sign-in and dispatch require separate approval. [Provider policy #50](https://github.com/TrentBrown/warren/issues/50) and [the proposed live pilot #51](https://github.com/TrentBrown/warren/issues/51) remain separate.
