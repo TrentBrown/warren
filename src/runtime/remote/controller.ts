@@ -6,35 +6,18 @@ import type { Repos } from "../../db/repos/index.ts";
 import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
-import { parseFinalizeResultEnvelope } from "../k8s/finalize-wire.ts";
 import type { WorkerApi } from "./client.ts";
+import { WorkerFinalization } from "./finalization.ts";
 import { WorkerHistory } from "./history.ts";
 import { type Descriptor, descriptor, WorkerIdentity } from "./identity.ts";
 import { branchFor, workerPod } from "./pod.ts";
 import { binding, type RemoteConfig } from "./profile.ts";
 
-function success(
-	value: ReturnType<typeof parseFinalizeResultEnvelope>["result"],
-	branch: string | null,
-) {
-	return (
-		value.pushed &&
-		!value.emptyPush &&
-		!value.dirty &&
-		value.commitsAhead === 1 &&
-		value.prBranch === branch &&
-		!value.delivery &&
-		!value.stages.some((s) => s.status === "failed") &&
-		["branch_push", "commits_ahead"].every((stage) =>
-			value.stages.some((s) => s.stage === stage && s.status === "ok"),
-		)
-	);
-}
-
 export class RemoteWorker {
 	readonly id: string;
 	private readonly identity: WorkerIdentity;
 	private readonly history: WorkerHistory;
+	private readonly finalization: WorkerFinalization;
 	private tail: Promise<unknown> = Promise.resolve();
 	constructor(
 		private readonly config: RemoteConfig,
@@ -45,6 +28,9 @@ export class RemoteWorker {
 		this.id = config.contract.runId;
 		this.identity = new WorkerIdentity(config);
 		this.history = new WorkerHistory(this.id, repos, broker);
+		this.finalization = new WorkerFinalization(this.history, (row, patch) =>
+			this.change(row, patch),
+		);
 	}
 	get available() {
 		return this.config.admit === true;
@@ -172,10 +158,11 @@ export class RemoteWorker {
 			const row = await this.liveWorker(token);
 			if (route === "inbox") return { messages: [] };
 			const d = descriptor(row);
-			if (route === "finalize-intent" && exit !== undefined) return this.intent(row, d, exit);
+			if (route === "finalize-intent" && exit !== undefined)
+				return this.finalization.intent(row, d, exit);
 			if (route !== "finalize-result" || d.exit === undefined)
 				throw new ValidationError("Missing worker intent");
-			return this.result(row, d, body);
+			return this.finalization.result(row, d, body);
 		});
 	}
 	private async liveWorker(token: string) {
@@ -191,40 +178,5 @@ export class RemoteWorker {
 			throw new ValidationError("Worker unavailable");
 		row = await this.pin(row, pod);
 		return row;
-	}
-	private async intent(row: RunRow, d: Descriptor, exit: number) {
-		if (!Number.isInteger(exit) || exit < 0 || exit > 255)
-			throw new ValidationError("Invalid worker exit");
-		if (d.exit !== undefined && d.exit !== exit) throw new ValidationError("Worker exit changed");
-		if (d.exit === undefined)
-			await this.change(row, {
-				renderedAgentJson: { ...d, exit },
-				agentEndedAt: new Date().toISOString(),
-			});
-		return {
-			intent: {
-				version: 1,
-				attemptId: d.attempt,
-				branch: row.branch,
-				baseBranch: "main",
-				push: exit === 0,
-				artifacts: [],
-				commit: [],
-			},
-		};
-	}
-	private async result(row: RunRow, d: Descriptor, body: unknown) {
-		const envelope = parseFinalizeResultEnvelope(body);
-		if (envelope.attemptId !== d.attempt) throw new ValidationError("Stale result");
-		const ok = d.exit === 0 && success(envelope.result, row.branch);
-		await this.change(row, {
-			renderedAgentJson: { ...d, accepted: true },
-			state: ok ? "succeeded" : "failed",
-			endedAt: new Date().toISOString(),
-			failureReason: ok ? null : "finalize_failed",
-			commitsAhead: ok ? 1 : null,
-		});
-		await this.history.record("worker.result", { accepted: true, success: ok }, true);
-		return { outcome: "accepted" };
 	}
 }
