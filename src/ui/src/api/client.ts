@@ -339,6 +339,11 @@ export const runsApi = {
 				...(signal ? { signal } : {}),
 			})
 		).run,
+	createFixture: (runId: string) =>
+		request<SpawnRunResponse>("/runs", {
+			method: "POST",
+			body: { placement: "kubernetes", runId },
+		}),
 	create: (input: CreateRunInput) =>
 		request<SpawnRunResponse>("/runs", { method: "POST", body: input }),
 	steer: (id: string, input: { body: string }) =>

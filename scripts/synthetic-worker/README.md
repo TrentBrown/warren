@@ -1,5 +1,7 @@
 # Exercise the pod lifecycle offline
 
+For a local Warren with one opt-in worker, see the [external worker guide](../../docs/external-worker.md). That separate contract uses a pinned private HTTPS callback and immutable fixture base. The tests below also cover the original internal HTTP contract.
+
 From a Warren checkout with the pinned Bun version, Git, and the locked root dependencies installed, run this on Linux.
 
 ```sh

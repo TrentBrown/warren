@@ -16,6 +16,7 @@ export interface InstanceAdmissionFacts {
 
 export interface InstanceFactsResponse {
 	version: string;
+	remoteFixture?: string;
 	runtime: "local" | "docker" | "k8s";
 	authMode: "token" | "public";
 	dbBackend?: "sqlite" | "postgres" | null;

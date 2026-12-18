@@ -1,3 +1,5 @@
+import { StateTransitionError } from "../../../core/errors.ts";
+import { REMOTE_WORKER } from "../../../db/repos/runs-remote.ts";
 import { type CancelReap, cancelRun, pollRunInbox, reapRun } from "../../../runs/index.ts";
 import type { RuntimeProvider } from "../../../runtime/contract.ts";
 import { listRunSteers, sendSteer } from "../../../steers/service.ts";
@@ -96,6 +98,11 @@ export function cancelRunHandler(deps: ServerDeps): RouteHandler {
 		const id = requireParam(ctx, "id");
 		const body = await readJsonBodyOrEmpty(ctx);
 		const reason = body !== null ? optionalString(body, "reason") : undefined;
+		if ((await deps.repos.runs.require(id)).workerId === REMOTE_WORKER) {
+			if (!deps.remoteWorker)
+				throw new StateTransitionError("Restore the remote worker profile to cancel");
+			return jsonResponse(200, await deps.remoteWorker.cancel(id));
+		}
 		const result = await cancelRun({
 			runId: id,
 			repos: deps.repos,

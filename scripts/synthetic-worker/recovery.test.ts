@@ -1,0 +1,173 @@
+import { expect, test } from "bun:test";
+import { createRepos } from "../../src/db/repos/index.ts";
+import { withDb } from "../../src/db/testing.ts";
+import { RunEventBroker } from "../../src/runs/events.ts";
+import { FakeProvider } from "../../src/runtime/fake/fake-provider.ts";
+import { RemoteWorker } from "../../src/runtime/remote/controller.ts";
+import { bootBridges } from "../../src/server/bridges.ts";
+import { ExternalApi, testConfig, values } from "./test/external.ts";
+
+async function setup() {
+	const handle = await withDb();
+	const repos = createRepos(handle.db),
+		broker = new RunEventBroker(),
+		api = new ExternalApi(),
+		config = testConfig();
+	const owner = () => new RemoteWorker(config, repos, broker, api);
+	const start = async () => {
+		const worker = owner();
+		const row = await worker.dispatch(worker.id);
+		const token = values(api.current?.spec?.containers[0]).WARREN_API_TOKEN ?? "";
+		return { row, token, worker };
+	};
+	return {
+		repos,
+		broker,
+		api,
+		config,
+		owner,
+		start,
+		async [Symbol.asyncDispose]() {
+			await handle.close();
+		},
+	};
+}
+test("keeps uncertain create durable across restart, outage and relock", async () => {
+	await using f = await setup();
+	f.api.lostResponse = true;
+	const { row } = await f.start();
+	f.api.outage = true;
+	const next = f.owner();
+	await next.tick();
+	expect((await next.dispatch(row.id)).id).toBe(row.id);
+	expect(f.api.created).toBe(1);
+	const provider = new FakeProvider();
+	const { registry, resumed } = await bootBridges({
+		repos: f.repos,
+		broker: f.broker,
+		runtimeProvider: provider,
+	});
+	expect(resumed).toHaveLength(0);
+	expect(provider.calls).toHaveLength(0);
+	await registry.stopAll();
+	f.config.admit = undefined;
+	await expect(f.owner().dispatch(row.id)).rejects.toThrow("locked");
+	f.api.outage = false;
+	await f.owner().tick();
+	expect((await f.repos.runs.require(row.id)).state).toBe("running");
+	f.api.current = null;
+	await f.owner().tick();
+	expect((await f.repos.runs.require(row.id)).reapedAt).toBeNull();
+	f.config.admit = true;
+	f.config.contract.runId = "run_000000000000";
+	await expect(f.owner().dispatch(f.config.contract.runId)).rejects.toThrow("previous");
+	expect(f.api.created).toBe(1);
+});
+
+test("refuses identity drift and retries cleanup only against the bound UID", async () => {
+	await using f = await setup();
+	const { row, worker } = await f.start();
+	await worker.tick();
+	const pod = f.api.current;
+	if (!pod?.metadata) throw new Error("missing pod");
+	pod.metadata.uid = "replacement";
+	await worker.cancel(row.id);
+	expect(f.api.removed).toBe(0);
+	expect((await f.repos.runs.require(row.id)).reapedAt).toBeNull();
+	pod.metadata.uid = "original";
+	f.config.apiIp = "10.1.1.1";
+	await f.owner().tick();
+	expect(f.api.removed).toBe(0);
+	f.config.apiIp = "10.0.0.7";
+	await f.owner().tick();
+	await f.owner().tick();
+	expect(f.api.removed).toBe(1);
+	expect((await f.repos.runs.require(row.id)).reapedAt).toBeTruthy();
+});
+
+test("fails a confirmed init failure without posting or fabricating measurements", async () => {
+	await using f = await setup();
+	const { row, worker } = await f.start();
+	if (!f.api.current) throw new Error();
+	f.api.current.status = { phase: "Failed" };
+	f.api.metrics = async () => {
+		throw new Error("not installed");
+	};
+	f.api.output.push('{"kind":"text","origin":"warren","payload":{"text":"private"}}');
+	await worker.tick();
+	expect(await f.repos.runs.require(row.id)).toMatchObject({
+		state: "failed",
+		failureReason: "finalize_unposted",
+	});
+	const events = await f.repos.events.listByRun(row.id);
+	expect(events.find((e) => e.kind === "worker.resources")?.payloadJson).toMatchObject({
+		usage: null,
+	});
+	expect(JSON.stringify(events)).not.toContain("private");
+	expect(f.api.removed).toBe(1);
+});
+
+const result = {
+	pushed: true,
+	emptyPush: false,
+	dirty: false,
+	commitsAhead: 1,
+	artifacts: {},
+	events: [],
+	stages: [
+		{ stage: "branch_push", status: "ok" },
+		{ stage: "commits_ahead", status: "ok" },
+	],
+};
+async function intent(worker: RemoteWorker, token: string) {
+	const response = await worker.callback(token, "finalize-intent", 0);
+	if (!("intent" in response)) throw new Error();
+	return response.intent;
+}
+test("recovers one intent and rejects stale, conflicting and duplicate results", async () => {
+	await using f = await setup();
+	const { worker, token, row } = await f.start();
+	const before = await intent(worker, token);
+	const restarted = f.owner();
+	expect(await intent(restarted, token)).toEqual(before);
+	await expect(restarted.callback(token, "finalize-intent", 42)).rejects.toThrow("changed");
+	const envelope = {
+		version: 1,
+		attemptId: before.attemptId,
+		result: { ...result, prBranch: row.branch },
+	};
+	const post = (attemptId: string) =>
+		restarted.callback(token, "finalize-result", undefined, { ...envelope, attemptId });
+	await expect(post("stale")).rejects.toThrow("Stale");
+	const both = await Promise.allSettled([post(before.attemptId), post(before.attemptId)]);
+	expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+	expect((await f.repos.runs.require(row.id)).state).toBe("succeeded");
+	expect((await worker.cancel(row.id)).alreadyTerminal).toBe(true);
+	expect(
+		(await f.repos.events.listByRun(row.id)).filter((e) => e.kind === "worker.result"),
+	).toHaveLength(1);
+});
+
+test("refuses to cancel after granting a fixture push", async () => {
+	await using f = await setup();
+	const { worker, token, row } = await f.start();
+	const { attemptId } = await intent(worker, token);
+	await expect(worker.cancel(row.id)).rejects.toThrow("push authorized");
+	expect(attemptId).toBeTruthy();
+});
+test("cancels before intent and rejects a late result", async () => {
+	await using f = await setup();
+	const { worker, token, row } = await f.start();
+	const attemptId = "late";
+	const old = await f.repos.runs.require(row.id);
+	f.api.outage = true;
+	await worker.cancel(row.id);
+	expect(await f.repos.runs.remoteChange(old, { state: "succeeded" })).toBeUndefined();
+	await expect(
+		worker.callback(token, "finalize-result", undefined, { version: 1, attemptId, result }),
+	).rejects.toThrow("Invalid");
+	expect((await f.repos.runs.require(row.id)).state).toBe("cancelled");
+	f.api.outage = false;
+	await f.owner().tick();
+	expect(f.api.removed).toBe(1);
+});

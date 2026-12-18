@@ -119,6 +119,7 @@ function stateDotClass(state: RunRow["state"]): string {
 /** Re-run / continue dispatch navigation (terminal runs only). */
 function DispatchFromRunButtons({ run }: { run: RunRow }) {
 	const navigate = useNavigate();
+	if (run.remoteFixture) return null;
 	const base = {
 		agent: run.agentName,
 		project: run.projectId ?? undefined,
@@ -439,7 +440,11 @@ export function RunDetailPage() {
 					</div>
 					<OperatorOnly>
 						<div className="order-4 md:order-none">
-							<SteerForm runId={r.id} disabled={isTerminal} />
+							{r.remoteFixture ? (
+								<p>Kubernetes fixture · Steering unavailable</p>
+							) : (
+								<SteerForm runId={r.id} disabled={isTerminal} />
+							)}
 						</div>
 					</OperatorOnly>
 					<details className="group order-5 md:hidden">

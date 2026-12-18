@@ -1,0 +1,76 @@
+import type { V1Pod } from "@kubernetes/client-node";
+import { DEFAULT_RUNTIME_ID } from "../../registry/schema.ts";
+import { podNameForRun } from "../k8s/pod-name.ts";
+import type { WorkerContract } from "./profile.ts";
+
+export const namespace = "warren-external-workers";
+export const callbackPort = 8443;
+export const branchFor = (id: string) => `warren/${id}`;
+export const fixture = "/fixtures/warren.git";
+export function workerPod(c: WorkerContract, token: string): V1Pod {
+	const common = {
+		WARREN_RUN_ID: c.runId,
+		WARREN_WORKSPACE_PATH: "/workspace",
+		WARREN_BASE_BRANCH: "main",
+		WARREN_BRANCH: branchFor(c.runId),
+		GIT_ALLOW_PROTOCOL: "file",
+		GIT_TERMINAL_PROMPT: "0",
+	};
+	function container(init: boolean, vars: Record<string, string>) {
+		return {
+			name: init ? "workspace-init" : "agent",
+			image: init ? c.init : c.worker,
+			imagePullPolicy: "Always",
+			command: ["bun", "run", init ? "workspace:init" : "agent:run"],
+			env: Object.entries({ ...common, ...vars }).map(([name, value]) => ({ name, value })),
+			securityContext: {
+				runAsUser: 1000,
+				runAsGroup: 1000,
+				runAsNonRoot: true,
+				allowPrivilegeEscalation: false,
+				capabilities: { drop: ["ALL"] },
+			},
+			resources: {
+				requests: { cpu: "250m", memory: "256Mi", "ephemeral-storage": "256Mi" },
+				limits: { cpu: "1", memory: "1Gi", "ephemeral-storage": "2Gi" },
+			},
+			volumeMounts: [
+				{ name: "workspace", mountPath: "/workspace" },
+				{ name: "fixture", mountPath: "/fixtures", readOnly: init },
+			],
+		};
+	}
+	return {
+		apiVersion: "v1",
+		kind: "Pod",
+		metadata: { namespace, name: podNameForRun(c.runId), labels: { "warren.io/run-id": c.runId } },
+		spec: {
+			serviceAccountName: "default",
+			automountServiceAccountToken: false,
+			enableServiceLinks: false,
+			restartPolicy: "Never",
+			activeDeadlineSeconds: 600,
+			dnsPolicy: "None",
+			dnsConfig: { nameservers: ["127.0.0.1"] },
+			securityContext: { seccompProfile: { type: "RuntimeDefault" }, fsGroup: 1000 },
+			volumes: [
+				{ name: "workspace", emptyDir: { sizeLimit: "1Gi" } },
+				{ name: "fixture", persistentVolumeClaim: { claimName: "fixture" } },
+			],
+			initContainers: [container(true, { WARREN_REPO_URL: fixture })],
+			containers: [
+				container(false, {
+					WARREN_AGENT_RUNTIME: DEFAULT_RUNTIME_ID,
+					WARREN_API_TOKEN: token,
+					WARREN_API_URL: `https://${c.callbackIp}:${callbackPort}`,
+					WARREN_CALLBACK_CA: c.callbackCa,
+					WARREN_FIXTURE_BASE: c.base,
+					GIT_AUTHOR_NAME: "Synthetic",
+					GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+					GIT_COMMITTER_NAME: "Synthetic",
+					GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+				}),
+			],
+		},
+	};
+}

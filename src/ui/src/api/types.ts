@@ -84,13 +84,10 @@ export interface RefreshProjectResponse {
 }
 
 export interface RunRow {
+	remoteFixture?: boolean;
 	id: string;
 	agentName: string;
-	/**
-	 * Null when the project was deleted after the run was created
-	 * (warren-5f19). The FK is `ON DELETE SET NULL`, so run history
-	 * survives a project delete as orphan rows.
-	 */
+	/** Null for projectless runs, including isolated Kubernetes fixtures. */
 	projectId: string | null;
 	/** Internal runtime handles, named for burrow but populated by
 	 * whichever runtime dispatched the run (warren-0965): burrow

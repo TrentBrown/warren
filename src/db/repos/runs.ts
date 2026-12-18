@@ -40,6 +40,7 @@ import {
 	listForAnalytics,
 	listWithUnresolvedPr,
 } from "./runs-queries.ts";
+import { pendingWorker, remoteChange } from "./runs-remote.ts";
 import { markAgentEnded, markReaped, markWorkspaceReady } from "./runs-stage.ts";
 import { countNonTerminal, countNonTerminalAutomatic } from "./runs-stats.ts";
 import { clearBurrowIdForWorkspace } from "./runs-workspace.ts";
@@ -87,6 +88,13 @@ export class RunsRepo {
 		return this.adapter.schema.runs;
 	}
 
+	remoteChange(row: RunRow, patch: Parameters<typeof remoteChange>[2]) {
+		return remoteChange(this.adapter, row, patch);
+	}
+	pendingWorker() {
+		return pendingWorker(this.adapter);
+	}
+
 	async create(input: CreateRunInput): Promise<RunRow> {
 		const { costBasis = "api" } = input;
 		const row: RunRow = {
@@ -114,7 +122,7 @@ export class RunsRepo {
 			trigger: input.trigger,
 			prUrl: null,
 			targetBranch: input.targetBranch ?? null,
-			branch: null,
+			branch: input.branch ?? null,
 			ref: input.ref ?? null,
 			baseCommit: input.baseCommit ?? null,
 			provider: input.provider ?? null,

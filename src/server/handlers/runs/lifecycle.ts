@@ -1,5 +1,6 @@
 import { ValidationError } from "../../../core/errors.ts";
 import type { DispatchFacts } from "../../../db/repos/dispatch-context.ts";
+import { REMOTE_WORKER } from "../../../db/repos/runs-remote.ts";
 import { readProviderFrontmatter } from "../../../registry/index.ts";
 import type { RunRow } from "../../../runs/index.ts";
 import {
@@ -230,7 +231,7 @@ async function projectRunsWithCaps(
 		return {
 			...projected,
 			maxCostUsd: fact?.maxCostUsd ?? null,
-			runtimeBackend: fact?.runtimeBackend ?? null,
+			runtimeBackend: run.workerId === REMOTE_WORKER ? "k8s" : (fact?.runtimeBackend ?? null),
 		};
 	});
 }
@@ -292,7 +293,11 @@ export function getRunHandler(deps: ServerDeps): RouteHandler {
 		if (!isPublicOnly(ctx.actor)) {
 			const fact = await deps.repos.dispatchContext.getByRunId(id);
 			return jsonResponse(200, {
-				run: { ...projectRun(run, ctx.actor), maxCostUsd: fact?.maxCostUsd ?? null },
+				run: {
+					...projectRun(run, ctx.actor),
+					...(run.workerId === REMOTE_WORKER ? { runtimeBackend: "k8s", remoteFixture: true } : {}),
+					maxCostUsd: fact?.maxCostUsd ?? null,
+				},
 			});
 		}
 		// warren-7d84: detail GETs wrap the resource, matching POST /runs

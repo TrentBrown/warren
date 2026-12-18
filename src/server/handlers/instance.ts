@@ -44,8 +44,17 @@ export function instanceFactsHandler(
 		});
 		// Body varies with Authorization; Vary keeps a shared cache from
 		// serving the operator body to an anonymous visitor.
-		return jsonResponse(200, isPublicOnly(ctx.actor) ? publicInstanceFacts(facts) : facts, {
-			headers: { vary: "Authorization" },
-		});
+		return jsonResponse(
+			200,
+			isPublicOnly(ctx.actor)
+				? publicInstanceFacts(facts)
+				: {
+						...facts,
+						...(deps.remoteWorker?.available ? { remoteFixture: deps.remoteWorker.id } : {}),
+					},
+			{
+				headers: { vary: "Authorization" },
+			},
+		);
 	};
 }
