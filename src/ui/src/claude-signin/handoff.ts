@@ -1,4 +1,4 @@
-import { OfflineSignIn } from "../../../core/offline-signin.ts";
+import { OfflineSignIn } from "./offline-signin.ts";
 
 export const outcomes = {
 	"authenticated-eligible-included-only": "Included subscription",

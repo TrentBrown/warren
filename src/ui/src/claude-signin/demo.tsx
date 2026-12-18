@@ -2,8 +2,8 @@ import { useEffect, useReducer, useState } from "react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { CardFigure } from "@/components/ui/inventory-card.tsx";
-import type { SignInPhase } from "../../../core/offline-signin.ts";
 import { freshDemo, outcomes } from "./handoff.ts";
+import type { SignInPhase } from "./offline-signin.ts";
 
 const failures = {
 	target: "Run or pod changed. Sign-in stopped.",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { OfflineSignIn } from "../../core/offline-signin.ts";
+import { OfflineSignIn } from "../../ui/src/claude-signin/offline-signin.ts";
 import { type AgentEnvSource, runAgentEntrypoint } from "./agent-entrypoint.ts";
 
 const env = { WARREN_AGENT_RUNTIME: "claude-code", WARREN_RUN_ID: "review-notes-1" };
@@ -85,6 +85,22 @@ describe("runAgentEntrypoint with an offline worker", () => {
 		await run.expectStopped();
 		expect(worker.phase).toEqual({ kind: "closed", reason: "cancelled" });
 		await start(worker).expectStopped();
+	});
+
+	test("failed signal registration cancels the worker without reporting raw details", async () => {
+		const worker = new OfflineSignIn(1);
+		const messages: string[] = [];
+		const code = await runAgentEntrypoint(env, {
+			offlineSignIn: worker,
+			registerCancelSignal() {
+				throw new Error("untrusted");
+			},
+			log: (message) => messages.push(message),
+			out: (line) => messages.push(line),
+		});
+		expect(code).toBe(1);
+		expect(worker.phase).toEqual({ kind: "closed", reason: "cancelled" });
+		expect(messages).toEqual([]);
 	});
 
 	test("entrypoint timer releases an unattended worker without operator input", async () => {

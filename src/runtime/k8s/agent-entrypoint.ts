@@ -60,7 +60,6 @@
 
 import { homedir } from "node:os";
 import { extractAgentEventEnvelope } from "../../core/event-envelope.ts";
-import type { OfflineSignIn } from "../../core/offline-signin.ts";
 import {
 	type AdapterRuntimeEvent,
 	type AgentRuntimeAdapter,
@@ -90,7 +89,7 @@ import {
 	withCrossUidKill,
 } from "./agent-uid-drop.ts";
 import { type FinalizeEntrypointDeps, runFinalizeEntrypoint } from "./finalize-entrypoint.ts";
-import { waitForOfflineSignIn } from "./offline-signin.ts";
+import { type OfflineSignInWait, waitForOfflineSignIn } from "./offline-signin.ts";
 
 export type { AgentEntrypointEnv, AgentEnvSource } from "./agent-entrypoint-env.ts";
 export {
@@ -405,7 +404,7 @@ export const EXIT_FINALIZE_NOT_DELIVERED = 75;
  */
 export async function runAgentEntrypoint(
 	envSource: AgentEnvSource,
-	deps: AgentEntrypointDeps & { offlineSignIn?: OfflineSignIn } = {},
+	deps: AgentEntrypointDeps & { offlineSignIn?: OfflineSignInWait } = {},
 ): Promise<number> {
 	if (deps.offlineSignIn !== undefined) {
 		return waitForOfflineSignIn(deps.offlineSignIn, envSource, deps.registerCancelSignal);

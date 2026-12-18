@@ -23,11 +23,11 @@ With the UI dependencies installed, run `bun run ui:dev` at the repository root.
 
 ## Exercise the worker boundary
 
-Run `bun test src/core/offline-signin.test.ts src/runtime/k8s/agent-entrypoint src/ui/src/claude-signin`. With Chromium installed, run `bun run check:ui-visual --build claude-signin.pw.ts` for rendered checks.
+Run `bun test src/runtime/k8s/agent-entrypoint src/ui/src/claude-signin`. With Chromium installed, run `bun run check:ui-visual --build claude-signin.pw.ts` for rendered checks.
 
 The [entrypoint tests](../src/runtime/k8s/agent-entrypoint.offline-signin.test.ts) pass an optional `offlineSignIn` double to [runAgentEntrypoint](../src/runtime/k8s/agent-entrypoint.ts). No environment flag, HTTP route or deployment selects it. Without that dependency the existing agent path is unchanged. The exercise rejects a missing or different run, another runtime or a second claim. It waits before reading prompts or callback credentials, draining the inbox, preparing the agent workspace, spawning an agent, emitting events or collecting artifacts. It exits nonzero on termination, even after simulated readiness. The earlier Kubernetes workspace init container is outside this test.
 
-The [lifecycle](../src/core/offline-signin.ts) compares the current simulated operator and worker with the fixed target at each step. Confirmation and the resulting launcher each require the original in-memory object for that phase. A copied object, old reply or duplicate click cannot grant or extend readiness. Cancellation, signal, loss, replacement, timeout and refusal close the double. This releases only in-memory resources. No pod is created or deleted.
+The [lifecycle](../src/ui/src/claude-signin/offline-signin.ts) compares the current simulated operator and worker with the fixed target at each step. Confirmation and the resulting launcher each require the original in-memory object for that phase. A copied object, old reply or duplicate click cannot grant or extend readiness. Cancellation, signal, loss, replacement, timeout and refusal close the double. This releases only in-memory resources. No pod is created or deleted.
 
 ## What remains blocked
 
