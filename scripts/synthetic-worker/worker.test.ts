@@ -97,7 +97,13 @@ function request(url: string, token: string, body?: object) {
 	});
 }
 
-async function verifyHistory(repos: Repos, id: string, mode: string, codes: number[]) {
+async function verifyHistory(
+	repos: Repos,
+	id: string,
+	mode: string,
+	codes: number[],
+	signal: string,
+) {
 	const events = await repos.events.listByRun(id);
 	const progress = events.filter((e) => e.kind === "text");
 	expect(progress[0]?.payloadJson).toEqual({ text: `synthetic started ${id}` });
@@ -113,7 +119,7 @@ async function verifyHistory(repos: Repos, id: string, mode: string, codes: numb
 	if (mode === "wait") {
 		expect(events.some((e) => e.kind === "cancel.requested")).toBe(true);
 		expect(events.find((e) => e.kind === "cancel_requested")?.payloadJson).toMatchObject({
-			signal: "SIGTERM",
+			signal,
 		});
 		expect(codes).not.toContain(124);
 		expect(codes).not.toContain(0);
@@ -201,12 +207,18 @@ async function checkExit(pod: LocalPod, mode: string) {
 }
 
 describe("synthetic worker", () => {
-	for (const mode of ["success", "failure", "wait"] as const) {
-		test(`exercises the pod lifecycle for ${mode}`, async () => {
+	for (const [mode, signal] of [
+		["success", "SIGTERM"],
+		["failure", "SIGTERM"],
+		["wait", "SIGTERM"],
+		["wait", "SIGINT"],
+	] as const) {
+		const scenario = mode === "wait" ? `${mode} with ${signal}` : mode;
+		test(`exercises the pod lifecycle for ${scenario}`, async () => {
 			const fixture = await createGitFixture();
 			const db = await openDatabase({ path: ":memory:" });
 			const repos = createRepos(db);
-			const pod = new LocalPod(fixture.root, crypto.randomUUID());
+			const pod = new LocalPod(fixture.root, crypto.randomUUID(), signal);
 			const callbacks = new Callbacks();
 			const runtimeProvider = pod.provider(callbacks.coordinator, mode === "wait");
 			const base = await depsFor(repos, new FakeProvider());
@@ -250,7 +262,7 @@ describe("synthetic worker", () => {
 				await until(async () => isTerminalRunState((await repos.runs.require(id)).state), pod);
 				const row = await repos.runs.require(id);
 				expect(row.state).toBe(mode === "success" ? "succeeded" : "failed");
-				await verifyHistory(repos, id, mode, codes);
+				await verifyHistory(repos, id, mode, codes, signal);
 				expect(callbacks.calls[0]).toBe(`/runs/${id}/inbox`);
 				expect(callbacks.calls).toContain(`/runs/${id}/finalize-intent`);
 				expect(callbacks.calls.at(-1)).toBe(`/runs/${id}/finalize-result`);

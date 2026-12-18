@@ -51,6 +51,7 @@ export class LocalPod {
 	constructor(
 		readonly root: string,
 		readonly secret: string,
+		readonly cancelSignal: "SIGTERM" | "SIGINT",
 	) {
 		this.app = join(root, "app");
 		this.origin = join(root, "origin.git");
@@ -170,7 +171,7 @@ export class LocalPod {
 				if (!gracePeriodSeconds) return;
 				for (const worker of this.workers) {
 					if (worker.exitCode !== null) continue;
-					worker.kill("SIGTERM");
+					worker.kill(this.cancelSignal);
 					this.cancelSignals++;
 				}
 			},

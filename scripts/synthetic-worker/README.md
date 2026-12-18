@@ -6,7 +6,7 @@ From a Warren checkout with the pinned Bun version, Git, and the locked root dep
 bun test scripts/synthetic-worker
 ```
 
-No Kubernetes client configuration, container engine, model, provider keys or Git hosting account are needed. The three lifecycle cases use private temporary directories, an in-memory database and a loopback server. Run them only with the generated disposable projects. The test removes the fixture after each case.
+No Kubernetes client configuration, container engine, model, provider keys or Git hosting account are needed. The four lifecycle cases use private temporary directories, an in-memory database and a loopback server. Run them only with the generated disposable projects. The test removes the fixture after each case.
 
 The test sends two simultaneous authenticated `POST /runs` requests with the same project and idempotency key. It expects one row and one pod creation. The real Kubernetes provider builds the pod. A local substitute for the Kubernetes API materializes the seed ConfigMap, remaps the workspace and service address and executes the pod commands as local processes. The fixture supplies a private callback signer, simulated forge and project refresh, and no optional Secrets. It uses a single host UID. The standard init command clones a local bare repository and creates the run branch.
 
@@ -16,7 +16,7 @@ The replacement runs Warren's agent entrypoint with a private adapter for the de
 | --- | --- |
 | `success` | Exit 0, succeeded row and one commit ahead of main. The file `synthetic-receipt.txt` contains `completed <run ID>` plus a newline. |
 | `failure` | Exit 42, failed row, zero commits ahead and no receipt. |
-| `wait` | The test cancels through HTTP after persisted progress. Expect `cancel.requested`, the entrypoint's SIGTERM event and no receipt. With the pod still visible, Warren maps the killed child's synthesized terminal event to `failed`. The 30-second child timeout is a failure. |
+| `wait` | The test cancels through HTTP after persisted progress. Expect `cancel.requested`, the entrypoint's matching signal event (SIGTERM for pod deletion, plus a separate simulated SIGINT case) and no receipt. With the pod still visible, Warren maps the killed child's synthesized terminal event to `failed`. The 30-second child timeout is a failure. |
 
 Two fresh clones contend in the waiting case. A worker claims the run once by creating a directory under the shared bare origin's `synthetic-worker/` directory before callbacks or child startup. A losing process exits with an error and produces no pod events or callbacks. A retry after exit also loses. A crash retains the claim. Use a new run ID for a new attempt. This protection requires the same shared filesystem and atomic directory creation. Request deduplication separately lasts for Warren's idempotency window.
 
