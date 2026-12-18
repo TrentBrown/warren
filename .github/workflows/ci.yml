@@ -122,3 +122,13 @@ jobs:
           tags: warren:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Build and smoke-test the disposable synthetic worker
+        run: |
+          docker build -f scripts/synthetic-worker/Dockerfile -t warren-synthetic:test .
+          status=0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            warren-synthetic:test > "$RUNNER_TEMP/worker-startup.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/worker-startup.log"
+          test "$status" = 1
+          grep -F 'missing required env WARREN_RUN_ID' "$RUNNER_TEMP/worker-startup.log"

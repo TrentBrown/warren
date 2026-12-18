@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"agent:run":"bun ./worker.ts"}}
