@@ -20,7 +20,7 @@ Build an independent renderer and prepare image inputs without invoking a contai
 
 - **P5.** Replace image-local fixture copies with one marked bare origin. Enforce the shared mounts and absolute path via admission, then verify tracked success mode, exact marker, clone, claim, receipt and denial behavior. **Advances:** R7.
 
-- **P6.** Isolate the retained run fixture on RWO, prepare a matching immutable main seed, disable PRs and test production finalize, reap and independent post-release checks of the retained claim directory, matching receipt for that run ID and sole commit parent equal to the immutable main SHA before opt-in. **Advances:** R2, R4, R6, R7.
+- **P6.** Isolate the retained run fixture on RWO, prepare a matching immutable main seed, disable PRs and test production finalize, reap and independent post-release checks of the retained claim directory, matching receipt for that run ID and sole commit parent equal to the immutable main SHA before opt-in. Test AC7 from the retained pushed branch after workspace removal using the specified raw bytes and every mismatch in R7. **Advances:** R2, R4, R6, R7.
 
 ## Verification
 

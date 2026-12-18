@@ -1,23 +1,21 @@
 import { control, runs } from "./settings.ts";
 
 export const origin = "/fixtures/warren.git";
-export const sharedVolume = { name: "fixture", persistentVolumeClaim: { claimName: "fixture" } };
-export const reader = { name: "fixture", mountPath: "/fixtures", readOnly: true };
 
-// Both prebound PVs must present the same dedicated filesystem. Dynamic
-// provisioning would produce two different origins and break run claims.
-export function claims() {
-	return [control, runs].map((namespace) => ({
+// Prebind the independently seeded volume. An empty replacement would
+// lose both duplicate protection and the ability to verify past receipts.
+export function fixtureClaim() {
+	return {
 		apiVersion: "v1",
 		kind: "PersistentVolumeClaim",
-		metadata: { namespace, name: "fixture" },
+		metadata: { namespace: runs, name: "fixture" },
 		spec: {
-			accessModes: ["ReadWriteMany"],
-			storageClassName: "warren-fixture-encrypted-retain",
-			volumeName: `${namespace}-fixture`,
-			resources: { requests: { storage: "1Gi" } },
+			accessModes: ["ReadWriteOnce"],
+			storageClassName: "warren-encrypted-retain",
+			volumeName: "warren-dev-runs-fixture",
+			resources: { requests: { storage: "10Gi" } },
 		},
-	}));
+	};
 }
 
 // The standard builder sorts init env by name, including the optional Git

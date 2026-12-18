@@ -78,12 +78,24 @@ def apply_fixture_patch():
 if can_create(fixture["items"]) or not can_create(fixture["enabled"]):
     sys.exit("Incorrect staged permission or quota")
 if accepts(pod):
-    sys.exit("Unmodified pod must fail without shared storage")
+    sys.exit("Unmodified pod must fail without the retained origin")
 apply_fixture_patch()
 if pod["spec"]["initContainers"][0]["env"][3]["value"] != "/fixtures/warren.git":
     sys.exit("Unexpected fixture origin")
 if not accepts(pod) or accepts(pod, "other"):
     sys.exit("Unexpected admission for the standard pod or identity")
+
+for target, key, value in [
+    ("containers", "WARREN_RUN_ID", "run_other"),
+    ("containers", "WARREN_BRANCH", "main"),
+    ("initContainers", "WARREN_BRANCH", "unrelated"),
+    ("containers", "GIT_AUTHOR_EMAIL", "other@example.invalid"),
+]:
+    mutated = deepcopy(pod)
+    entries = mutated["spec"][target][0]["env"]
+    next(entry for entry in entries if entry["name"] == key)["value"] = value
+    if accepts(mutated):
+        sys.exit(f"Unexpected admission for changed {key}")
 
 changes = [
     ("containers", {"image": "other"}),

@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-shot bootstrap on a new private share as the intended fixture owner.
+# One-shot bootstrap on a new private volume as the intended fixture owner.
 set -eu
 umask 077
 case "${1-}" in
@@ -7,6 +7,7 @@ case "${1-}" in
   *) echo "Expected absolute path to a new bare fixture" >&2; exit 2 ;;
 esac
 test "$#" = 1
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 mkdir -- "$repo"
 export GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z
 export GIT_AUTHOR_NAME=Synthetic GIT_AUTHOR_EMAIL=fixture@example.invalid

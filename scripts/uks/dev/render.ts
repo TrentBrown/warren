@@ -1,7 +1,7 @@
 import { check, RehearsalFailure } from "../check.ts";
 import { admission, gate } from "./admission.ts";
 import { isolation } from "./network.ts";
-import { claims, mutation } from "./origin.ts";
+import { fixtureClaim, mutation } from "./origin.ts";
 import { settings } from "./settings.ts";
 import { workloads } from "./workloads.ts";
 
@@ -12,8 +12,8 @@ export function render(args: string[], input: string) {
 			(args.length === 1 && mode === "--lock") ||
 			(args.length === 2 &&
 				mode === "--allow-one-synthetic" &&
-				args[1] === "--verified-shared-origin"),
-		"Expected no arguments, --allow-one-synthetic --verified-shared-origin or --lock",
+				args[1] === "--verified-retained-origin"),
+		"Expected no arguments, --allow-one-synthetic --verified-retained-origin or --lock",
 	);
 	const profile = settings(input);
 	// Transition lists cannot bootstrap the namespace. Review them against
@@ -23,7 +23,7 @@ export function render(args: string[], input: string) {
 		: [
 				...isolation(profile.api),
 				...gate(false),
-				...claims(),
+				fixtureClaim(),
 				...mutation(),
 				...admission(profile),
 				...workloads(profile),

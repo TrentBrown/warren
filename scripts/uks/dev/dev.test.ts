@@ -122,7 +122,7 @@ test("no outbound catch-all, public endpoint or database access from the worker"
 test("zero pods and zero secrets, explicit bounded transition and exact rollback", () => {
 	const locked: KubernetesObject[] = render(["--lock"], example).items;
 	expect(() => render(["--allow-one-synthetic"], example)).toThrow();
-	const open = render(["--allow-one-synthetic", "--verified-shared-origin"], example).items;
+	const open = render(["--allow-one-synthetic", "--verified-retained-origin"], example).items;
 	expect(locked).toEqual(docs.filter((d) => ["Role", "ResourceQuota"].includes(d.kind ?? "")));
 	expect(open.map((d) => d.kind)).toEqual(["ResourceQuota", "Role"]);
 	for (const [stage, count] of [
@@ -166,20 +166,16 @@ test("zero pods and zero secrets, explicit bounded transition and exact rollback
 test("required app secrets, no external credentials, separate persistent state", () => {
 	expect(server?.image).toBe(input.warren);
 	expect(db?.image).toBe(input.postgres);
-	expect(docs.filter((d) => d.kind === "PersistentVolumeClaim")).toHaveLength(4);
-	for (const ns of [runs, control])
-		expect(
-			resource<V1PersistentVolumeClaim>(docs, "PersistentVolumeClaim", "fixture", ns).spec,
-		).toMatchObject({
-			volumeName: `${ns}-fixture`,
-			accessModes: ["ReadWriteMany"],
-			storageClassName: "warren-fixture-encrypted-retain",
-		});
-	expect(server?.volumeMounts).toContainEqual({
-		name: "fixture",
-		mountPath: "/fixtures",
-		readOnly: true,
+	expect(docs.filter((d) => d.kind === "PersistentVolumeClaim")).toHaveLength(3);
+	expect(
+		resource<V1PersistentVolumeClaim>(docs, "PersistentVolumeClaim", "fixture", runs).spec,
+	).toEqual({
+		volumeName: "warren-dev-runs-fixture",
+		accessModes: ["ReadWriteOnce"],
+		storageClassName: "warren-encrypted-retain",
+		resources: { requests: { storage: "10Gi" } },
 	});
+	expect(server?.volumeMounts).toEqual([{ name: "data", mountPath: "/data" }]);
 	for (const app of ["warren", "postgres"]) {
 		const name = `${app}-data`;
 		expect(
@@ -209,6 +205,8 @@ test("required app secrets, no external credentials, separate persistent state",
 		WARREN_AUTH: "token",
 		WARREN_RUNTIME: "k8s",
 		WARREN_FORGE: "fake",
+		WARREN_AUTO_OPEN_PR: "false",
+		GIT_ALLOW_PROTOCOL: "file",
 		WARREN_K8S_MAX_PENDING_PODS: "1",
 		WARREN_K8S_MAX_QUEUE_DEPTH: "1",
 		WARREN_K8S_MAX_PROJECT_CONCURRENCY: "1",
@@ -267,7 +265,7 @@ test("production provider constructs a restricted pod with optional absent secre
 		if (e.valueFrom) expect(e.valueFrom.secretKeyRef?.optional).toBe(true);
 });
 
-test("export tracked image inputs only and clone the same fixture via standard init", () => {
+test("export tracked image inputs with a read-only control seed", () => {
 	const temp = mkdtempSync(join(tmpdir(), "uks-dev-"));
 	try {
 		const config = join(temp, "gitconfig");
@@ -328,59 +326,14 @@ test("export tracked image inputs only and clone the same fixture via standard i
 		for (const file of ["Dockerfile", "deploy/docker/Dockerfile.workspace-init"])
 			expect(readFileSync(join(output, file), "utf8")).toEndWith("USER 1000:1000\n");
 		expect(readFileSync(join(output, "Dockerfile"), "utf8")).toContain(
-			"url./fixtures/warren.git.insteadOf fake://synthetic/fixture",
+			"url.file:///fixtures/warren.git.insteadOf fake://synthetic/fixture",
 		);
-		const fixture = join(temp, "warren.git");
-		const bootstrap = ["sh", join(repo, dir, "fixture.sh"), fixture];
-		run(bootstrap);
-		expect(() => run(bootstrap)).toThrow();
-		const git = (cwd: string, ...args: string[]) => run(["git", ...args], cwd);
-		expect(git(fixture, "rev-parse", "--is-bare-repository")).toBe("true");
-		git(temp, "config", "--file", config, `url.${fixture}.insteadOf`, "fake://synthetic/fixture");
-		expect(git(temp, "ls-remote", "fake://synthetic/fixture", "main")).toContain(
-			git(fixture, "rev-parse", "main"),
+		const docker = readFileSync(join(output, "Dockerfile"), "utf8");
+		expect(docker).toContain("chmod -R a+rX,a-w /fixtures");
+		expect(docker).toContain("rm -r /fixtures/warren.git/synthetic-worker");
+		expect(readFileSync(join(output, dir, "fixture.sh"))).toEqual(
+			readFileSync(join(repo, dir, "fixture.sh")),
 		);
-		function clone(branch: string) {
-			const ws = join(temp, branch);
-			run([process.execPath, "--no-env-file", "src/runtime/k8s/workspace-init.ts"], process.cwd(), {
-				WARREN_REPO_URL: fixture,
-				WARREN_GIT_TOKEN: "fake-credential",
-				WARREN_BASE_BRANCH: "main",
-				WARREN_BRANCH: `warren/${branch}`,
-				WARREN_WORKSPACE_PATH: ws,
-			});
-			expect(git(ws, "branch", "--show-current")).toBe(`warren/${branch}`);
-			expect(git(ws, "remote", "get-url", "--all", "origin")).toBe(fixture);
-			const push = git(ws, "remote", "get-url", "--push", "--all", "origin");
-			expect(push).toBe(fixture);
-			expect(git(ws, "ls-files", "synthetic-mode")).toBe("synthetic-mode");
-			expect(readFileSync(join(ws, "synthetic-mode"), "utf8")).toBe("success\n");
-			const marker = join(push, "synthetic-worker");
-			expect(readFileSync(join(marker, "enabled"), "utf8")).toBe("disposable\n");
-			return { ws, claim: () => mkdirSync(join(marker, "run_offline")) };
-		}
-		const first = clone("first");
-		first.claim();
-		writeFileSync(join(first.ws, "synthetic-receipt.txt"), "completed run_offline\n");
-		git(first.ws, "add", "synthetic-receipt.txt");
-		git(
-			first.ws,
-			"-c",
-			"user.name=Synthetic",
-			"-c",
-			"user.email=fixture@example.invalid",
-			"commit",
-			"-qm",
-			"receipt",
-		);
-		git(first.ws, "push", "origin", "HEAD");
-		rmSync(first.ws, { recursive: true });
-		const second = clone("retry");
-		expect(second.claim).toThrow(/EEXIST/);
-		expect(git(second.ws, "show", "origin/warren/first:synthetic-receipt.txt")).toBe(
-			"completed run_offline",
-		);
-		expect(git(fixture, "rev-list", "--count", "main..warren/first")).toBe("1");
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}

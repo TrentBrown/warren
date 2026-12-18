@@ -8,14 +8,13 @@ import { resource } from "../manifest.ts";
 import { render } from "./render.ts";
 import { control, runs } from "./settings.ts";
 
-export async function rehearsal(input: string) {
+export async function rehearsal(input: string, runId = "run_offline") {
 	const { items } = render([], input);
 	const template = resource<V1Deployment>(items, "Deployment", "warren", control).spec?.template;
 	const env = only(template?.spec?.containers ?? [], "missing server").env ?? [];
 	const serverEnv = Object.fromEntries(
 		env.flatMap((e) => (e.value === undefined ? [] : [[e.name, e.value]])),
 	);
-	const runId = "run_offline";
 	const runEnv = { WARREN_API_TOKEN: createHmacRunTokenMinter("fixture").mint(runId) };
 	injectGitIdentityEnv(runEnv, serverEnv);
 	const pods: V1Pod[] = [];
@@ -48,8 +47,9 @@ export async function rehearsal(input: string) {
 	});
 	return {
 		pod: only(pods, "expected one pod"),
+		serverEnv,
 		items,
-		enabled: render(["--allow-one-synthetic", "--verified-shared-origin"], input).items,
+		enabled: render(["--allow-one-synthetic", "--verified-retained-origin"], input).items,
 	};
 }
 

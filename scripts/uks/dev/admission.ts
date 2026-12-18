@@ -81,7 +81,7 @@ function container(alias: string, name: string, image: string, script: string) {
       (m.name == "fixture" && m.mountPath == "/fixtures" && ${alias === "init" ? "m.readOnly" : "(!has(m.readOnly) || !m.readOnly)"}) ||
        (m.name == "seeds" && m.mountPath == "/seeds" && m.readOnly == true)))`,
 		`${c}.volumeMounts.exists_one(m, m.name == "workspace") && ${c}.volumeMounts.exists_one(m, m.name == "fixture")`,
-		`${c}.securityContext.runAsUser == 1000 && !${c}.securityContext.allowPrivilegeEscalation && !has(${c}.securityContext.capabilities.add)`,
+		`${c}.securityContext.runAsUser == 1000 && ${c}.securityContext.runAsGroup == 1000 && !${c}.securityContext.allowPrivilegeEscalation && !has(${c}.securityContext.capabilities.add)`,
 		`["cpu","memory","ephemeral-storage"].all(k, k in ${c}.resources.limits && k in ${c}.resources.requests)`,
 	];
 }
@@ -106,7 +106,19 @@ export function admission(profile: Settings) {
 		`size(variables.agent.volumeMounts) == 2 && object.spec.volumes.exists_one(v,v.name == "fixture")`,
 		requiredEnv("init", "WARREN_REPO_URL", `e.value == "${origin}"`),
 		requiredEnv("agent", "WARREN_AGENT_RUNTIME", `e.value == "${DEFAULT_RUNTIME_ID}"`),
-		requiredEnv("init", "WARREN_BASE_BRANCH", 'e.value == "main"'),
+		...["init", "agent"].flatMap((alias) => [
+			requiredEnv(alias, "WARREN_RUN_ID", 'e.value == object.metadata.labels["warren.io/run-id"]'),
+			requiredEnv(alias, "WARREN_BASE_BRANCH", 'e.value == "main"'),
+			requiredEnv(
+				alias,
+				"WARREN_BRANCH",
+				'e.value != "main" && e.value != "" && e.value == object.metadata.annotations["warren.io/branch"]',
+			),
+		]),
+		...["GIT_AUTHOR", "GIT_COMMITTER"].flatMap((key) => [
+			requiredEnv("agent", `${key}_NAME`, 'e.value == "Synthetic"'),
+			requiredEnv("agent", `${key}_EMAIL`, 'e.value == "fixture@example.invalid"'),
+		]),
 		requiredEnv("init", "WARREN_WORKSPACE_PATH", 'e.value == "/workspace"'),
 		requiredEnv("agent", "WARREN_WORKSPACE_PATH", 'e.value == "/workspace"'),
 		requiredEnv("agent", "WARREN_API_URL", `e.value == "${callback}"`),

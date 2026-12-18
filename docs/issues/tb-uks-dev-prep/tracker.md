@@ -21,4 +21,4 @@
 
 Focused tests and offline CEL evaluation passed. I-1 remains open for independent review and hosted checks.
 
-Recheck R2, R4, R6 and R7 against the sequential storage amendment before review.
+R2, R4, R6 and R7 rechecked against sequential storage. A local scoped finalize callback and reap succeeded without the run ref on control. Detached receipt, claim and parent checks passed with negative cases. Live prerequisites remain locked.

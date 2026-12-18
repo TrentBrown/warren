@@ -1,5 +1,4 @@
 import type { V1Container, V1Volume } from "@kubernetes/client-node";
-import { reader, sharedVolume } from "./origin.ts";
 import { control, runs, type Settings } from "./settings.ts";
 
 function required(name: string, secret: string, key: string) {
@@ -112,7 +111,6 @@ REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
 	const server: V1Container = {
 		name: "warren",
 		image: profile.warren,
-		volumeMounts: [reader],
 		command: [
 			"sh",
 			"-ec",
@@ -135,6 +133,8 @@ exec warren serve`,
 				WARREN_BIND_HOST: "0.0.0.0",
 				WARREN_BIND_PORT: "8080",
 				WARREN_FORGE: "fake",
+				WARREN_AUTO_OPEN_PR: "false",
+				GIT_ALLOW_PROTOCOL: "file",
 				WARREN_SCHEDULER_DISABLED: "1",
 				WARREN_PLAN_RUN_DISABLED: "1",
 				NODE_EXTRA_CA_CERTS: "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt",
@@ -171,6 +171,6 @@ exec warren serve`,
 		...workload(database, 5432, 999, "/var/lib/postgresql/data", [
 			{ name: bootstrap, configMap: { name: bootstrap } },
 		]),
-		...workload(server, 8080, 1000, "/data", [sharedVolume]),
+		...workload(server, 8080, 1000, "/data"),
 	];
 }
