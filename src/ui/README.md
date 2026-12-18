@@ -14,6 +14,8 @@ bun run dev          # http://localhost:5173 — proxies API to :8080
 In another terminal, boot warren in dev mode (e.g. `bun src/server/main/index.ts`)
 on port 8080 so the proxy has a backend to hit.
 
+For the [offline Claude sign-in simulation](../../docs/claude-signin-simulation.md), run Vite alone and open `/claude-signin.html`. The exercise needs no backend or provider account.
+
 ## Build
 
 ```bash
