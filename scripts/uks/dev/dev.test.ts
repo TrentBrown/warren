@@ -6,6 +6,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -298,6 +299,10 @@ test("export tracked image inputs only and clone the same fixture via standard i
 		run(prepare, repo);
 		expect(() => run(prepare, repo)).toThrow();
 		expect(existsSync(join(output, "src/private"))).toBe(false);
+		expect(statSync(output).mode & 0o777).toBe(0o700);
+		expect(statSync(join(output, "src")).mode & 0o005).toBe(0o005);
+		expect(statSync(join(output, "src/cli/main.ts")).mode & 0o005).toBe(0o005);
+		expect(statSync(join(output, "package.json")).mode & 0o004).toBe(0o004);
 		for (const file of ["Dockerfile", "deploy/docker/Dockerfile.workspace-init"])
 			expect(readFileSync(join(output, file), "utf8")).toContain(
 				"RUN sh /app/deploy/upcloud/dev/fixture.sh /opt/fixture /etc/gitconfig",

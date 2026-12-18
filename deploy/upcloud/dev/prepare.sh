@@ -9,6 +9,8 @@ fi
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 revision=$(git rev-parse --verify 'HEAD^{commit}')
 mkdir -- "$1"
+# The private parent guards the export. COPY must retain access for UID 1000.
+umask 022
 git archive "$revision" Dockerfile .dockerignore package.json bun.lock bunfig.toml tsconfig.json src \
   deploy/docker/Dockerfile.workspace-init deploy/upcloud/dev/fixture.sh | tar -xf - -C "$1"
 for file in Dockerfile deploy/docker/Dockerfile.workspace-init; do
