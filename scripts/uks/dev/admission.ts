@@ -162,7 +162,10 @@ export function admission(profile: Settings) {
 					{ name: "init", expression: "object.spec.initContainers[0]" },
 					{ name: "agent", expression: "object.spec.containers[0]" },
 				],
-				validations: expressions.map((expression) => ({ expression })),
+				// Kubernetes requires a message for multiline validation expressions.
+				validations: expressions.map((expression) => ({
+					expression: expression.replace(/\r?\n[ \t]*/g, " "),
+				})),
 			},
 		},
 		{

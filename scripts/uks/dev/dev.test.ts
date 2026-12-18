@@ -152,6 +152,8 @@ test("zero pods and zero secrets, explicit bounded transition and exact rollback
 	const name = "warren-dev-synthetic";
 	const spec = resource<V1ValidatingAdmissionPolicy>(docs, "ValidatingAdmissionPolicy", name).spec;
 	expect(spec?.failurePolicy).toBe("Fail");
+	expect(spec?.validations?.length).toBeGreaterThan(0);
+	for (const rule of spec?.validations ?? []) expect(rule.expression).not.toMatch(/[\r\n]/);
 	expect(spec?.matchConstraints?.resourceRules?.[0]?.operations).toEqual(["CREATE", "UPDATE"]);
 	expect(
 		resource<V1ValidatingAdmissionPolicyBinding>(docs, "ValidatingAdmissionPolicyBinding", name)
@@ -245,6 +247,38 @@ test("both offline rehearsal commands reject unsupported options before reading 
 		expect(result.exitCode).toBe(1);
 		expect(result.stdout.length).toBe(0);
 		expect(result.stderr.toString()).toContain("accepts no arguments");
+	}
+});
+
+test("shell helpers explain invalid options and refuse a main or malformed receipt branch", () => {
+	const temp = mkdtempSync(join(tmpdir(), "uks-input-"));
+	try {
+		const bare = join(temp, "fixture.git");
+		const extra = Bun.spawnSync(["sh", `${dir}/fixture.sh`, bare, "--open"]);
+		expect(extra.exitCode).toBe(2);
+		expect(extra.stderr.toString()).toContain("one absolute path");
+		expect(existsSync(bare)).toBeFalse();
+		writeFileSync(join(temp, "git"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+		const failed = Bun.spawnSync(["sh", `${dir}/fixture.sh`, bare], {
+			env: { PATH: `${temp}:${process.env.PATH}` },
+		});
+		expect(failed.exitCode).toBe(1);
+		expect(existsSync(bare)).toBeFalse();
+		for (const name of ["main", "wrong..ref", "-bad"]) {
+			const result = Bun.spawnSync([
+				"bash",
+				`${dir}/verify-receipt.sh`,
+				temp,
+				"run_test",
+				name,
+				"0".repeat(40),
+			]);
+			expect(result.exitCode).toBe(2);
+			expect(result.stderr.toString()).toContain("run branch");
+			expect(result.stdout.length).toBe(0);
+		}
+	} finally {
+		rmSync(temp, { recursive: true, force: true });
 	}
 });
 

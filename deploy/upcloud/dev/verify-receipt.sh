@@ -8,19 +8,26 @@ if [[ $# != 4 || $1 != /* || ! $2 =~ ^run_[a-zA-Z0-9]+$ || ! $4 =~ ^[0-9a-f]{40}
   echo 'Expected absolute bare path, run ID, branch and immutable main SHA' >&2
   exit 2
 fi
-cd -- "$1"
 run=$2
 ref=refs/heads/$3
 base=$4
-git check-ref-format "$ref"
-[[ $3 != main && $(git rev-parse --is-bare-repository) == true ]]
-[[ -d synthetic-worker/$run && ! -L synthetic-worker && ! -L synthetic-worker/$run ]]
-[[ -f synthetic-worker/enabled && ! -L synthetic-worker/enabled ]]
-printf 'disposable\n' | cmp - synthetic-worker/enabled
-[[ $(git show-ref --hash --verify refs/heads/main) == "$base" ]]
-head=$(git show-ref --hash --verify "$ref")
-[[ $(git rev-list --parents -1 "$head") == "$head $base" ]]
+if [[ $3 == main || $3 == -* ]] || ! git check-ref-format "$ref"; then
+  echo 'Expected a valid run branch distinct from main' >&2
+  exit 2
+fi
+refuse() {
+  echo "Receipt verification failed for $1" >&2
+  exit 1
+}
+cd -- "$1"
+[[ $(git rev-parse --is-bare-repository) == true ]] || refuse 'bare repository'
+[[ -d synthetic-worker/$run && ! -L synthetic-worker && ! -L synthetic-worker/$run ]] || refuse 'run claim'
+[[ -f synthetic-worker/enabled && ! -L synthetic-worker/enabled ]] || refuse 'fixture marker'
+printf 'disposable\n' | cmp - synthetic-worker/enabled >&2 || refuse 'marker bytes'
+[[ $(git show-ref --hash --verify refs/heads/main) == "$base" ]] || refuse 'immutable main'
+head=$(git show-ref --hash --verify "$ref") || refuse 'pushed branch'
+[[ $(git rev-list --parents -1 "$head") == "$head $base" ]] || refuse 'sole parent'
 path=synthetic-receipt.txt
-[[ $(git ls-tree "$head" -- "$path") == "100644 blob "* ]]
-git cat-file blob "$head:$path" | cmp - <(printf 'completed %s\n' "$run")
+[[ $(git ls-tree "$head" -- "$path") == "100644 blob "* ]] || refuse 'tracked root file'
+git cat-file blob "$head:$path" | cmp - <(printf 'completed %s\n' "$run") >&2 || refuse 'receipt bytes'
 printf 'Verified claim, parent and receipt for %s at %s\n' "$run" "$head"
