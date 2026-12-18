@@ -6,7 +6,7 @@ import type { WorkerContract } from "./profile.ts";
 export const namespace = "warren-external-workers";
 export const callbackPort = 8443;
 export const branchFor = (id: string) => `warren/${id}`;
-export const fixture = "/fixtures/warren.git";
+const fixture = "/fixtures/warren.git";
 export function workerPod(c: WorkerContract, token: string): V1Pod {
 	const common = {
 		WARREN_RUN_ID: c.runId,

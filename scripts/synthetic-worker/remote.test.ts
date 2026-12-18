@@ -93,11 +93,23 @@ async function run(mode: keyof typeof states) {
 		config.contract.base = (await pod.git(pod.origin, "rev-parse", "main")).trim();
 		const body = { placement: "kubernetes", runId: id };
 		expect((await post(url, pod.secret, { ...body, prompt: "not allowed" })).status).toBe(400);
+		config.admit = false;
+		expect((await post(url, pod.secret, body)).status).toBe(400);
+		config.admit = true;
+		expect((await post(url, pod.secret, { ...body, runId: "unauthorized" })).status).toBe(400);
+		expect(api.created).toBe(0);
+		expect(await repos.runs.listAll()).toHaveLength(0);
 		const submitted = await Promise.all([post(url, pod.secret, body), post(url, pod.secret, body)]);
 		expect(submitted.map((r) => r.status)).toEqual([201, 201]);
 		expect(api.created).toBe(1);
 		expect(await repos.runs.listAll()).toHaveLength(1);
 		expect(provider.calls).toHaveLength(0);
+		const steer = await post(`${url}/${id}/steer`, pod.secret, {
+			body: "expand",
+			kind: "scope-change",
+		});
+		expect(steer.status).toBe(400);
+		expect(await repos.steers.countByRun(id)).toBe(0);
 		const spec = api.current;
 		if (!spec) throw new Error("no worker");
 		const token = values(spec.spec?.containers[0]).WARREN_API_TOKEN ?? "";

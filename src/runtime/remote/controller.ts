@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type { V1Pod } from "@kubernetes/client-node";
 import { StateTransitionError, ValidationError } from "../../core/errors.ts";
 import { generateId } from "../../core/ids.ts";
@@ -7,25 +6,12 @@ import type { Repos } from "../../db/repos/index.ts";
 import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
-import { createHmacRunTokenMinter, verifyRunScopedToken } from "../../runs/spawn/run-token.ts";
 import { parseFinalizeResultEnvelope } from "../k8s/finalize-wire.ts";
-import { podNameForRun } from "../k8s/pod-name.ts";
 import type { WorkerApi } from "./client.ts";
 import { WorkerHistory } from "./history.ts";
-import { branchFor, namespace, workerPod } from "./pod.ts";
+import { type Descriptor, descriptor, WorkerIdentity } from "./identity.ts";
+import { branchFor, workerPod } from "./pod.ts";
 import { binding, type RemoteConfig } from "./profile.ts";
-
-interface Descriptor {
-	profile: string;
-	attempt: string;
-	uid?: string;
-	exit?: number;
-	accepted?: boolean;
-}
-
-function descriptor(row: RunRow) {
-	return row.renderedAgentJson as Descriptor;
-}
 
 function success(
 	value: ReturnType<typeof parseFinalizeResultEnvelope>["result"],
@@ -47,6 +33,7 @@ function success(
 
 export class RemoteWorker {
 	readonly id: string;
+	private readonly identity: WorkerIdentity;
 	private readonly history: WorkerHistory;
 	private tail: Promise<unknown> = Promise.resolve();
 	constructor(
@@ -56,6 +43,7 @@ export class RemoteWorker {
 		private readonly api: WorkerApi,
 	) {
 		this.id = config.contract.runId;
+		this.identity = new WorkerIdentity(config);
 		this.history = new WorkerHistory(this.id, repos, broker);
 	}
 	get available() {
@@ -71,32 +59,13 @@ export class RemoteWorker {
 	drain() {
 		return this.tail;
 	}
-	private check(row: RunRow) {
-		if (
-			row.workerId !== REMOTE_WORKER ||
-			row.id !== this.id ||
-			descriptor(row)?.profile !== binding(this.config) ||
-			!descriptor(row).attempt
-		)
-			throw new StateTransitionError("Remote worker binding unavailable");
-		return row;
-	}
-	private secret(row: RunRow) {
-		const d = descriptor(row);
-		return createHmac("sha256", this.config.signingKey)
-			.update(`${d.profile}.${d.attempt}`)
-			.digest("hex");
-	}
-	private token(row: RunRow) {
-		return createHmacRunTokenMinter(this.secret(row)).mint(this.id);
-	}
 	dispatch(id: unknown) {
 		return this.queue(async () => {
 			if (!this.available || id !== this.id)
 				throw new ValidationError("Remote dispatch is locked or the grant changed");
 			const { runs } = this.repos;
 			const prior = await runs.get(this.id);
-			if (prior) return this.check(prior);
+			if (prior) return this.identity.check(prior);
 			if (await runs.pendingWorker())
 				throw new StateTransitionError("Reconcile the previous remote run first");
 			const row = await runs.create({
@@ -115,7 +84,9 @@ export class RemoteWorker {
 			});
 			// Only the successful inserter submits. Even a lost response consumes the grant.
 			try {
-				const pod = await this.api.create(workerPod(this.config.contract, this.token(row)));
+				const pod = await this.api.create(
+					workerPod(this.config.contract, this.identity.token(row)),
+				);
 				return await this.pin(row, pod);
 			} catch {
 				await this.history.record("worker.phase", { phase: "submission uncertain" });
@@ -129,30 +100,18 @@ export class RemoteWorker {
 		return next;
 	}
 	private async pin(row: RunRow, pod: V1Pod) {
-		const m = pod.metadata;
+		const uid = this.identity.verifyPod(row, pod);
 		const d = descriptor(row);
-		const agent = pod.spec?.containers[0];
-		const bearer = agent?.env?.find((e) => e.name === "WARREN_API_TOKEN")?.value;
-		if (
-			!m?.uid ||
-			m.namespace !== namespace ||
-			m.name !== podNameForRun(this.id) ||
-			m.labels?.["warren.io/run-id"] !== this.id ||
-			(d.uid && d.uid !== m.uid) ||
-			agent?.image !== this.config.contract.worker ||
-			bearer !== this.token(row)
-		)
-			throw new StateTransitionError("Worker identity mismatch");
 		if (d.uid) return row;
 		return this.change(row, {
-			renderedAgentJson: { ...d, uid: m.uid },
+			renderedAgentJson: { ...d, uid },
 			...(row.state === "queued" ? { state: "running", startedAt: new Date().toISOString() } : {}),
 		});
 	}
 	async cancel(id: string) {
 		return this.queue(async () => {
 			if (id !== this.id) throw new StateTransitionError("Restore the matching remote profile");
-			const row = this.check(await this.repos.runs.require(id));
+			const row = this.identity.check(await this.repos.runs.require(id));
 			const alreadyTerminal = isTerminalRunState(row.state);
 			if (!alreadyTerminal && descriptor(row).exit === 0)
 				throw new StateTransitionError(
@@ -175,7 +134,7 @@ export class RemoteWorker {
 	private async observe(row: RunRow) {
 		if (row.reapedAt) return;
 		try {
-			this.check(row);
+			this.identity.check(row);
 			const pod = await this.api.read();
 			if (!pod) {
 				if (descriptor(row).uid && isTerminalRunState(row.state)) {
@@ -220,8 +179,8 @@ export class RemoteWorker {
 		});
 	}
 	private async liveWorker(token: string) {
-		let row = this.check(await this.repos.runs.require(this.id));
-		if (isTerminalRunState(row.state) || verifyRunScopedToken(token, this.secret(row)) !== this.id)
+		let row = this.identity.check(await this.repos.runs.require(this.id));
+		if (isTerminalRunState(row.state) || !this.identity.authenticated(row, token))
 			throw new ValidationError("Invalid worker");
 		const pod = await this.api.read();
 		if (

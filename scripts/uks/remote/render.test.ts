@@ -145,3 +145,29 @@ test("uses scoped TLS API requests and refuses redirects, wrong CA and ambiguous
 		await api.stop(true);
 	}
 });
+
+test("refuses a trusted certificate for a different private endpoint before sending credentials", async () => {
+	using f = fixture();
+	let received = false;
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		tls: { cert: f.config.cert, key: f.config.key },
+		fetch() {
+			received = true;
+			return Response.json({ kind: "Pod" });
+		},
+	});
+	try {
+		const client = workerApi({
+			...f.config,
+			apiIp: "127.0.0.1",
+			apiPort: server.port ?? 0,
+			apiCa: f.config.contract.callbackCa,
+		});
+		await expect(client.read()).rejects.toThrow();
+		expect(received).toBe(false);
+	} finally {
+		await server.stop(true);
+	}
+});

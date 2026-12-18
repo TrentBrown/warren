@@ -9,6 +9,7 @@ import { requireCoordinator } from "../coordinators/service.ts";
 import { NotFoundError, ValidationError } from "../core/errors.ts";
 import { RUN_STEER_LIMIT, STEER_GRANT_KEY_PREFIX, type SteerSender } from "../core/wire-steer.ts";
 import type { Repos } from "../db/repos/index.ts";
+import { REMOTE_WORKER } from "../db/repos/runs-remote.ts";
 import type { RunRow } from "../db/schema.ts";
 import { isTerminal } from "../runs/steer.ts";
 import {
@@ -71,6 +72,7 @@ export async function admit(
 	req: SteerRequest,
 ): Promise<{ run: RunRow; sender: SteerSender }> {
 	const run = await deps.repos.runs.require(runId);
+	if (run.workerId === REMOTE_WORKER) throw new ValidationError("Cannot steer a remote fixture");
 	if (isTerminal(run.state)) {
 		throw new ValidationError(`cannot steer a ${run.state} run`, {
 			recoveryHint: "steering is only valid while the run is queued or running",
