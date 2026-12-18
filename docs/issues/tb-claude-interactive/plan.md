@@ -2,7 +2,7 @@
 
 ## Strategy
 
-Move the decision logic into an import-free core module consumed by the development UI and the Kubernetes entrypoint. Use in-memory doubles only. Keep all work-producing interfaces off this path.
+Move the decision logic into an import-free development fixture consumed by the UI and injected into the Kubernetes entrypoint under test. Use in-memory doubles only. Keep all work-producing interfaces off this path.
 
 ## Steps
 

@@ -62,7 +62,7 @@ describe("runAgentEntrypoint with an offline worker", () => {
 		]) {
 			const worker = new OfflineSignIn(1);
 			await start(worker, source).expectStopped();
-			expect(worker.phase).toEqual({ kind: "closed", reason: "target" });
+			expect(worker.phase).toEqual({ kind: "closed", from: "fresh", reason: "target" });
 			await start(worker).expectStopped();
 		}
 	});
@@ -83,7 +83,7 @@ describe("runAgentEntrypoint with an offline worker", () => {
 		run.stop();
 		worker.reply(launcher, "authenticated-eligible-included-only");
 		await run.expectStopped();
-		expect(worker.phase).toEqual({ kind: "closed", reason: "cancelled" });
+		expect(worker.phase).toEqual({ kind: "closed", from: "ready", reason: "cancelled" });
 		await start(worker).expectStopped();
 	});
 
@@ -99,7 +99,7 @@ describe("runAgentEntrypoint with an offline worker", () => {
 			out: (line) => messages.push(line),
 		});
 		expect(code).toBe(1);
-		expect(worker.phase).toEqual({ kind: "closed", reason: "cancelled" });
+		expect(worker.phase).toEqual({ kind: "closed", from: "waiting", reason: "cancelled" });
 		expect(messages).toEqual([]);
 	});
 
@@ -109,7 +109,7 @@ describe("runAgentEntrypoint with an offline worker", () => {
 		const run = start(worker);
 		now = 60_000;
 		await run.expectStopped();
-		expect(worker.phase).toEqual({ kind: "closed", reason: "timeout" });
+		expect(worker.phase).toEqual({ kind: "closed", from: "waiting", reason: "timeout" });
 	});
 
 	test("loss or pod replacement ends the wait without finalize", async () => {
@@ -119,7 +119,11 @@ describe("runAgentEntrypoint with an offline worker", () => {
 			worker.request();
 			worker.observe(lost ? null : { ...worker.target, uid: "different" });
 			await run.expectStopped();
-			expect(worker.phase).toEqual({ kind: "closed", reason: lost ? "lost" : "target" });
+			expect(worker.phase).toEqual({
+				kind: "closed",
+				from: "confirm",
+				reason: lost ? "lost" : "target",
+			});
 		}
 	});
 });

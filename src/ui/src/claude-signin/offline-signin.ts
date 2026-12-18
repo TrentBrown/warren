@@ -21,13 +21,11 @@ type StopReason =
 type Step<K extends string> = Readonly<{ kind: K; target: SignInTarget; deadline: number }>;
 type Confirmation = Step<"confirm">;
 type Launcher = Step<"launcher">;
+type ActivePhase = Step<"fresh"> | Step<"waiting"> | Confirmation | Launcher | Step<"ready">;
+
 export type SignInPhase =
-	| { readonly kind: "fresh" }
-	| Step<"waiting">
-	| Confirmation
-	| Launcher
-	| Step<"ready">
-	| { readonly kind: "closed"; readonly reason: StopReason };
+	| ActivePhase
+	| { readonly kind: "closed"; readonly reason: StopReason; readonly from: ActivePhase["kind"] };
 
 function matches(a: SignInTarget, b: SignInTarget): boolean {
 	return (
@@ -61,8 +59,8 @@ export class OfflineSignIn {
 	readonly target: SignInTarget;
 	readonly closed: Promise<void>;
 	#release!: () => void;
-	#phase: SignInPhase = Object.freeze({ kind: "fresh" });
-	#lastTime = 0;
+	#phase: SignInPhase;
+	#lastTime: number;
 	#now: () => number;
 	#observed: SignInTarget | null;
 
@@ -78,6 +76,8 @@ export class OfflineSignIn {
 		});
 		this.#observed = { ...this.target };
 		this.#now = now;
+		this.#lastTime = now();
+		this.#phase = this.#step("fresh", this.#lastTime + 60_000);
 		this.closed = new Promise((resolve) => {
 			this.#release = resolve;
 		});
@@ -88,12 +88,12 @@ export class OfflineSignIn {
 	}
 
 	claim(run: string | undefined): boolean {
-		if (this.#phase.kind !== "fresh") return false;
-		if (run !== this.target.run || !this.#check()) {
+		if (!this.#check() || this.#phase.kind !== "fresh") return false;
+		if (run !== this.target.run) {
 			this.#close("target");
 			return false;
 		}
-		this.#phase = this.#step("waiting", this.#lastTime + 60_000);
+		this.#phase = this.#step("waiting", this.#phase.deadline);
 		return true;
 	}
 
@@ -146,7 +146,8 @@ export class OfflineSignIn {
 		else if (
 			!Number.isSafeInteger(now) ||
 			now < this.#lastTime ||
-			(phase.kind !== "fresh" && now >= phase.deadline)
+			!Number.isSafeInteger(phase.deadline) ||
+			now >= phase.deadline
 		) {
 			this.#close(phase.kind === "ready" ? "expired" : "timeout");
 		} else {
@@ -159,7 +160,7 @@ export class OfflineSignIn {
 	#close(reason: StopReason): void {
 		if (this.#phase.kind === "closed") return;
 		this.#observed = null;
-		this.#phase = Object.freeze({ kind: "closed", reason });
+		this.#phase = Object.freeze({ kind: "closed", reason, from: this.#phase.kind });
 		this.#release();
 	}
 }

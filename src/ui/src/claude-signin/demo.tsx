@@ -36,8 +36,10 @@ export function Simulation() {
 	const [, refresh] = useReducer((n: number) => n + 1, 0);
 	const { target, phase } = worker;
 	const closed = phase.kind === "closed";
-	const showLauncher =
-		phase.kind === "confirm" || phase.kind === "launcher" || phase.kind === "ready";
+	// Keep disabled controls in place after refusal. Collapsing the launcher
+	// can scroll New demo under a repeated click in a short window.
+	const step = closed ? phase.from : phase.kind;
+	const showLauncher = step === "confirm" || step === "launcher" || step === "ready";
 
 	useEffect(() => () => worker.cancel(), [worker]);
 	useEffect(() => {
@@ -118,7 +120,7 @@ export function Simulation() {
 						<CardFigure value={target.container} />
 					</p>
 					<p className="text-(--color-text-2)">
-						{phase.kind === "ready" ? (
+						{closed || phase.kind === "ready" ? (
 							"Launcher closed. See the run status above."
 						) : (
 							<>
@@ -134,7 +136,7 @@ export function Simulation() {
 					>
 						Confirm handoff
 					</Button>
-					{phase.kind !== "confirm" && (
+					{step !== "confirm" && (
 						<>
 							<p>
 								Simulate a result. Included subscription means eligible capacity with paid fallback
@@ -162,11 +164,12 @@ export function Simulation() {
 				<div className="flex flex-wrap gap-2">
 					<Button
 						variant="link"
+						disabled={closed}
 						onClick={() => act(() => worker.observe({ ...target, uid: "replacement" }))}
 					>
 						Simulate pod replacement
 					</Button>
-					<Button variant="link" onClick={() => act(() => worker.observe(null))}>
+					<Button variant="link" disabled={closed} onClick={() => act(() => worker.observe(null))}>
 						Simulate worker loss
 					</Button>
 				</div>

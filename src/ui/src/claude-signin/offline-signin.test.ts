@@ -107,7 +107,7 @@ describe("OfflineSignIn", () => {
 		});
 	}
 
-	test("starts the clock at claim, rejects clock rollback and cannot refresh readiness", () => {
+	test("starts the clock at initialization, rejects clock rollback and cannot refresh readiness", () => {
 		const { worker, clock } = setup();
 		const active = at(worker, "launcher");
 		expect(active.deadline).toBe(60_100);
@@ -145,8 +145,30 @@ describe("OfflineSignIn", () => {
 					: result === "paid-fallback" || result === "billing-unknown"
 						? "billing"
 						: "subscription";
-			expect(worker.phase).toEqual({ kind: "closed", reason });
+			expect(worker.phase).toEqual({ kind: "closed", reason, from: "launcher" });
 			expect(JSON.stringify(worker)).not.toContain("untrusted");
 		}
 	});
+});
+
+test("a first claim cannot reset the initialization deadline", () => {
+	let now = 100;
+	const worker = new OfflineSignIn(1, () => now);
+	now = 60_100;
+	expect(worker.claim(worker.target.run)).toBe(false);
+	expect(at(worker, "closed").reason).toBe("timeout");
+});
+
+test("repeated claims check expiry before the next timer tick", async () => {
+	for (const stage of ["waiting", "confirm", "launcher", "ready"] as const) {
+		const { worker, clock } = setup(stage);
+		clock.now = at(worker, stage).deadline;
+		expect(worker.claim(worker.target.run)).toBe(false);
+		expect(worker.phase).toEqual({
+			kind: "closed",
+			from: stage,
+			reason: stage === "ready" ? "expired" : "timeout",
+		});
+		await worker.closed;
+	}
 });

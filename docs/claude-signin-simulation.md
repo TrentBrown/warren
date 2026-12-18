@@ -6,7 +6,7 @@ Rehearse one trusted thread on a fresh simulated Kubernetes worker. The developm
 
 With the UI dependencies installed, run `bun run ui:dev` at the repository root. Open `/claude-signin.html` on the local address Vite prints. Leave the Warren backend off. The production build excludes this page.
 
-1. Find **Offline simulation**, **review-notes-1** and **Awaiting sign-in**. Check the pod name and UID. The one-minute wait starts when the worker is claimed.
+1. Find **Offline simulation**, **review-notes-1** and **Awaiting sign-in**. Check the pod name and UID. The one-minute wait starts when the worker is created.
 2. Select **Sign in**. In **Simulated trusted local launcher**, check the operator, run, cluster, namespace, pod, UID, container and UTC expiry. Cancel if anything differs. Do not enter account details in Warren.
 3. Select **Confirm handoff** once. Only now do the synthetic outcomes appear. In a future approved implementation you would interact directly with unmodified Claude Code on that worker outside Warren.
 4. Select **Included subscription**. This fixture asserts successful authentication, eligibility, included capacity and exclusion of paid fallback together. Readiness lasts at most 30 seconds. Work stays stopped.

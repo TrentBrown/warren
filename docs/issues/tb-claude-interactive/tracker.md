@@ -27,3 +27,11 @@ The first spec review found overlapping and incomplete pass and fail conditions.
 The initial focused run passed 56 Bun tests. Corrected a test HTTP double's type and simplified the deadline test after static checks. The two focused Chromium checks passed with the matching browser installed, including the production exclusion check. The full local rendered suite passed 209 checks and skipped the CI-only golden comparison. No live worker or sign-in was exercised.
 
 The first local verification exposed a governed UI build configuration edit. Removing the need for that edit keeps the existing configuration intact. The entrypoint integration tests consume the shared fixture through a narrow interface. Added a signal registration failure case. All 57 focused tests passed.
+
+## Independent review, round 1
+
+One reviewer passed the feature. The other identified late claims and repeated clicks after refusal. Both accepted the move of the lifecycle tests and the full browser suite as coverage of the focused checks.
+
+Two new tests failed on delayed first admission and repeated claims at the deadline. The wait now starts when the worker is created and every claim checks the current deadline. The lifecycle and entrypoint suites passed 59 tests with the page checks.
+
+At f7f8030e the development-page Chromium spec reproduced a double-click on Signed in only restarting the exercise. It expected the status to contain "could not be confirmed" and got "Awaiting sign-in". The closed state now keeps the preceding step name so the page can keep disabled controls in place. Both browser checks passed after the fix.
