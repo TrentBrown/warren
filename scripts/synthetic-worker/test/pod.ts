@@ -11,7 +11,7 @@ import { SEED_MANIFEST_KEY } from "../../../src/runtime/k8s/pod-spec.ts";
 import { K8sProvider } from "../../../src/runtime/k8s/provider.ts";
 import { runGitOrThrow } from "../../../src/workspace/git/exec.ts";
 
-const image = "synthetic-worker:test";
+const image = `warren-synthetic@sha256:${"a".repeat(64)}`;
 const source = join(import.meta.dir, "..");
 const repo = join(source, "../..");
 
@@ -87,6 +87,15 @@ export class LocalPod {
 		const agent = this.pod?.spec?.containers[0];
 		if (!agent || !init) throw new Error("missing run pod");
 		expect(agent.image).toBe(image);
+		for (const container of [init, agent]) {
+			expect(container.securityContext).toMatchObject({
+				runAsUser: 1000,
+				runAsGroup: 1000,
+				allowPrivilegeEscalation: false,
+				runAsNonRoot: true,
+			});
+			expect(container.securityContext?.capabilities).toEqual({ drop: ["ALL"] });
+		}
 		expect(agent.command).toEqual(["bun", "run", "agent:run"]);
 		expect(init.command).toEqual(["bun", "run", "workspace:init"]);
 		const path = join(this.root, `checkout-${++this.workspaces}`);
@@ -102,7 +111,10 @@ export class LocalPod {
 		if ((await proc.exited) !== 0) throw new Error(await new Response(proc.stderr).text());
 		const env = values(agent);
 		expect(env.WARREN_WORKSPACE_PATH).toBe(initEnv.WARREN_WORKSPACE_PATH);
-		expect(env.WARREN_API_URL).toContain(".svc.cluster.local");
+		expect(env.WARREN_API_URL).toBe("http://warren.warren-dev.svc.cluster.local:8080");
+		expect(env.WARREN_AGENT_RUN_AS_UID).toBeUndefined();
+		expect(env.WARREN_AGENT_RUN_AS_GID).toBeUndefined();
+		expect(env.WARREN_WORKSPACE_PATH).toBe("/workspace");
 		return {
 			...this.env,
 			...env,
@@ -169,7 +181,11 @@ export class LocalPod {
 		return new FixtureProvider({
 			coreApi: () => api as unknown as CoreV1Api,
 			logFollow: this.follow,
-			serverEnv: { WARREN_K8S_AGENT_IMAGE: image, WARREN_K8S_AGENT_UID_DROP: "0" },
+			serverEnv: {
+				WARREN_K8S_AGENT_IMAGE: image,
+				WARREN_K8S_CALLBACK_NAMESPACE: "warren-dev",
+				WARREN_K8S_AGENT_UID_DROP: "0",
+			},
 			podMemorySampler: async () => undefined,
 			finalizeTimeoutMs: 5000,
 			finalizeCoordinator: coordinator,
