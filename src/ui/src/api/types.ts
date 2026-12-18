@@ -85,6 +85,8 @@ export interface RefreshProjectResponse {
 
 export interface RunRow {
 	remoteFixture?: boolean;
+	workerPhase?: string | null;
+	workerUsage?: { cpu: string; memory: string } | null;
 	id: string;
 	agentName: string;
 	/** Null for projectless runs, including isolated Kubernetes fixtures. */

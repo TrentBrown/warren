@@ -59,6 +59,7 @@ async function progress(api: ExternalApi) {
 		await Bun.sleep(20);
 	}
 }
+const progressCounts = { wait: 1, failure: 1, success: 2 };
 const states = { wait: "cancelled", success: "succeeded", failure: "failed" } as const;
 async function run(mode: keyof typeof states) {
 	const fixture = await createGitFixture();
@@ -91,9 +92,18 @@ async function run(mode: keyof typeof states) {
 	try {
 		await pod.prepare(fixture.path, mode);
 		config.contract.base = (await pod.git(pod.origin, "rev-parse", "main")).trim();
+		const get = async (path: string) => {
+			const response = await fetch(tcpUrl(server) + path, {
+				headers: { authorization: `Bearer ${pod.secret}` },
+			});
+			expect(response.status).toBe(200);
+			return response.json();
+		};
+		expect(await get("/instance")).toMatchObject({ remoteFixture: id });
 		const body = { placement: "kubernetes", runId: id };
 		expect((await post(url, pod.secret, { ...body, prompt: "not allowed" })).status).toBe(400);
 		config.admit = false;
+		expect(await get("/instance")).not.toHaveProperty("remoteFixture");
 		expect((await post(url, pod.secret, body)).status).toBe(400);
 		config.admit = true;
 		expect((await post(url, pod.secret, { ...body, runId: "unauthorized" })).status).toBe(400);
@@ -141,6 +151,19 @@ async function run(mode: keyof typeof states) {
 		await captured;
 		if (mode !== "wait" && code !== (mode === "success" ? 0 : 42))
 			throw new Error(await pod.errors[0]);
+		// A short worker may finish before the first timer tick. Its progress must
+		// already be available when terminal readers observe EOF.
+		const detail = await get(`/runs/${id}`);
+		expect(detail).toMatchObject({
+			run: {
+				remoteFixture: true,
+				runtimeBackend: "k8s",
+				state: states[mode],
+				workerUsage: { memory: "43Mi" },
+			},
+		});
+		const atEnd = await repos.events.listByRun(id);
+		expect(atEnd.filter((e) => e.kind === "text")).toHaveLength(progressCounts[mode]);
 		if (api.current) api.current.status = { phase: code === 0 ? "Succeeded" : "Failed" };
 		remoteWorker = new RemoteWorker({ ...config, admit: undefined }, repos, deps.broker, api);
 		await remoteWorker.tick();
@@ -148,10 +171,13 @@ async function run(mode: keyof typeof states) {
 		const row = await repos.runs.require(id);
 		expect(row.state).toBe(states[mode]);
 		expect(row.reapedAt).toBeTruthy();
+		expect(await get(`/runs/${id}`)).toMatchObject({
+			run: { workerPhase: "removed", reapedAt: row.reapedAt },
+		});
 		expect(api.removed).toBe(1);
 		expect(statuses.filter((s) => s === 200)).toHaveLength(mode === "wait" ? 0 : 1);
 		const history = await repos.events.listByRun(id);
-		expect(history.filter((e) => e.kind === "text")).toHaveLength(mode === "success" ? 2 : 1);
+		expect(history.filter((e) => e.kind === "text")).toHaveLength(progressCounts[mode]);
 		expect(JSON.stringify(history)).toContain("43Mi");
 		expect(JSON.stringify(history)).not.toContain(token);
 		expect((await post(url, pod.secret, { cloneFromRunId: id })).status).toBe(400);

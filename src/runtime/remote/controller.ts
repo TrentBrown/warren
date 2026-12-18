@@ -88,16 +88,22 @@ export class RemoteWorker {
 	private async pin(row: RunRow, pod: V1Pod) {
 		const uid = this.identity.verifyPod(row, pod);
 		const d = descriptor(row);
-		if (d.uid) return row;
+		const started = row.state === "queued" && pod.status?.phase === "Running";
+		if (d.uid && !started) return row;
 		return this.change(row, {
 			renderedAgentJson: { ...d, uid },
-			...(row.state === "queued" ? { state: "running", startedAt: new Date().toISOString() } : {}),
+			...(started ? { state: "running", startedAt: new Date().toISOString() } : {}),
 		});
 	}
 	async cancel(id: string) {
 		return this.queue(async () => {
 			if (id !== this.id) throw new StateTransitionError("Restore the matching remote profile");
-			const row = this.identity.check(await this.repos.runs.require(id));
+			let row = this.identity.check(await this.repos.runs.require(id));
+			// Honor a confirmed pod exit even if cancel beats the next scheduled poll.
+			if (!isTerminalRunState(row.state)) {
+				await this.observe(row);
+				row = this.identity.check(await this.repos.runs.require(id));
+			}
 			const alreadyTerminal = isTerminalRunState(row.state);
 			if (!alreadyTerminal && descriptor(row).exit === 0)
 				throw new StateTransitionError(
@@ -107,7 +113,7 @@ export class RemoteWorker {
 				? row
 				: await this.change(row, { state: "cancelled", endedAt: new Date().toISOString() });
 			if (!alreadyTerminal) await this.history.record("cancel.requested", { backend: "k8s" }, true);
-			await this.observe(updated);
+			if (!alreadyTerminal) await this.observe(updated);
 			return { state: updated.state, alreadyTerminal, sandboxRun: null };
 		});
 	}
@@ -140,7 +146,8 @@ export class RemoteWorker {
 		const ended = phase === "Succeeded" || phase === "Failed";
 		const known = ended || phase === "Running" || phase === "Pending";
 		await this.history.record("worker.phase", { phase: known ? phase : "Unknown" });
-		if (phase === "Running" || ended) await this.history.sample(this.api);
+		if (!isTerminalRunState(row.state) && (phase === "Running" || ended))
+			await this.history.sample(this.api);
 		if (ended && !isTerminalRunState(row.state)) {
 			await this.change(row, {
 				state: "failed",
@@ -155,17 +162,19 @@ export class RemoteWorker {
 	}
 	callback(token: string, route: string, exit?: number, body?: unknown) {
 		return this.queue(async () => {
-			const row = await this.liveWorker(token);
+			const row = await this.liveWorker(token, route === "inbox");
 			if (route === "inbox") return { messages: [] };
 			const d = descriptor(row);
 			if (route === "finalize-intent" && exit !== undefined)
 				return this.finalization.intent(row, d, exit);
 			if (route !== "finalize-result" || d.exit === undefined)
 				throw new ValidationError("Missing worker intent");
+			// Final samples must be durable before stream readers see terminal state.
+			await this.history.sample(this.api);
 			return this.finalization.result(row, d, body);
 		});
 	}
-	private async liveWorker(token: string) {
+	private async liveWorker(token: string, inbox: boolean) {
 		let row = this.identity.check(await this.repos.runs.require(this.id));
 		if (isTerminalRunState(row.state) || !this.identity.authenticated(row, token))
 			throw new ValidationError("Invalid worker");
@@ -173,7 +182,7 @@ export class RemoteWorker {
 		if (
 			!pod ||
 			pod.metadata?.deletionTimestamp ||
-			["Failed", "Succeeded"].includes(pod.status?.phase ?? "")
+			(pod.status?.phase !== "Running" && !(inbox && pod.status?.phase === "Pending"))
 		)
 			throw new ValidationError("Worker unavailable");
 		row = await this.pin(row, pod);

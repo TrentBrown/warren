@@ -325,6 +325,31 @@ function RunHeader({
 	);
 }
 
+function RunProgress({ run: r, events }: { run: RunRow; events: RunEvent[] }) {
+	return r.remoteFixture ? (
+		<section aria-label="Kubernetes worker" className="flex flex-wrap gap-3 text-sm">
+			<span>Pod · {r.workerPhase ?? "Awaiting observation"}</span>
+			<span>
+				{r.workerUsage
+					? `Last sample · CPU ${r.workerUsage.cpu} · Memory ${r.workerUsage.memory}`
+					: "Measurements unavailable"}
+			</span>
+			{isTerminalRunState(r.state) ? (
+				<span>{r.reapedAt ? "Removal confirmed" : "Cleanup pending"}</span>
+			) : null}
+		</section>
+	) : (
+		<>
+			<div className="hidden md:block">
+				<PhaseRail run={r} events={events} />
+			</div>
+			<div className="md:hidden">
+				<PhaseRailStrip run={r} events={events} />
+			</div>
+		</>
+	);
+}
+
 export function RunDetailPage() {
 	const { id = "" } = useParams<{ id: string }>();
 	const qc = useQueryClient();
@@ -335,6 +360,7 @@ export function RunDetailPage() {
 		refetchInterval: (q) => {
 			const data = q.state.data;
 			if (!data) return 5000;
+			if (data.remoteFixture && !data.reapedAt) return 3000;
 			return isTerminalRunState(data.state) ? false : 3000;
 		},
 	});
@@ -365,8 +391,9 @@ export function RunDetailPage() {
 	const r = run.data;
 	const reap = extractReapSummary(stream.events);
 	const bridgeStalled = !isTerminal && isBridgeStalled(stream.events);
-	const projectName =
-		r.projectId === null
+	const projectName = r.remoteFixture
+		? "Disposable fixture"
+		: r.projectId === null
 			? "deleted project"
 			: projectLabel(
 					projects.data?.projects.find((p) => p.id === r.projectId)?.gitUrl,
@@ -393,29 +420,10 @@ export function RunDetailPage() {
 				</Alert>
 			) : null}
 
-			<div className="hidden md:block">
-				<PhaseRail run={r} events={stream.events} />
-			</div>
-			<div className="md:hidden">
-				<PhaseRailStrip run={r} events={stream.events} />
-			</div>
+			<RunProgress run={r} events={stream.events} />
 
-			{/*
-			 * Mobile section order (warren-3399): below md the stack reads
-			 * Runtime → Spend → Event stream → Steering, with Prompt / Run
-			 * definition / Preview collapsed into details disclosures — the
-			 * 375px mock omits them entirely; collapsing keeps the data
-			 * reachable. Breakpoint decision: the two-column row still cuts
-			 * over at xl (the side column needs the width), but the mobile
-			 * treatments apply below md only, so 768–1279 keeps the
-			 * desktop-weight stacked layout. `max-xl:contents` promotes the
-			 * aside's children into this flex container below xl so the
-			 * order-* utilities can interleave panels with the event column.
-			 * At xl the row is height-bound (xl:h-full up top, this wrapper
-			 * xl:h-full + xl:overflow-hidden) so the Event Stream scrolls
-			 * internally instead of stretching the page (warren-57fb); the
-			 * stacked layout below xl keeps growing.
-			 */}
+			{/* Below xl, display:contents interleaves the panels and event column
+			    in mobile order. At xl the event stream scrolls inside the page. */}
 			<div className="flex min-h-0 flex-1 flex-col gap-3 xl:h-full xl:min-h-0 xl:flex-row xl:overflow-hidden">
 				<div className="order-3 flex min-h-0 min-w-0 flex-1 flex-col gap-3 md:order-none">
 					<EventTail

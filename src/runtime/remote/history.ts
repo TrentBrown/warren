@@ -20,6 +20,21 @@ function usage(id: string, body: unknown) {
 	return { cpu: sample.cpu, memory: sample.memory };
 }
 
+// Terminal stream readers may have disconnected by the time cleanup finishes.
+// Return the latest recorded observation alongside the durable run detail.
+export async function workerStatus(id: string, repos: Repos) {
+	const events = (await repos.events.listByRun(id)).reverse();
+	const latest = (kind: string) => events.find((e) => e.kind === kind)?.payloadJson;
+	const phase = latest("worker.phase") as { phase: string } | undefined;
+	const resources = latest("worker.resources") as { usage: ReturnType<typeof usage> } | undefined;
+	return {
+		remoteFixture: true,
+		runtimeBackend: "k8s",
+		workerPhase: phase?.phase ?? null,
+		workerUsage: resources?.usage ?? null,
+	};
+}
+
 export class WorkerHistory {
 	constructor(
 		private readonly id: string,

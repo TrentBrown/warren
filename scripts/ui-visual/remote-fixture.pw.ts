@@ -30,3 +30,45 @@ for (const c of cases.filter((x) => x.page.id === "dispatch")) {
 		});
 	});
 }
+
+for (const c of cases.filter((x) => x.page.id === "run-detail")) {
+	test.describe(c.name, () => {
+		test.use({ viewport: c.size, colorScheme: c.theme });
+		test(`worker status and cleanup ${c.viewport} ${c.theme}`, async ({ page }) => {
+			let phase = "Pending";
+			await page.route(`**/runs/${fixture.ids.runs.running}`, async (route) => {
+				if (route.request().isNavigationRequest()) return route.continue();
+				const response = await route.fetch();
+				const { run } = await response.json();
+				const done = phase !== "Pending";
+				await route.fulfill({
+					response,
+					json: {
+						run: {
+							...run,
+							projectId: null,
+							remoteFixture: true,
+							runtimeBackend: "k8s",
+							workerPhase: phase,
+							workerUsage: null,
+							state: done ? "failed" : "queued",
+							startedAt: null,
+							reapedAt: phase === "removed" ? new Date().toISOString() : null,
+						},
+					},
+				});
+			});
+			await openCase(page, c, fixture);
+			const status = page.getByRole("region", { name: "Kubernetes worker" });
+			await expect(status).toContainText("Pending");
+			await expect(status).toContainText("Measurements unavailable");
+			await expect(page.getByText(/Workspace ready/i)).toHaveCount(0);
+			await expect(page.getByText(/Steering unavailable/)).toBeVisible();
+			phase = "Failed";
+			await expect(status).toContainText("Cleanup pending", { timeout: 8000 });
+			await expect(page.getByRole("button", { name: /Re-run|Continue/ })).toHaveCount(0);
+			phase = "removed";
+			await expect(status).toContainText("Removal confirmed", { timeout: 8000 });
+		});
+	});
+}

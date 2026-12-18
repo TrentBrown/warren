@@ -4,7 +4,9 @@ import { withDb } from "../../src/db/testing.ts";
 import { RunEventBroker } from "../../src/runs/events.ts";
 import { FakeProvider } from "../../src/runtime/fake/fake-provider.ts";
 import { RemoteWorker } from "../../src/runtime/remote/controller.ts";
+import { workerStatus } from "../../src/runtime/remote/history.ts";
 import { bootBridges } from "../../src/server/bridges.ts";
+import { startRemote } from "../../src/server/main/remote-worker.ts";
 import { ExternalApi, testConfig, values } from "./test/external.ts";
 
 async function setup() {
@@ -112,6 +114,7 @@ const result = {
 	emptyPush: false,
 	dirty: false,
 	commitsAhead: 1,
+	commitsAheadBase: "main",
 	artifacts: {},
 	events: [],
 	stages: [
@@ -171,3 +174,55 @@ test("cancels before intent and rejects a late result", async () => {
 	await f.owner().tick();
 	expect(f.api.removed).toBe(1);
 });
+
+test("cancel observes an already failed init before settling or deleting", async () => {
+	await using f = await setup();
+	const { row, worker } = await f.start();
+	if (!f.api.current) throw new Error();
+	f.api.current.status = { phase: "Failed" };
+	expect(await worker.cancel(row.id)).toMatchObject({ state: "failed", alreadyTerminal: true });
+	expect(await f.repos.runs.require(row.id)).toMatchObject({
+		state: "failed",
+		failureReason: "finalize_unposted",
+	});
+	expect(f.api.removed).toBe(1);
+});
+
+test("requires an observed running pod before granting a push", async () => {
+	await using f = await setup();
+	const { worker, token, row } = await f.start();
+	if (!f.api.current) throw new Error();
+	for (const phase of ["Unknown", undefined, "Pending"]) {
+		f.api.current.status = { phase };
+		await expect(intent(worker, token)).rejects.toThrow("unavailable");
+	}
+	expect((await f.repos.runs.require(row.id)).agentEndedAt).toBeNull();
+});
+
+test("a missing worker profile invalidates stale measurements on restart", async () => {
+	await using f = await setup();
+	const { worker, row } = await f.start();
+	await worker.tick();
+	const warnings: string[] = [];
+	await startRemote(undefined, f.repos, f.broker, { warn: (_, message) => warnings.push(message) });
+	expect(warnings).toHaveLength(1);
+	expect(await workerStatus(row.id, f.repos)).toMatchObject({
+		workerPhase: "restore matching worker profile",
+		workerUsage: null,
+	});
+	expect(f.api.removed).toBe(0);
+});
+
+for (const commitsAheadBase of [undefined, "other"]) {
+	test(`does not accept a clean push as success against ${commitsAheadBase}`, async () => {
+		await using f = await setup();
+		const { worker, token, row } = await f.start();
+		const { attemptId } = await intent(worker, token);
+		await worker.callback(token, "finalize-result", undefined, {
+			version: 1,
+			attemptId,
+			result: { ...result, commitsAheadBase, prBranch: row.branch },
+		});
+		expect((await f.repos.runs.require(row.id)).state).toBe("failed");
+	});
+}

@@ -2,6 +2,8 @@ import type { Repos } from "../../db/repos/index.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
 import { workerApi } from "../../runtime/remote/client.ts";
 import { RemoteWorker } from "../../runtime/remote/controller.ts";
+import { WorkerHistory } from "../../runtime/remote/history.ts";
+import { WorkerIdentity } from "../../runtime/remote/identity.ts";
 import { callbackPort } from "../../runtime/remote/pod.ts";
 import type { RemoteConfig } from "../../runtime/remote/profile.ts";
 
@@ -41,12 +43,24 @@ export function callbacks(worker: RemoteWorker) {
 	};
 }
 
-export function startRemote(
+export async function startRemote(
 	config: RemoteConfig | undefined,
 	repos: Repos,
 	broker: RunEventBroker,
 	logger: { warn: (obj: object, msg: string) => void },
 ) {
+	const outstanding = await repos.runs.pendingWorker();
+	if (outstanding) {
+		try {
+			if (!config) throw new Error();
+			new WorkerIdentity(config).check(outstanding);
+		} catch {
+			const history = new WorkerHistory(outstanding.id, repos, broker);
+			await history.record("worker.phase", { phase: "restore matching worker profile" });
+			await history.record("worker.resources", { usage: null, logsAvailable: false });
+			logger.warn({}, "Remote reconciliation paused until the matching profile is restored");
+		}
+	}
 	if (!config) return;
 	const worker = new RemoteWorker(config, repos, broker, workerApi(config));
 	const listener = Bun.serve({

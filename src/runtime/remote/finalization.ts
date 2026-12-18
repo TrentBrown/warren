@@ -14,6 +14,7 @@ function success(
 		!value.emptyPush &&
 		!value.dirty &&
 		value.commitsAhead === 1 &&
+		value.commitsAheadBase === "main" &&
 		value.prBranch === branch &&
 		!value.delivery &&
 		!value.stages.some((s) => s.status === "failed") &&

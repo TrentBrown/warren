@@ -9,6 +9,7 @@ import {
 	hydrateRunsUsage,
 	hydrateRunUsage,
 } from "../../../runs/index.ts";
+import { workerStatus } from "../../../runtime/remote/history.ts";
 import { isPublicOnly, pickFields } from "../../projection.ts";
 import { jsonResponse } from "../../response.ts";
 import type { Actor, RouteHandler, ServerDeps } from "../../types.ts";
@@ -295,7 +296,7 @@ export function getRunHandler(deps: ServerDeps): RouteHandler {
 			return jsonResponse(200, {
 				run: {
 					...projectRun(run, ctx.actor),
-					...(run.workerId === REMOTE_WORKER ? { runtimeBackend: "k8s", remoteFixture: true } : {}),
+					...(run.workerId === REMOTE_WORKER ? await workerStatus(id, deps.repos) : {}),
 					maxCostUsd: fact?.maxCostUsd ?? null,
 				},
 			});

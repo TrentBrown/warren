@@ -1,6 +1,6 @@
 import { assertCoordinatorAccepts } from "../../../coordinators/service.ts";
 import { ValidationError } from "../../../core/errors.ts";
-import { IssueNotFoundError } from "../../../core/wire.ts";
+import { IssueNotFoundError, RUN_PLACEMENT } from "../../../core/wire.ts";
 import { REMOTE_WORKER } from "../../../db/repos/runs-remote.ts";
 import { mintGitCredential } from "../../../forge/credentials.ts";
 import { refreshProject } from "../../../projects/manage.ts";
@@ -433,7 +433,7 @@ async function buildHttpSpawnOptions(
 async function checkDefault(deps: ServerDeps, body: Record<string, unknown>) {
 	if (
 		body.placement !== undefined &&
-		(body.placement !== "local" || deps.runtimeProvider.kind !== "local")
+		(body.placement !== RUN_PLACEMENT.local || deps.runtimeProvider.kind !== "local")
 	)
 		throw new ValidationError("Invalid or unavailable placement");
 	for (const key of [
@@ -451,7 +451,7 @@ async function checkDefault(deps: ServerDeps, body: Record<string, unknown>) {
 export function createRunHandler(deps: ServerDeps): RouteHandler {
 	return async (ctx) => {
 		const body = await readJsonBody(ctx);
-		if (body.placement === "kubernetes") {
+		if (body.placement === RUN_PLACEMENT.kubernetes) {
 			if (
 				!deps.remoteWorker ||
 				Object.keys(body).some((key) => key !== "placement" && key !== "runId")
