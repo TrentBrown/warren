@@ -1,0 +1,25 @@
+# Plan - tb-uks-dev-prep
+
+**Feature:** tb-uks-dev-prep
+**Created:** 2026-12-18
+
+## Inputs
+
+Use [criteria](spec.md), [design](design.md) and [decisions](interview.md).
+
+## Strategy
+
+Build an independent renderer and prepare image inputs without invoking a container engine. Use the production pod builder and workspace init in local tests. Review the resulting manifests against the fixed mandate.
+
+## Steps
+
+- **P1.** Add static UKS example, image preparation, deterministic fixture and strict offline input handling under deploy/upcloud and scripts/uks. **Advances:** R1, R2.
+- **P2.** Render isolated namespaces, denial and allow rules, control and Postgres with dedicated storage and required secrets. **Advances:** R3, R4.
+- **P3.** Add quota, scoped RBAC, fail-closed admission and explicit opt-in. Exercise positive and negative cases offline. **Advances:** R2, R3, R5.
+- **P4.** Test production wiring, local fixture clone and invalid inputs. Document private access, deployment preconditions, recovery and remaining integration. **Advances:** R1, R2, R3, R4, R5, R6.
+
+## Verification
+
+Run focused Bun tests, inspect generated manifests and exercise policy expressions offline. Use repository pre-commit checks, mandatory local verification, dependency scan, paired review and hosted CI. Keep draft until qualified with no-automerge set. Do not merge.
+
+- **Final step:** Evaluate the rubric and report results and limits.

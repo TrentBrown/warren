@@ -1,0 +1,320 @@
+import { expect, test } from "bun:test";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type {
+	KubernetesObject,
+	V1ConfigMap,
+	V1Deployment,
+	V1NetworkPolicy,
+	V1PersistentVolumeClaim,
+	V1ResourceQuota,
+	V1Role,
+	V1Service,
+	V1ServiceAccount,
+	V1ValidatingAdmissionPolicy,
+	V1ValidatingAdmissionPolicyBinding,
+} from "@kubernetes/client-node";
+import { resource } from "../manifest.ts";
+import { rehearsal } from "./rehearse.ts";
+import { render } from "./render.ts";
+import { callback, control, runs, settings } from "./settings.ts";
+
+const dir = "deploy/upcloud/dev";
+const example = readFileSync(`${dir}/example.txt`, "utf8");
+const input = settings(example);
+const docs: KubernetesObject[] = render([], example).items;
+const deployment = (name: string) =>
+	resource<V1Deployment>(docs, "Deployment", name, control).spec?.template.spec;
+const server = deployment("warren")?.containers[0];
+const db = deployment("postgres")?.containers[0];
+
+test("independent two-worker example and closed Kubernetes surface", () => {
+	const tf = readFileSync(`${dir}/two-workers.tfvars`, "utf8");
+	expect(tf.trim()).toEndWith(
+		'worker_groups = {\n  workers = { plan = "STARTER-4xCPU-16GB", min = 2, initial = 2, max = 2 }\n}',
+	);
+	expect([...new Set(docs.map((d) => d.kind))].sort()).toEqual([
+		"ConfigMap",
+		"Deployment",
+		"Namespace",
+		"NetworkPolicy",
+		"PersistentVolumeClaim",
+		"ResourceQuota",
+		"Role",
+		"RoleBinding",
+		"Service",
+		"ServiceAccount",
+		"ValidatingAdmissionPolicy",
+		"ValidatingAdmissionPolicyBinding",
+	]);
+	for (const ns of [control, runs]) {
+		expect(
+			resource(docs, "Namespace", ns).metadata?.labels?.["pod-security.kubernetes.io/enforce"],
+		).toBe("restricted");
+		expect(resource<V1NetworkPolicy>(docs, "NetworkPolicy", "deny", ns).spec).toEqual({
+			podSelector: {},
+			policyTypes: ["Ingress", "Egress"],
+		});
+	}
+	expect(docs.filter((d) => d.kind === "Service")).toHaveLength(2);
+	for (const app of ["warren", "postgres"]) {
+		expect(resource<V1Service>(docs, "Service", app, control).spec).toMatchObject({
+			type: "ClusterIP",
+			selector: { app },
+		});
+		expect(deployment(app)?.automountServiceAccountToken).toBe(app === "warren");
+		expect(deployment(app)?.securityContext?.runAsNonRoot).toBe(true);
+		expect(deployment(app)?.containers[0]?.securityContext).toEqual({
+			allowPrivilegeEscalation: false,
+			capabilities: { drop: ["ALL"] },
+		});
+	}
+	expect(
+		resource<V1ServiceAccount>(docs, "ServiceAccount", "default", runs)
+			.automountServiceAccountToken,
+	).toBe(false);
+});
+
+test("no outbound catch-all, public endpoint or database access from the worker", () => {
+	const policies = docs.filter((d) => d.kind === "NetworkPolicy") as V1NetworkPolicy[];
+	expect(policies).toHaveLength(5);
+	const policy = (name: string, ns = control) =>
+		resource<V1NetworkPolicy>(docs, "NetworkPolicy", name, ns).spec;
+	const to = (namespace: string, labels: Record<string, string>) => ({
+		namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": namespace } },
+		podSelector: { matchLabels: labels },
+	});
+	const dns = {
+		to: [to("kube-system", { "k8s-app": "kube-dns" })],
+		ports: [
+			{ protocol: "TCP", port: 53 },
+			{ protocol: "UDP", port: 53 },
+		],
+	};
+	const tcp = (port: number) => [{ port, protocol: "TCP" }];
+	const warren = to(control, { app: "warren" });
+	expect(policy("callbacks", runs)?.egress).toEqual([dns, { to: [warren], ports: tcp(8080) }]);
+	expect(policy("warren")?.egress).toEqual([
+		dns,
+		{ to: [to(control, { app: "postgres" })], ports: tcp(5432) },
+		{ to: [{ ipBlock: { cidr: "10.96.0.1/32" } }], ports: tcp(443) },
+	]);
+	expect<unknown>(policy("warren")?.ingress).toEqual([
+		{ from: [to(runs, { "warren.io/managed-by": "warren" })], ports: tcp(8080) },
+	]);
+	expect<unknown>(policy("database")?.ingress).toEqual([{ from: [warren], ports: tcp(5432) }]);
+	expect(policy("database")?.egress).toBeUndefined();
+});
+
+test("zero pods and zero secrets, explicit bounded transition and exact rollback", () => {
+	const locked: KubernetesObject[] = render(["--lock"], example).items;
+	const open = render(["--allow-one-synthetic"], example).items;
+	expect(locked).toEqual(docs.filter((d) => ["Role", "ResourceQuota"].includes(d.kind ?? "")));
+	expect(open.map((d) => d.kind)).toEqual(["ResourceQuota", "Role"]);
+	for (const [stage, count] of [
+		[locked, "0"],
+		[open, "1"],
+	] as const) {
+		expect(resource<V1ResourceQuota>(stage, "ResourceQuota", "runs", runs).spec?.hard).toEqual({
+			pods: count,
+			"count/pods": count,
+			secrets: "0",
+			persistentvolumeclaims: "0",
+			services: "0",
+			"limits.cpu": "1",
+			"limits.memory": "1Gi",
+			"limits.ephemeral-storage": "2Gi",
+		});
+		const rules = resource<V1Role>(stage, "Role", "runs", runs).rules ?? [];
+		expect(rules.flatMap((r) => r.resources)).toEqual(["pods", "pods/log", "configmaps", "events"]);
+		expect(rules[0]?.verbs).toEqual([
+			"get",
+			"list",
+			"watch",
+			"delete",
+			...(count === "1" ? ["create"] : []),
+		]);
+	}
+	const name = "warren-dev-synthetic";
+	const spec = resource<V1ValidatingAdmissionPolicy>(docs, "ValidatingAdmissionPolicy", name).spec;
+	expect(spec?.failurePolicy).toBe("Fail");
+	expect(spec?.matchConstraints?.resourceRules?.[0]?.operations).toEqual(["CREATE", "UPDATE"]);
+	expect(
+		resource<V1ValidatingAdmissionPolicyBinding>(docs, "ValidatingAdmissionPolicyBinding", name)
+			.spec,
+	).toEqual({
+		policyName: name,
+		validationActions: ["Deny"],
+		matchResources: { namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": runs } } },
+	});
+});
+
+test("required app secrets, no external credentials, separate persistent state", () => {
+	expect(server?.image).toBe(input.warren);
+	expect(db?.image).toBe(input.postgres);
+	expect(docs.filter((d) => d.kind === "PersistentVolumeClaim")).toHaveLength(2);
+	for (const app of ["warren", "postgres"]) {
+		const name = `${app}-data`;
+		expect(
+			resource<V1PersistentVolumeClaim>(docs, "PersistentVolumeClaim", name, control).spec,
+		).toMatchObject({
+			storageClassName: "warren-encrypted-retain",
+			accessModes: ["ReadWriteOnce"],
+		});
+		expect(deployment(app)?.volumes?.[0]?.persistentVolumeClaim?.claimName).toBe(name);
+	}
+	const refs = [...(server?.env ?? []), ...(db?.env ?? [])].flatMap((e) =>
+		e.valueFrom
+			? [[e.name, e.valueFrom.secretKeyRef?.name, e.valueFrom.secretKeyRef?.optional]]
+			: [],
+	);
+	expect(refs).toEqual([
+		["WARREN_API_TOKEN", "warren-access", false],
+		["DB_PASSWORD", "warren-db", false],
+		["POSTGRES_PASSWORD", "postgres-admin", false],
+		["APP_PASSWORD", "warren-db", false],
+	]);
+	expect(
+		resource<V1ConfigMap>(docs, "ConfigMap", "init-warren", control).data?.["init.sql"],
+	).toContain("LOGIN NOSUPERUSER");
+	const env = Object.fromEntries((server?.env ?? []).map((e) => [e.name, e.value]));
+	expect(env).toMatchObject({
+		WARREN_AUTH: "token",
+		WARREN_RUNTIME: "k8s",
+		WARREN_FORGE: "fake",
+		WARREN_K8S_MAX_PENDING_PODS: "1",
+		WARREN_K8S_MAX_QUEUE_DEPTH: "1",
+		WARREN_K8S_MAX_PROJECT_CONCURRENCY: "1",
+		WARREN_DB_URL:
+			"postgres://warren:$(DB_PASSWORD)@postgres.warren-dev.svc.cluster.local:5432/warren",
+	});
+	expect(JSON.stringify(docs)).not.toMatch(/OAUTH|ANTHROPIC|OPENAI|GITHUB_TOKEN|autoscaler/);
+});
+
+test("reject missing, tagged, swapped, duplicate or extra inputs and unsafe API access", () => {
+	for (const bad of [
+		"",
+		example.replace(/@sha256:1+/, ":latest"),
+		example.replace("warren-synthetic", "warren-agent"),
+		example.replace("3".repeat(64), "1".repeat(64)),
+		example.replace("10.96.0.1", "192.0.2.2"),
+		`${example}extra`,
+	]) {
+		expect(() => render([], bad)).toThrow();
+	}
+	const result = Bun.spawnSync(
+		[process.execPath, "--no-env-file", "scripts/uks/dev/render.ts", "--open"],
+		{ stdin: Buffer.from(example) },
+	);
+	expect(result.exitCode).toBe(1);
+	expect(result.stdout.length).toBe(0);
+});
+
+test("production provider constructs a restricted pod with optional absent secrets and scoped callbacks", async () => {
+	const { pod } = await rehearsal(example);
+	const agent = pod.spec?.containers[0];
+	expect(pod.spec?.automountServiceAccountToken).toBe(false);
+	expect(pod.spec?.serviceAccountName).toBeUndefined();
+	expect(agent?.image).toBe(input.synthetic);
+	expect(agent?.command).toEqual(["bun", "run", "agent:run"]);
+	expect(agent?.resources?.limits).toEqual({
+		cpu: "1000m",
+		memory: "1024Mi",
+		"ephemeral-storage": "2048Mi",
+	});
+	expect(agent?.securityContext?.allowPrivilegeEscalation).toBe(false);
+	expect(pod.spec?.initContainers?.[0]).toMatchObject({
+		image: input.init,
+		command: ["bun", "run", "workspace:init"],
+	});
+	expect(agent?.env?.find((e) => e.name === "WARREN_API_URL")?.value).toBe(callback);
+	expect(agent?.env?.find((e) => e.name === "WARREN_API_TOKEN")?.value).toStartWith(
+		"wrs1.run_offline.",
+	);
+	for (const e of agent?.env ?? [])
+		if (e.valueFrom) expect(e.valueFrom.secretKeyRef?.optional).toBe(true);
+});
+
+test("export tracked image inputs only and clone the same fixture via standard init", () => {
+	const temp = mkdtempSync(join(tmpdir(), "uks-dev-"));
+	try {
+		const config = join(temp, "gitconfig");
+		const env = {
+			PATH: process.env.PATH,
+			HOME: temp,
+			GIT_CONFIG_SYSTEM: config,
+			GIT_CONFIG_GLOBAL: "/dev/null",
+			GIT_ALLOW_PROTOCOL: "file",
+		};
+		const run = (cmd: string[], cwd = temp, extra: Record<string, string> = {}) => {
+			const result = Bun.spawnSync(cmd, { cwd, env: { ...env, ...extra } });
+			if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+			return result.stdout.toString().trim();
+		};
+		const repo = join(temp, "source");
+		mkdirSync(repo);
+		for (const file of [
+			"Dockerfile",
+			".dockerignore",
+			"bun.lock",
+			"bunfig.toml",
+			"package.json",
+			"tsconfig.json",
+			"src/cli/main.ts",
+			"deploy/docker/Dockerfile.workspace-init",
+			`${dir}/prepare.sh`,
+			`${dir}/fixture.sh`,
+		]) {
+			mkdirSync(dirname(join(repo, file)), { recursive: true });
+			copyFileSync(file, join(repo, file));
+		}
+		run(["git", "init", "-q"], repo);
+		run(["git", "add", "."], repo);
+		run(
+			[
+				"git",
+				"-c",
+				"user.name=Fixture",
+				"-c",
+				"user.email=test@example.invalid",
+				"commit",
+				"-qm",
+				"test",
+			],
+			repo,
+		);
+		writeFileSync(join(repo, "src/private"), "untracked");
+		const output = join(temp, "export");
+		const prepare = ["bash", `${dir}/prepare.sh`, output];
+		run(prepare, repo);
+		expect(() => run(prepare, repo)).toThrow();
+		expect(existsSync(join(output, "src/private"))).toBe(false);
+		for (const file of ["Dockerfile", "deploy/docker/Dockerfile.workspace-init"])
+			expect(readFileSync(join(output, file), "utf8")).toContain(
+				"RUN sh /app/deploy/upcloud/dev/fixture.sh /opt/fixture /etc/gitconfig",
+			);
+		const fixture = join(temp, "fixture");
+		run(["sh", join(output, dir, "fixture.sh"), fixture, config]);
+		const ws = join(temp, "workspace");
+		run([process.execPath, "--no-env-file", "src/runtime/k8s/workspace-init.ts"], process.cwd(), {
+			WARREN_REPO_URL: "fake://synthetic/fixture",
+			WARREN_BASE_BRANCH: "main",
+			WARREN_BRANCH: "warren/test",
+			WARREN_WORKSPACE_PATH: ws,
+		});
+		expect(run(["git", "branch", "--show-current"], ws)).toBe("warren/test");
+		expect(run(["git", "rev-parse", "HEAD"], ws)).toBe(run(["git", "rev-parse", "HEAD"], fixture));
+		expect(readFileSync(join(ws, "README.md"), "utf8")).toBe("Synthetic workspace\n");
+	} finally {
+		rmSync(temp, { recursive: true, force: true });
+	}
+});

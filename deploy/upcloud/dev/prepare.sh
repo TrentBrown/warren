@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Export a private, new Docker context. No builder, registry or account calls.
+set -euo pipefail
+umask 077
+if [[ $# != 1 || $1 != /* ]]; then
+  echo 'Expected one absolute path to a new build directory' >&2
+  exit 2
+fi
+cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+revision=$(git rev-parse --verify 'HEAD^{commit}')
+mkdir -- "$1"
+git archive "$revision" Dockerfile .dockerignore package.json bun.lock bunfig.toml tsconfig.json src \
+  deploy/docker/Dockerfile.workspace-init deploy/upcloud/dev/fixture.sh | tar -xf - -C "$1"
+for file in Dockerfile deploy/docker/Dockerfile.workspace-init; do
+  printf '\nRUN sh /app/deploy/upcloud/dev/fixture.sh /opt/fixture /etc/gitconfig\nUSER 1000:1000\n' >> "$1/$file"
+done
+printf 'Prepared control and workspace-init inputs from %s\n' "$revision"
