@@ -97,10 +97,19 @@ test("rehearses sign-in without application traffic", async ({ page }) => {
 		await click("New demo");
 		await click("Sign in");
 		await page.evaluate(() => window.scrollTo(0, 110));
+		expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+		const warning = page.getByText("Offline simulation");
+		const disclaimer = page.getByText(/Synthetic data only/);
+		await expect(warning).toBeInViewport({ ratio: 1 });
+		await expect(disclaimer).toBeInViewport({ ratio: 1 });
 		await page.getByRole("button", { name: "Included subscription", exact: true }).dblclick();
 		await expect(status).toContainText("Simulated readiness confirmed");
+		await expect(warning).toBeInViewport({ ratio: 1 });
+		await expect(disclaimer).toBeInViewport({ ratio: 1 });
 		await click("Simulate pod replacement");
 		await expect(status).toContainText("Run or pod changed");
+		await expect(warning).toBeInViewport({ ratio: 1 });
+		await expect(disclaimer).toBeInViewport({ ratio: 1 });
 		expect(unexpected).toEqual([]);
 	} finally {
 		await server.close();
