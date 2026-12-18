@@ -143,6 +143,28 @@ test("rehearses sign-in without application traffic", async ({ page }) => {
 		await click("Simulate worker loss");
 		await expect(status).toContainText("Worker lost");
 		await expect(status).toContainText("Worker released");
+		// Put a refusal over the exact position New demo would occupy if
+		// collapsing the panel reset the scroll position after the first click.
+		await page.setViewportSize({ width: 1440, height: 360 });
+		await page.evaluate(() => window.scrollTo(0, 0));
+		const restart = page.getByRole("button", { name: "New demo" });
+		const restartBox = await restart.boundingBox();
+		if (!restartBox) throw new Error("Missing restart control");
+		await restart.click();
+		await launch();
+		const refusal = page.getByRole("button", { name: "Signed in only" });
+		const y = restartBox.y + restartBox.height / 2;
+		await refusal.evaluate((element, center) => {
+			const rect = element.getBoundingClientRect();
+			window.scrollBy(0, rect.y + rect.height / 2 - center);
+		}, y);
+		const x = restartBox.x + restartBox.width / 2;
+		expect(
+			await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent, { x, y }),
+		).toBe("Signed in only");
+		await page.mouse.dblclick(x, y);
+		await expect(status).toContainText("could not be confirmed");
+		await expect(refusal).toBeDisabled();
 		expect(unexpected).toEqual([]);
 	} finally {
 		await server.close();
