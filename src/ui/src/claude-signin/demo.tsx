@@ -56,7 +56,9 @@ export function Simulation() {
 		};
 	}, [phase]);
 
-	const active = phase.kind === "launcher" || phase.kind === "ready";
+	// Keep the panel in place after a reply. Collapsing it can scroll another
+	// live control under the pointer during a double-click.
+	const launched = binding.attempt !== null;
 	const finished = phase.kind === "closed" || phase.kind === "ready";
 	return (
 		<main className="mx-auto flex max-w-2xl flex-col gap-5 px-3.5 pt-6 pb-12 text-xs md:px-6">
@@ -93,7 +95,7 @@ export function Simulation() {
 					{finished && <Button onClick={() => send({ kind: "restart" })}>New demo</Button>}
 				</div>
 			</section>
-			{phase.kind === "launcher" && (
+			{launched && (
 				<section className="space-y-4 rounded-lg border p-4">
 					<h2 className="font-semibold">Simulated trusted local launcher</h2>
 					<p>
@@ -103,12 +105,15 @@ export function Simulation() {
 						would sign in there, outside Warren.
 					</p>
 					<p className="text-(--color-text-2)">
-						Simulate a result within 60 seconds or wait for timeout.
+						{phase.kind === "launcher"
+							? "Simulate a result within 60 seconds or wait for timeout."
+							: "Launcher closed. See the run status above."}
 					</p>
 					<div className="flex flex-wrap gap-2">
 						{Object.entries(outcomes).map(([key, label]) => (
 							<Button
 								key={key}
+								disabled={phase.kind !== "launcher"}
 								variant={key === "included" ? "default" : "outline"}
 								onClick={() => send({ kind: "reply", reply: simulateLauncher(binding, key) })}
 							>
@@ -118,9 +123,10 @@ export function Simulation() {
 					</div>
 				</section>
 			)}
-			{active && (
+			{launched && (
 				<Button
 					variant="link"
+					disabled={phase.kind === "closed"}
 					onClick={() => send({ kind: "tick" }, { ...binding, uid: "replacement" })}
 				>
 					Simulate pod replacement

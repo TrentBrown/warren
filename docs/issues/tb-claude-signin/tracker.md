@@ -36,3 +36,7 @@ Updated the body and identifier typography and used the base surface token. The 
 ## Independent review, round 2
 
 Both reviewers accepted the earlier corrections. A double-click could cancel sign-in when Cancel replaced the first button. Chromium reproduced this at 53d41667. Keeping both buttons in order and disabling inactive controls passed the same double-click test at both viewport widths and in both themes.
+
+## Independent review, round 3
+
+The Sign in fix held. A short scrolled window exposed a second case after choosing Included subscription. At b98cc6c2 the launcher disappeared and a repeated click reached Simulate pod replacement. The panel now stays visible with inactive outcomes disabled. The same Chromium test confirmed simulated readiness survives both clicks, then an explicit replacement invalidates it. Nine Bun tests passed.
