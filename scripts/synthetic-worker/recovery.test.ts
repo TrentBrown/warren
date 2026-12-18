@@ -267,8 +267,19 @@ test("publishes durable transitions to the shared console stream", async () => {
 			result: { ...result, prBranch: row.branch },
 		});
 		for (const state of ["queued", "running", "succeeded"]) {
-			expect((await events.next()).value).toMatchObject({ runId: row.id, state });
+			expect((await events.next()).value).toMatchObject({
+				runId: row.id,
+				state,
+				hook: "worker_state",
+			});
 		}
+		await worker.tick();
+		await worker.tick();
+		expect((await events.next()).value).toMatchObject({
+			runId: row.id,
+			state: "succeeded",
+			hook: "worker_removed",
+		});
 	} finally {
 		await events.return();
 	}
@@ -323,4 +334,23 @@ test("repeated cleanup refusals preserve the verified phase without flooding his
 	await worker.tick();
 	await worker.tick();
 	expect((await f.repos.runs.require(row.id)).reapedAt).toBeTruthy();
+});
+
+test("an unconfirmed submission only announces a queued record", async () => {
+	await using f = await setup();
+	f.api.create = async () => {
+		throw new Error("denied");
+	};
+	const events = f.stream.subscribe();
+	try {
+		const { row } = await f.start();
+		expect((await events.next()).value).toMatchObject({
+			runId: row.id,
+			state: "queued",
+			hook: "worker_state",
+		});
+		expect(row.reapedAt).toBeNull();
+	} finally {
+		await events.return();
+	}
 });

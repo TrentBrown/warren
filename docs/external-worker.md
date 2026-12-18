@@ -29,6 +29,8 @@ Read `GET /runs/:id` and the ordinary event stream. The server polls every two s
 
 `POST /runs/:id/cancel` checks for an already finished pod before cancelling. A known failure takes precedence. If the API is unavailable, preserve the cancellation locally and retry guarded cleanup. Once the worker receives permission to push, cancellation conflicts until finalization settles. The server persists the exit and stable attempt before returning intent, and commits a conditional terminal result before acknowledging it. A successful report requires exit zero, a clean single-commit push on the expected branch, a count against main and successful push and count stages. Final progress and resource sampling precede the terminal state. Terminal callbacks are refused. An acknowledgement lost after commit does not authorize a retry. Reported success still needs independent inspection.
 
+The operator lifecycle stream emits `worker_state` when the durable row is inserted or changes state. A queued notification confirms the grant record only. The separate `worker_removed` event confirms cleanup. The stream has no replay. The console refreshes its shared counts across reconnects.
+
 Only the observed UID may be deleted. A terminal row with null `reapedAt` still needs cleanup. Keep the profile available with admission off. The server retries guarded deletion and records removal only after an authenticated named NotFound following a known UID. This does not prove storage detach.
 
 ## Prepare a private profile offline

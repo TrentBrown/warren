@@ -27,7 +27,7 @@
  *      granularity.
  */
 
-import type { RunState } from "../core/wire.ts";
+import type { RUN_WORKER_NOTIFICATION, RunState } from "../core/wire.ts";
 import type { LifecycleExtension, LifecycleHook, LifecycleOutcome } from "./lifecycle-bus.ts";
 import { WARREN_EXT_PROTOCOL } from "./lifecycle-bus.ts";
 
@@ -39,7 +39,9 @@ import { WARREN_EXT_PROTOCOL } from "./lifecycle-bus.ts";
  */
 export interface LifecycleStreamNotification {
 	readonly runId: string;
-	readonly hook: LifecycleHook;
+	readonly hook:
+		| LifecycleHook
+		| (typeof RUN_WORKER_NOTIFICATION)[keyof typeof RUN_WORKER_NOTIFICATION];
 	readonly state: RunState | null;
 	/** ISO timestamp of the lifecycle envelope the notification projects. */
 	readonly ts: string;

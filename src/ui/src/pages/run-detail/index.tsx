@@ -374,6 +374,12 @@ export function RunDetailPage() {
 
 	const isTerminal = run.data !== undefined && isTerminalRunState(run.data.state);
 	const stream = useEventStream(id, !isTerminal);
+	// The global stream has no replay. Refresh the shared console count when
+	// detail polling observes a transition across a disconnect.
+	const worker = run.data?.remoteFixture ? [id, run.data.state, run.data.reapedAt].join("/") : null;
+	useEffect(() => {
+		if (worker) void qc.invalidateQueries({ queryKey: ["runs"], exact: true });
+	}, [qc, worker]);
 
 	useRefetchOnTriggerEvents(stream.events, qc);
 

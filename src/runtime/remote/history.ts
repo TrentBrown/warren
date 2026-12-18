@@ -1,3 +1,4 @@
+import { RUN_WORKER_NOTIFICATION } from "../../core/wire.ts";
 import type { Repos } from "../../db/repos/index.ts";
 import type { RunRow } from "../../db/schema.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
@@ -46,9 +47,8 @@ export class WorkerHistory {
 	) {}
 	// Invalidate shared run lists after a durable transition. Publishing to the
 	// notification stream directly avoids invoking local forge and seed handlers.
-	notify({ state }: RunRow) {
-		const hook =
-			state === "queued" ? "run_dispatched" : state === "running" ? "run_started" : "post_reap";
+	notify({ state, reapedAt }: RunRow) {
+		const hook = reapedAt ? RUN_WORKER_NOTIFICATION.removed : RUN_WORKER_NOTIFICATION.state;
 		this.stream?.publish({ runId: this.id, hook, state, ts: new Date().toISOString() });
 	}
 	async record(kind: string, payload: object, once = false) {

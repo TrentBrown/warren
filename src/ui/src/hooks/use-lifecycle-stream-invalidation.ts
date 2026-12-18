@@ -75,6 +75,7 @@ export function useLifecycleStreamInvalidation(): void {
 		const ctrl = new AbortController();
 		let cancelled = false;
 		let debounce: number | undefined;
+		let reconnecting = false;
 
 		const invalidateLists = (): void => {
 			if (debounce !== undefined) return;
@@ -98,7 +99,11 @@ export function useLifecycleStreamInvalidation(): void {
 			isAuthError: (err) =>
 				err instanceof UnauthorizedError || (err instanceof ApiError && err.status === 403),
 			onEvent: invalidateLists,
-			onStatus: () => {},
+			onStatus: (status) => {
+				if (status !== "connecting") return;
+				if (reconnecting) invalidateLists();
+				reconnecting = true;
+			},
 		});
 
 		return () => {
