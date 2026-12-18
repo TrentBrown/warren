@@ -24,6 +24,7 @@ import type {
 	V1ValidatingAdmissionPolicy,
 	V1ValidatingAdmissionPolicyBinding,
 } from "@kubernetes/client-node";
+import { DEFAULT_RUNTIME_ID } from "../../../src/registry/schema.ts";
 import { resource } from "../manifest.ts";
 import { rehearsal } from "./rehearse.ts";
 import { render } from "./render.ts";
@@ -46,6 +47,8 @@ test("independent two-worker example and closed Kubernetes surface", () => {
 	expect([...new Set(docs.map((d) => d.kind))].sort()).toEqual([
 		"ConfigMap",
 		"Deployment",
+		"MutatingAdmissionPolicy",
+		"MutatingAdmissionPolicyBinding",
 		"Namespace",
 		"NetworkPolicy",
 		"PersistentVolumeClaim",
@@ -118,7 +121,8 @@ test("no outbound catch-all, public endpoint or database access from the worker"
 
 test("zero pods and zero secrets, explicit bounded transition and exact rollback", () => {
 	const locked: KubernetesObject[] = render(["--lock"], example).items;
-	const open = render(["--allow-one-synthetic"], example).items;
+	expect(() => render(["--allow-one-synthetic"], example)).toThrow();
+	const open = render(["--allow-one-synthetic", "--verified-shared-origin"], example).items;
 	expect(locked).toEqual(docs.filter((d) => ["Role", "ResourceQuota"].includes(d.kind ?? "")));
 	expect(open.map((d) => d.kind)).toEqual(["ResourceQuota", "Role"]);
 	for (const [stage, count] of [
@@ -129,7 +133,7 @@ test("zero pods and zero secrets, explicit bounded transition and exact rollback
 			pods: count,
 			"count/pods": count,
 			secrets: "0",
-			persistentvolumeclaims: "0",
+			persistentvolumeclaims: "1",
 			services: "0",
 			"limits.cpu": "1",
 			"limits.memory": "1Gi",
@@ -162,7 +166,20 @@ test("zero pods and zero secrets, explicit bounded transition and exact rollback
 test("required app secrets, no external credentials, separate persistent state", () => {
 	expect(server?.image).toBe(input.warren);
 	expect(db?.image).toBe(input.postgres);
-	expect(docs.filter((d) => d.kind === "PersistentVolumeClaim")).toHaveLength(2);
+	expect(docs.filter((d) => d.kind === "PersistentVolumeClaim")).toHaveLength(4);
+	for (const ns of [runs, control])
+		expect(
+			resource<V1PersistentVolumeClaim>(docs, "PersistentVolumeClaim", "fixture", ns).spec,
+		).toMatchObject({
+			volumeName: `${ns}-fixture`,
+			accessModes: ["ReadWriteMany"],
+			storageClassName: "warren-fixture-encrypted-retain",
+		});
+	expect(server?.volumeMounts).toContainEqual({
+		name: "fixture",
+		mountPath: "/fixtures",
+		readOnly: true,
+	});
 	for (const app of ["warren", "postgres"]) {
 		const name = `${app}-data`;
 		expect(
@@ -226,6 +243,11 @@ test("production provider constructs a restricted pod with optional absent secre
 	expect(pod.spec?.automountServiceAccountToken).toBe(false);
 	expect(pod.spec?.serviceAccountName).toBeUndefined();
 	expect(agent?.image).toBe(input.synthetic);
+	expect(agent?.securityContext?.runAsUser).toBe(1000);
+	expect(agent?.securityContext?.capabilities?.add).toBeUndefined();
+	expect(agent?.env?.find((e) => e.name === "WARREN_AGENT_RUNTIME")?.value).toBe(
+		DEFAULT_RUNTIME_ID,
+	);
 	expect(agent?.command).toEqual(["bun", "run", "agent:run"]);
 	expect(agent?.resources?.limits).toEqual({
 		cpu: "1000m",
@@ -304,21 +326,61 @@ test("export tracked image inputs only and clone the same fixture via standard i
 		expect(statSync(join(output, "src/cli/main.ts")).mode & 0o005).toBe(0o005);
 		expect(statSync(join(output, "package.json")).mode & 0o004).toBe(0o004);
 		for (const file of ["Dockerfile", "deploy/docker/Dockerfile.workspace-init"])
-			expect(readFileSync(join(output, file), "utf8")).toContain(
-				"RUN sh /app/deploy/upcloud/dev/fixture.sh /opt/fixture /etc/gitconfig",
-			);
-		const fixture = join(temp, "fixture");
-		run(["sh", join(output, dir, "fixture.sh"), fixture, config]);
-		const ws = join(temp, "workspace");
-		run([process.execPath, "--no-env-file", "src/runtime/k8s/workspace-init.ts"], process.cwd(), {
-			WARREN_REPO_URL: "fake://synthetic/fixture",
-			WARREN_BASE_BRANCH: "main",
-			WARREN_BRANCH: "warren/test",
-			WARREN_WORKSPACE_PATH: ws,
-		});
-		expect(run(["git", "branch", "--show-current"], ws)).toBe("warren/test");
-		expect(run(["git", "rev-parse", "HEAD"], ws)).toBe(run(["git", "rev-parse", "HEAD"], fixture));
-		expect(readFileSync(join(ws, "README.md"), "utf8")).toBe("Synthetic workspace\n");
+			expect(readFileSync(join(output, file), "utf8")).toEndWith("USER 1000:1000\n");
+		expect(readFileSync(join(output, "Dockerfile"), "utf8")).toContain(
+			"url./fixtures/warren.git.insteadOf fake://synthetic/fixture",
+		);
+		const fixture = join(temp, "warren.git");
+		const bootstrap = ["sh", join(repo, dir, "fixture.sh"), fixture];
+		run(bootstrap);
+		expect(() => run(bootstrap)).toThrow();
+		const git = (cwd: string, ...args: string[]) => run(["git", ...args], cwd);
+		expect(git(fixture, "rev-parse", "--is-bare-repository")).toBe("true");
+		git(temp, "config", "--file", config, `url.${fixture}.insteadOf`, "fake://synthetic/fixture");
+		expect(git(temp, "ls-remote", "fake://synthetic/fixture", "main")).toContain(
+			git(fixture, "rev-parse", "main"),
+		);
+		function clone(branch: string) {
+			const ws = join(temp, branch);
+			run([process.execPath, "--no-env-file", "src/runtime/k8s/workspace-init.ts"], process.cwd(), {
+				WARREN_REPO_URL: fixture,
+				WARREN_GIT_TOKEN: "fake-credential",
+				WARREN_BASE_BRANCH: "main",
+				WARREN_BRANCH: `warren/${branch}`,
+				WARREN_WORKSPACE_PATH: ws,
+			});
+			expect(git(ws, "branch", "--show-current")).toBe(`warren/${branch}`);
+			expect(git(ws, "remote", "get-url", "--all", "origin")).toBe(fixture);
+			const push = git(ws, "remote", "get-url", "--push", "--all", "origin");
+			expect(push).toBe(fixture);
+			expect(git(ws, "ls-files", "synthetic-mode")).toBe("synthetic-mode");
+			expect(readFileSync(join(ws, "synthetic-mode"), "utf8")).toBe("success\n");
+			const marker = join(push, "synthetic-worker");
+			expect(readFileSync(join(marker, "enabled"), "utf8")).toBe("disposable\n");
+			return { ws, claim: () => mkdirSync(join(marker, "run_offline")) };
+		}
+		const first = clone("first");
+		first.claim();
+		writeFileSync(join(first.ws, "synthetic-receipt.txt"), "completed run_offline\n");
+		git(first.ws, "add", "synthetic-receipt.txt");
+		git(
+			first.ws,
+			"-c",
+			"user.name=Synthetic",
+			"-c",
+			"user.email=fixture@example.invalid",
+			"commit",
+			"-qm",
+			"receipt",
+		);
+		git(first.ws, "push", "origin", "HEAD");
+		rmSync(first.ws, { recursive: true });
+		const second = clone("retry");
+		expect(second.claim).toThrow(/EEXIST/);
+		expect(git(second.ws, "show", "origin/warren/first:synthetic-receipt.txt")).toBe(
+			"completed run_offline",
+		);
+		expect(git(fixture, "rev-list", "--count", "main..warren/first")).toBe("1");
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}

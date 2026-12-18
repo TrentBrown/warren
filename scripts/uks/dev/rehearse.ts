@@ -1,4 +1,5 @@
 import type { CoreV1Api, V1Deployment, V1Pod } from "@kubernetes/client-node";
+import { DEFAULT_RUNTIME_ID } from "../../../src/registry/schema.ts";
 import { injectGitIdentityEnv } from "../../../src/runs/spawn/git-identity.ts";
 import { createHmacRunTokenMinter } from "../../../src/runs/spawn/run-token.ts";
 import { K8sProvider } from "../../../src/runtime/k8s/provider.ts";
@@ -38,14 +39,18 @@ export async function rehearsal(input: string) {
 		originUrl: "fake://synthetic/fixture",
 		branch: "warren/synthetic",
 		baseBranch: "main",
-		runtimeId: "claude-code",
+		runtimeId: DEFAULT_RUNTIME_ID,
 		prompt: "offline fixture",
 		mode: "batch",
 		network: "none",
 		seedFiles: [{ path: ".warren/agent.json", contents: "{}" }],
 		env: runEnv,
 	});
-	return { pod: only(pods, "expected one pod"), items };
+	return {
+		pod: only(pods, "expected one pod"),
+		items,
+		enabled: render(["--allow-one-synthetic", "--verified-shared-origin"], input).items,
+	};
 }
 
 if (import.meta.main) console.log(JSON.stringify(await rehearsal(await Bun.stdin.text())));

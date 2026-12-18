@@ -1,3 +1,5 @@
+import { DEFAULT_RUNTIME_ID } from "../../../src/registry/schema.ts";
+import { origin } from "./origin.ts";
 import { callback, control, runs, type Settings } from "./settings.ts";
 
 export function gate(open: boolean) {
@@ -12,7 +14,7 @@ export function gate(open: boolean) {
 				pods: count,
 				"count/pods": count,
 				secrets: "0",
-				persistentvolumeclaims: "0",
+				persistentvolumeclaims: "1",
 				services: "0",
 				"limits.cpu": "1",
 				"limits.memory": "1Gi",
@@ -75,9 +77,11 @@ function container(alias: string, name: string, image: string, script: string) {
       (has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.optional == true) ||
       (!has(e.valueFrom) && (e.name in ${JSON.stringify(allowedEnv)} || (e.name == "WARREN_GIT_TOKEN" && e.value == "fake-credential"))))`,
 		`${c}.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr) &&
-      ((m.name == "workspace" && m.mountPath == "/workspace") ||
+      ((m.name == "workspace" && m.mountPath == "/workspace" && (!has(m.readOnly) || !m.readOnly)) ||
+      (m.name == "fixture" && m.mountPath == "/fixtures" && ${alias === "init" ? "m.readOnly" : "(!has(m.readOnly) || !m.readOnly)"}) ||
        (m.name == "seeds" && m.mountPath == "/seeds" && m.readOnly == true)))`,
-		`${c}.volumeMounts.exists_one(m, m.name == "workspace")`,
+		`${c}.volumeMounts.exists_one(m, m.name == "workspace") && ${c}.volumeMounts.exists_one(m, m.name == "fixture")`,
+		`${c}.securityContext.runAsUser == 1000 && !${c}.securityContext.allowPrivilegeEscalation && !has(${c}.securityContext.capabilities.add)`,
 		`["cpu","memory","ephemeral-storage"].all(k, k in ${c}.resources.limits && k in ${c}.resources.requests)`,
 	];
 }
@@ -95,11 +99,13 @@ export function admission(profile: Settings) {
 		`!has(object.spec.runtimeClassName) && !has(object.spec.hostAliases) && !has(object.spec.dnsConfig) && object.spec.dnsPolicy == "ClusterFirst"`,
 		`size(object.spec.containers) == 1 && size(object.spec.initContainers) == 1 && !has(object.spec.ephemeralContainers)`,
 		`object.spec.volumes.all(v, (v.name == "workspace" && has(v.emptyDir) && has(v.emptyDir.sizeLimit)) ||
+      (v.name == "fixture" && has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == "fixture" && (!has(v.persistentVolumeClaim.readOnly) || !v.persistentVolumeClaim.readOnly)) ||
       (v.name == "seeds" && has(v.configMap) && v.configMap.name == object.metadata.name + "-seeds"))`,
 		...container("init", "workspace-init", profile.init, "workspace:init"),
 		...container("agent", "agent", profile.synthetic, "agent:run"),
-		`size(variables.agent.volumeMounts) == 1`,
-		requiredEnv("init", "WARREN_REPO_URL", 'e.value == "fake://synthetic/fixture"'),
+		`size(variables.agent.volumeMounts) == 2 && object.spec.volumes.exists_one(v,v.name == "fixture")`,
+		requiredEnv("init", "WARREN_REPO_URL", `e.value == "${origin}"`),
+		requiredEnv("agent", "WARREN_AGENT_RUNTIME", `e.value == "${DEFAULT_RUNTIME_ID}"`),
 		requiredEnv("init", "WARREN_BASE_BRANCH", 'e.value == "main"'),
 		requiredEnv("init", "WARREN_WORKSPACE_PATH", 'e.value == "/workspace"'),
 		requiredEnv("agent", "WARREN_WORKSPACE_PATH", 'e.value == "/workspace"'),

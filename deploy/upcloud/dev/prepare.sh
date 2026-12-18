@@ -12,8 +12,9 @@ mkdir -- "$1"
 # The private parent guards the export. COPY must retain access for UID 1000.
 umask 022
 git archive "$revision" Dockerfile .dockerignore package.json bun.lock bunfig.toml tsconfig.json src \
-  deploy/docker/Dockerfile.workspace-init deploy/upcloud/dev/fixture.sh | tar -xf - -C "$1"
+  deploy/docker/Dockerfile.workspace-init | tar -xf - -C "$1"
+printf '\nRUN git config --system url./fixtures/warren.git.insteadOf fake://synthetic/fixture\n' >> "$1/Dockerfile"
 for file in Dockerfile deploy/docker/Dockerfile.workspace-init; do
-  printf '\nRUN sh /app/deploy/upcloud/dev/fixture.sh /opt/fixture /etc/gitconfig\nUSER 1000:1000\n' >> "$1/$file"
+  printf '\nUSER 1000:1000\n' >> "$1/$file"
 done
 printf 'Prepared control and workspace-init inputs from %s\n' "$revision"

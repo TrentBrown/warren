@@ -21,8 +21,9 @@ Handle a trusted checkout with installed Bun and Git, a fixed synthetic fixture 
 - **AC2.** Prepare tracked source and a shared local fixture for control and standard init. Require 4 distinct immutable image digests and bind the external synthetic worker through WARREN_K8S_AGENT_IMAGE, with in-cluster callbacks and no provider fallback.
 - **AC3.** Isolate control, database and runs by default deny policies, narrow allow rules and scoped accounts. Require token auth, loopback-only operator access, private API routing no provider or shared OAuth credentials and zero allowed Secrets in the run namespace including pull secrets.
 - **AC4.** Use fresh separately retained encrypted storage for Warren and PostgreSQL, required secrets and a non-superuser app role. Document coordinated backup and isolated restore.
-- **AC5.** Block run pod creation at Kubernetes by default. Explicit opt-in allows at most 1 synthetic pod with hard resource, identity and workload restrictions. Keep 3 Warren caps positive at one.
+- **AC5.** Block run pod creation at Kubernetes by default. Explicit opt-in grants Warren creation and admits 1 compliant synthetic pod at a time with hard resource, identity and workload restrictions. Keep 3 Warren caps positive at one.
 - **AC6.** Prove the offline integration with production pod construction and workspace init. Document preflight, negative probes, stop, relock and recovery.
+- **AC7.** One persistent bare origin at /fixtures/warren.git serves init and independent worker clones. Require main to track root synthetic-mode containing success plus LF and bare synthetic-worker/enabled containing disposable plus LF, UID 1000, no split, default runtime ID, matching local fetch and push paths, atomic run claims and receipt persistence. Fail closed without verified shared storage and mutation.
 
 ## Rubric
 
@@ -31,10 +32,11 @@ Handle a trusted checkout with installed Bun and Git, a fixed synthetic fixture 
 | R1 | AC1 isolated render | Fixed 2/2/2 workers, no scaling or public entry, locked default, bad input rejected | Open default, unsafe output, live dependency or pilot change | CLI tests, fixture and diff |
 | R2 | AC2 image preparation | Tracked build inputs, shared local fixture, 4 unique digest pins, exact synthetic and init bindings and service callback | Ambient source, mutable or missing role, wrong image, provider fallback or external clone | Preparation and pod tests |
 | R3 | AC3 private access | Only scoped in-cluster paths, restricted pods, narrow RBAC, token and loopback procedure, no usable provider secrets and hard zero Secret quota for runs | Broad reachability, public mode, run token mount or run Secret creation allowed | Policy tests and runbook |
-| R4 | AC4 state | Two distinct encrypted-class RWO claims with retention prerequisites, required Postgres and token secrets, app owner and recovery drill | Reuse, optional DB, admin app login or missing encryption and recovery checks | Render tests and runbook |
-| R5 | AC5 hard stages | Locked creation rights and zero quota, explicit one-pod quota with CPU, memory and ephemeral ceilings, deny wrong identity, image, command and unsafe env or mounts, Warren queue, pending and project caps each equal to 1 | Extra or unrestricted pods possible under profile or application cap other than 1 | Stage and policy tests |
+| R4 | AC4 state | Two distinct encrypted-class RWO data claims plus a dedicated shared fixture with retention prerequisites, required Postgres and token secrets, app owner and recovery drill | Reuse, optional DB, admin app login or missing encryption and recovery checks | Render tests and runbook |
+| R5 | AC5 hard stages | Locked creation rights and zero quota, explicit Warren pod create permission plus admission of one compliant Warren-built pod and one-pod quota with CPU, memory and ephemeral ceilings, deny wrong identity, image, command and unsafe env or mounts, Warren queue, pending and project caps each equal to 1 | Missing enabled create permission, compliant pod denied, extra or unrestricted pods possible under profile or application cap other than 1 | Stage and policy tests |
 | R6 | AC6 rehearsal | Warren-built pod and local init exercise expected contract, deployment instructions cover staged negative tests, lock rollback, external dependencies and evidence limits | Only copied pod shape, live operation required for rehearsal or missing safeguards | Offline test output and runbook |
+| R7 | AC7 shared fixture | Scoped mutation and admission enforce the shared mount and absolute origin, explicit opt-in requires storage confirmation, two standard-init clones read tracked synthetic-mode exactly success plus LF, observe the exact disposable marker, share claims and local receipts as documented | Per-pod origin, incompatible identity, weak mount checks, wrong or missing mode or marker, duplicate claim succeeds, or receipt invisible | Offline fixture, mutation and policy tests plus live preflight checklist |
 
 ## Changes
 
-Initial criteria.
+Shared-origin amendment adds AC7 and R7 after worker contract confirmation. Existing controls remain required.

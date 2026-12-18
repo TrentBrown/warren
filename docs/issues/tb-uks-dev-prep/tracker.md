@@ -15,6 +15,7 @@
 | R4 | Persistence | IMPLEMENTED | - | I-1 |
 | R5 | Admission | IMPLEMENTED | - | I-1 |
 | R6 | Rehearsal | IMPLEMENTED | - | I-1 |
+| R7 | Shared fixture | IMPLEMENTED | - | I-1 |
 
 ## Review Log
 

@@ -1,11 +1,21 @@
 #!/bin/sh
-# Both images need byte-identical Git history for the disposable project.
+# One-shot bootstrap on a new private share as the intended fixture owner.
 set -eu
-repo=$1
+umask 077
+case "${1-}" in
+  /*) repo=$1 ;;
+  *) echo "Expected absolute path to a new bare fixture" >&2; exit 2 ;;
+esac
+test "$#" = 1
+mkdir -- "$repo"
 export GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z
-git init --quiet --object-format=sha1 -b main "$repo"
-printf '%s\n' 'Synthetic workspace' > "$repo/README.md"
-git -C "$repo" add README.md
-git -C "$repo" -c user.name=Synthetic -c user.email=fixture@example.invalid commit -qm fixture
-git config --file "$2" "url.file://$repo.insteadOf" fake://synthetic/fixture
-git config --file "$2" --add safe.directory "$repo"
+export GIT_AUTHOR_NAME=Synthetic GIT_AUTHOR_EMAIL=fixture@example.invalid
+export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+git init --quiet --bare --object-format=sha1 -b main "$repo"
+cd "$repo"
+mode=$(printf 'success\n' | git hash-object -w --stdin)
+tree=$(printf '100644 blob %s\tsynthetic-mode\n' "$mode" | git mktree)
+commit=$(git commit-tree "$tree" -m fixture)
+git update-ref refs/heads/main "$commit"
+mkdir synthetic-worker
+printf 'disposable\n' > synthetic-worker/enabled

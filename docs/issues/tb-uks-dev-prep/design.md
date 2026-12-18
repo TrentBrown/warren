@@ -33,3 +33,7 @@ The worker image, API endpoint routing, admission policy support, storage encryp
 ## Changes
 
 Initial design.
+
+### Shared worker fixture amendment
+
+The confirmed worker contract supersedes the per-image Git fixture in Chosen shape and interview D3. Require a dedicated encrypted, retained POSIX share with atomic mkdir and rename, mounted at /fixtures via prebound RWX claims in the two isolated namespaces. Prepare a single marked bare warren.git on it once as UID 1000. Main tracks synthetic-mode containing success plus LF. The bare synthetic-worker/enabled file contains disposable plus LF. Control resolves fake://synthetic/fixture locally. Use a fail-closed, run-namespace-only v1 MutatingAdmissionPolicy to set the standard init origin to /fixtures/warren.git and mount the fixture read-only for init and writable for the worker. Validate the resulting pod independently. Retain fresh emptyDir workspaces, no network expansion, no credentials, no UID split and the worker's default runtime ID. Require verified storage identity, permissions and admission support before explicit opt-in. Missing support leaves the profile locked. Exercise two offline clones, atomic claims and local receipt visibility. Include this share in backup and rollback.
