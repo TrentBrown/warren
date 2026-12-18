@@ -32,6 +32,7 @@ function launch(cwd: string, command: string[], env: Record<string, string>) {
 		stderr: "pipe",
 		stdin: "ignore",
 		timeout: 15000,
+		killSignal: "SIGKILL", // A timeout must not impersonate the cancellation signal.
 	});
 }
 
@@ -42,6 +43,7 @@ export class LocalPod {
 	url = "";
 	pod?: V1Pod;
 	dispatches = 0;
+	cancelSignals = 0;
 	readonly workers: ReturnType<typeof launch>[] = [];
 	readonly logs: string[][] = [];
 	readonly errors: Promise<string>[] = [];
@@ -165,8 +167,12 @@ export class LocalPod {
 			listNamespacedPod: async () => ({ items: this.pod ? [this.pod] : [] }),
 			listNamespacedConfigMap: async () => ({ items: [] }),
 			deleteNamespacedPod: async ({ gracePeriodSeconds }: { gracePeriodSeconds: number }) => {
-				if (gracePeriodSeconds > 0)
-					for (const worker of this.workers) if (worker.exitCode === null) worker.kill("SIGTERM");
+				if (!gracePeriodSeconds) return;
+				for (const worker of this.workers) {
+					if (worker.exitCode !== null) continue;
+					worker.kill("SIGTERM");
+					this.cancelSignals++;
+				}
 			},
 		};
 		const secret = this.secret;

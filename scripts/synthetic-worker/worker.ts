@@ -2,6 +2,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { DEFAULT_RUNTIME_ID } from "../../src/registry/schema.ts";
+import { isRunScopedToken } from "../../src/runs/spawn/run-token.ts";
 import type { AgentRuntimeAdapter } from "../../src/runtime/adapters/index.ts";
 import {
 	parseAgentEntrypointEnv,
@@ -55,6 +56,9 @@ function configuration() {
 	) {
 		throw new Error("invalid synthetic worker configuration");
 	}
+	// Shaped tokens never fall through to operator auth. Warren verifies
+	// signature, run binding and liveness when the inbox request arrives.
+	if (!isRunScopedToken(env.apiToken)) throw new Error("expected a run-scoped callback token");
 	const url = new URL(env.apiUrl);
 	if (
 		url.protocol !== "http:" ||
@@ -117,7 +121,10 @@ async function main() {
 		},
 		finalize: { http },
 		registry: { get: (id) => (id === adapter.runtimeId ? adapter : undefined) },
-		registerCancelSignal: (handler) => process.on("SIGTERM", () => handler("SIGTERM")),
+		registerCancelSignal: (handler) => {
+			process.on("SIGTERM", () => handler("SIGTERM"));
+			process.on("SIGINT", () => handler("SIGINT"));
+		},
 	});
 }
 

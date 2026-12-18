@@ -3,6 +3,7 @@ FROM oven/bun:1.3.14
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && git config --system --add safe.directory /workspace \
+    && git config --system --add safe.directory /fixtures/warren.git \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json bun.lock ./

@@ -67,6 +67,11 @@ async function refused(pod: LocalPod, env: Record<string, string>, pattern: RegE
 async function verifyRefusals(pod: LocalPod) {
 	const env = await pod.initialize();
 	const cwd = env.WARREN_WORKSPACE_PATH;
+	await refused(
+		pod,
+		{ ...env, WARREN_RUN_ID: "run_operator", WARREN_API_TOKEN: pod.secret },
+		/run-scoped/,
+	);
 	await refused(pod, { ...env, WARREN_API_TOKEN: "" }, /invalid synthetic/);
 	await refused(pod, { ...env, WARREN_API_URL: "https://example.invalid" }, /local Warren/);
 	await pod.git(cwd, "remote", "set-url", "--push", "origin", "https://example.invalid/forbidden");
@@ -180,9 +185,12 @@ async function cancelWaitingRun(
 	await refused(pod, await pod.initialize(), /EEXIST/);
 	expect(callbacks.requests).toBe(before);
 	expect(callbacks.calls).toEqual([`/runs/${id}/inbox`]);
+	expect(pod.cancelSignals).toBe(0);
 	expect((await request(`${url}/cancel`, pod.secret, { reason: "fixture cancel" })).status).toBe(
 		200,
 	);
+	expect(pod.cancelSignals).toBe(1);
+	await until(async () => pod.workers.every((worker) => worker.exitCode !== null), pod);
 }
 
 async function checkExit(pod: LocalPod, mode: string) {
@@ -258,7 +266,11 @@ describe("synthetic worker", () => {
 					const env = await pod.initialize();
 					await refused(
 						pod,
-						{ ...env, WARREN_RUN_ID: "run_invalid", WARREN_API_TOKEN: "invalid" },
+						{
+							...env,
+							WARREN_RUN_ID: "run_invalid",
+							WARREN_API_TOKEN: createHmacRunTokenMinter("wrong-key").mint("run_invalid"),
+						},
 						/inbox callback rejected/,
 					);
 					expect(callbacks.requests).toBe(count + 1);
