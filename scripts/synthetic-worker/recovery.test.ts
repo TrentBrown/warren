@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createRepos } from "../../src/db/repos/index.ts";
 import { withDb } from "../../src/db/testing.ts";
 import { RunEventBroker } from "../../src/runs/events.ts";
+import { LifecycleStreamBroker } from "../../src/runs/lifecycle-stream.ts";
 import { FakeProvider } from "../../src/runtime/fake/fake-provider.ts";
 import { RemoteWorker } from "../../src/runtime/remote/controller.ts";
 import { workerStatus } from "../../src/runtime/remote/history.ts";
@@ -15,7 +16,8 @@ async function setup() {
 		broker = new RunEventBroker(),
 		api = new ExternalApi(),
 		config = testConfig();
-	const owner = () => new RemoteWorker(config, repos, broker, api);
+	const stream = new LifecycleStreamBroker();
+	const owner = () => new RemoteWorker(config, repos, broker, api, stream);
 	const start = async () => {
 		const worker = owner();
 		const row = await worker.dispatch(worker.id);
@@ -25,6 +27,7 @@ async function setup() {
 	return {
 		repos,
 		broker,
+		stream,
 		api,
 		config,
 		owner,
@@ -204,7 +207,13 @@ test("a missing worker profile invalidates stale measurements on restart", async
 	const { worker, row } = await f.start();
 	await worker.tick();
 	const warnings: string[] = [];
-	await startRemote(undefined, f.repos, f.broker, { warn: (_, message) => warnings.push(message) });
+	await startRemote(
+		undefined,
+		f.repos,
+		f.broker,
+		{ warn: (_, message) => warnings.push(message) },
+		f.stream,
+	);
 	expect(warnings).toHaveLength(1);
 	expect(await workerStatus(row.id, f.repos)).toMatchObject({
 		workerPhase: "restore matching worker profile",
@@ -245,3 +254,73 @@ for (const [reason, patch] of Object.entries({
 		expect((await f.repos.runs.require(row.id)).state).toBe("failed");
 	});
 }
+
+test("publishes durable transitions to the shared console stream", async () => {
+	await using f = await setup();
+	const events = f.stream.subscribe();
+	try {
+		const { worker, token, row } = await f.start();
+		const { attemptId } = await intent(worker, token);
+		await worker.callback(token, "finalize-result", undefined, {
+			version: 1,
+			attemptId,
+			result: { ...result, prBranch: row.branch },
+		});
+		for (const state of ["queued", "running", "succeeded"]) {
+			expect((await events.next()).value).toMatchObject({ runId: row.id, state });
+		}
+	} finally {
+		await events.return();
+	}
+});
+
+test("pending fixtures stay in the most recent window with a full page of earlier starts", async () => {
+	await using f = await setup();
+	const runs = f.repos.runs;
+	const old = new Date("2020-01-01T00:00:00Z");
+	for (let i = 0; i < 200; i++) {
+		const prior = await runs.create({
+			agentName: "previous",
+			projectId: null,
+			trigger: "manual",
+			renderedAgentJson: {},
+			prompt: "local",
+			now: old,
+		});
+		await runs.markRunning(prior.id, old);
+		await runs.finalize(prior.id, "succeeded", old);
+	}
+	const create = f.api.create.bind(f.api);
+	f.api.create = async (pod) => {
+		const created = await create(pod);
+		created.status = { phase: "Pending" };
+		return created;
+	};
+	const { row } = await f.start();
+	expect((await runs.listAll({ limit: 200 }))[0]).toMatchObject({
+		id: row.id,
+		state: "queued",
+		startedAt: null,
+	});
+}, 30000);
+
+test("repeated cleanup refusals preserve the verified phase without flooding history", async () => {
+	await using f = await setup();
+	const { row, worker } = await f.start();
+	if (!f.api.current) throw new Error();
+	f.api.current.status = { phase: "Failed" };
+	const remove = f.api.remove.bind(f.api);
+	f.api.remove = async () => {
+		throw new Error("denied");
+	};
+	await worker.tick();
+	const atFailure = await f.repos.events.listByRun(row.id);
+	expect(atFailure.some((e) => e.kind === "worker.cleanup")).toBe(true);
+	await worker.tick();
+	expect(await f.repos.events.listByRun(row.id)).toEqual(atFailure);
+	expect((await workerStatus(row.id, f.repos)).workerPhase).toBe("Failed");
+	f.api.remove = remove;
+	await worker.tick();
+	await worker.tick();
+	expect((await f.repos.runs.require(row.id)).reapedAt).toBeTruthy();
+});

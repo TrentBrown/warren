@@ -1,5 +1,6 @@
 import type { Repos } from "../../db/repos/index.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
+import type { LifecycleStreamBroker } from "../../runs/lifecycle-stream.ts";
 import { workerApi } from "../../runtime/remote/client.ts";
 import { RemoteWorker } from "../../runtime/remote/controller.ts";
 import { WorkerHistory } from "../../runtime/remote/history.ts";
@@ -48,6 +49,7 @@ export async function startRemote(
 	repos: Repos,
 	broker: RunEventBroker,
 	logger: { warn: (obj: object, msg: string) => void },
+	stream: LifecycleStreamBroker,
 ) {
 	const outstanding = await repos.runs.pendingWorker();
 	if (outstanding) {
@@ -62,7 +64,7 @@ export async function startRemote(
 		}
 	}
 	if (!config) return;
-	const worker = new RemoteWorker(config, repos, broker, workerApi(config));
+	const worker = new RemoteWorker(config, repos, broker, workerApi(config), stream);
 	const listener = Bun.serve({
 		hostname: config.contract.callbackIp,
 		port: callbackPort,

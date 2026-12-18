@@ -182,6 +182,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 	// warren-df3e seed-close). Installed BEFORE bridges resume in-flight runs so no emit
 	// is dropped (see lifecycle-bus-wiring.ts). warren-3bc6: `forge` is the boot-resolved instance.
 	const lifecycleBusHandle = bootLifecycleBus({ logger, repos, issueTracker, broker, forge });
+	const { lifecycleStream } = lifecycleBusHandle;
 
 	// K8s runtime background loops (pl-829f step 25 / warren-7c30); undefined under the
 	// default `local` backend; booted HERE (before `bootBridges`, warren-c531).
@@ -385,7 +386,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 		...(gitHubAppActivation !== undefined ? { gitHubAppActivation } : {}),
 		broker,
 		// warren-f566: the global lifecycle stream broker the bus wiring owns.
-		lifecycleStream: lifecycleBusHandle.lifecycleStream,
+		lifecycleStream,
 		bridges: bridgesBoot.registry,
 		projectsConfig,
 		logger,
@@ -414,8 +415,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 		...(opts.now !== undefined ? { now: opts.now } : {}),
 	});
 
-	// Build the provider from the backend resolved at the top of the boot
-	// (warren-851b). `--no-auth` (token null) wins: the loopback dev hatch.
+	// A null token is the loopback dev hatch.
 	const auth: AuthProvider =
 		serverConfig.token !== null
 			? resolveAuth({ token: serverConfig.token, kind: authKind })
@@ -433,8 +433,8 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 		return row !== null && !isTerminalRunState(row.state);
 	};
 
-	const mainPreamble = previewSurface.mainPreamble;
-	const remote = await startRemote(profile, repos, broker, logger);
+	const { mainPreamble } = previewSurface;
+	const remote = await startRemote(profile, repos, broker, logger, lifecycleStream);
 	const handle = startServer(
 		{ ...deps, remoteWorker: remote?.worker },
 		{

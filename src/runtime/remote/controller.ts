@@ -6,6 +6,7 @@ import type { Repos } from "../../db/repos/index.ts";
 import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
+import type { LifecycleStreamBroker } from "../../runs/lifecycle-stream.ts";
 import type { WorkerApi } from "./client.ts";
 import { WorkerFinalization } from "./finalization.ts";
 import { WorkerHistory } from "./history.ts";
@@ -24,10 +25,11 @@ export class RemoteWorker {
 		private readonly repos: Repos,
 		broker: RunEventBroker,
 		private readonly api: WorkerApi,
+		stream?: LifecycleStreamBroker,
 	) {
 		this.id = config.contract.runId;
 		this.identity = new WorkerIdentity(config);
-		this.history = new WorkerHistory(this.id, repos, broker);
+		this.history = new WorkerHistory(this.id, repos, broker, stream);
 		this.finalization = new WorkerFinalization(this.history, (row, patch) =>
 			this.change(row, patch),
 		);
@@ -68,6 +70,7 @@ export class RemoteWorker {
 					attempt: generateId("finalizeAttempt"),
 				} satisfies Descriptor,
 			});
+			this.history.notify(row);
 			// Only the successful inserter submits. Even a lost response consumes the grant.
 			try {
 				const pod = await this.api.create(
@@ -83,6 +86,7 @@ export class RemoteWorker {
 	private async change(row: RunRow, patch: Parameters<Repos["runs"]["remoteChange"]>[1]) {
 		const next = await this.repos.runs.remoteChange(row, patch);
 		if (!next) throw new StateTransitionError("Worker state changed");
+		if (next.state !== row.state || next.reapedAt !== row.reapedAt) this.history.notify(next);
 		return next;
 	}
 	private async pin(row: RunRow, pod: V1Pod) {
@@ -159,7 +163,10 @@ export class RemoteWorker {
 		}
 		if ((ended || isTerminalRunState(row.state)) && !pod.metadata?.deletionTimestamp) {
 			const uid = descriptor(row).uid;
-			if (uid) await this.api.remove(uid);
+			if (uid)
+				await this.api
+					.remove(uid)
+					.catch(() => this.history.record("worker.cleanup", { state: "delete pending" }, true));
 		}
 	}
 	callback(token: string, route: string, exit?: number, body?: unknown) {
@@ -177,7 +184,7 @@ export class RemoteWorker {
 		});
 	}
 	private async liveWorker(token: string, inbox: boolean) {
-		let row = this.identity.check(await this.repos.runs.require(this.id));
+		const row = this.identity.check(await this.repos.runs.require(this.id));
 		if (isTerminalRunState(row.state) || !this.identity.authenticated(row, token))
 			throw new ValidationError("Invalid worker");
 		const pod = await this.api.read();
@@ -187,7 +194,6 @@ export class RemoteWorker {
 			(pod.status?.phase !== "Running" && !(inbox && pod.status?.phase === "Pending"))
 		)
 			throw new ValidationError("Worker unavailable");
-		row = await this.pin(row, pod);
-		return row;
+		return this.pin(row, pod);
 	}
 }

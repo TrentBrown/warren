@@ -1,5 +1,7 @@
 import type { Repos } from "../../db/repos/index.ts";
+import type { RunRow } from "../../db/schema.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
+import type { LifecycleStreamBroker } from "../../runs/lifecycle-stream.ts";
 import { tryParse } from "../k8s/log-parse.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import type { WorkerApi } from "./client.ts";
@@ -40,7 +42,15 @@ export class WorkerHistory {
 		private readonly id: string,
 		private readonly repos: Repos,
 		private readonly broker: RunEventBroker,
+		private readonly stream?: LifecycleStreamBroker,
 	) {}
+	// Invalidate shared run lists after a durable transition. Publishing to the
+	// notification stream directly avoids invoking local forge and seed handlers.
+	notify({ state }: RunRow) {
+		const hook =
+			state === "queued" ? "run_dispatched" : state === "running" ? "run_started" : "post_reap";
+		this.stream?.publish({ runId: this.id, hook, state, ts: new Date().toISOString() });
+	}
 	async record(kind: string, payload: object, once = false) {
 		const events = await this.repos.events.listByRun(this.id);
 		const match = events.filter((e) => e.kind === kind);
