@@ -134,23 +134,25 @@ export class OfflineSignIn {
 	}
 
 	cancel(): void {
-		this.#close("cancelled");
+		if (this.#check()) this.#close("cancelled");
 	}
 
 	#check(): boolean {
 		const phase = this.#phase;
 		if (phase.kind === "closed") return false;
 		const now = this.#now();
-		if (!this.#observed) this.#close("lost");
-		else if (!matches(this.target, this.#observed)) this.#close("target");
-		else if (
+		// A delayed action cannot change an already elapsed deadline into
+		// cancellation, loss or replacement before the next timer tick.
+		if (
 			!Number.isSafeInteger(now) ||
 			now < this.#lastTime ||
 			!Number.isSafeInteger(phase.deadline) ||
 			now >= phase.deadline
 		) {
 			this.#close(phase.kind === "ready" ? "expired" : "timeout");
-		} else {
+		} else if (!this.#observed) this.#close("lost");
+		else if (!matches(this.target, this.#observed)) this.#close("target");
+		else {
 			this.#lastTime = now;
 			return true;
 		}

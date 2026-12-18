@@ -35,3 +35,7 @@ One reviewer passed the feature. The other identified late claims and repeated c
 Two new tests failed on delayed first admission and repeated claims at the deadline. The wait now starts when the worker is created and every claim checks the current deadline. The lifecycle and entrypoint suites passed 59 tests with the page checks.
 
 At f7f8030e the development-page Chromium spec reproduced a double-click on Signed in only restarting the exercise. It expected the status to contain "could not be confirmed" and got "Awaiting sign-in". The closed state now keeps the preceding step name so the page can keep disabled controls in place. Both browser checks passed after the fix.
+
+## Independent review, round 2
+
+Both reviewers confirmed the two fixes. One found a cancellation after expiry could change the displayed reason before the next tick. Four tests reproduced cancellation instead of timeout or expiry at 794f813b. Cancellation now checks time, and the common guard gives an elapsed deadline precedence over a simultaneous change or loss of the target. All 63 focused tests passed, including actions at equality and ten seconds late.

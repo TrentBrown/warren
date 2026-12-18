@@ -83,6 +83,24 @@ describe("OfflineSignIn", () => {
 			expect(closed.reason).toBe("cancelled");
 		});
 
+		test(`expiry takes precedence over cancellation and loss while ${stage}`, async () => {
+			const expected = stage === "ready" ? "expired" : "timeout";
+			const actions = [
+				(worker: OfflineSignIn) => worker.cancel(),
+				(worker: OfflineSignIn) => worker.observe(null),
+				(worker: OfflineSignIn) => worker.observe({ ...worker.target, uid: "replacement" }),
+			];
+			for (const delay of [0, 10_000]) {
+				for (const action of actions) {
+					const { worker, clock } = setup(stage);
+					clock.now = at(worker, stage).deadline + delay;
+					action(worker);
+					await worker.closed;
+					expect(at(worker, "closed").reason).toBe(expected);
+				}
+			}
+		});
+
 		test(`checks deadline equality on ticks and delayed input while ${stage}`, () => {
 			for (const delay of [0, 10_000]) {
 				const { worker, clock } = setup(stage);
