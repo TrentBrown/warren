@@ -40,3 +40,7 @@ Both reviewers accepted the earlier corrections. A double-click could cancel sig
 ## Independent review, round 3
 
 The Sign in fix held. A short scrolled window exposed a second case after choosing Included subscription. At b98cc6c2 the launcher disappeared and a repeated click reached Simulate pod replacement. The panel now stays visible with inactive outcomes disabled. The same Chromium test confirmed simulated readiness survives both clicks, then an explicit replacement invalidates it. Nine Bun tests passed.
+
+## Independent review, round 4
+
+The scroll and repeated-click check passed, but the warning could leave the viewport. Chromium at 62464985 measured zero visible area for the badge after scrolling. A sticky header now keeps the badge and disclaimer visible. The same test requires full visibility during sign-in, after readiness and after replacement. The focused browser checks and production bundle guard passed.

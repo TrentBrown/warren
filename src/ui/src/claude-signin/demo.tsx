@@ -62,7 +62,7 @@ export function Simulation() {
 	const finished = phase.kind === "closed" || phase.kind === "ready";
 	return (
 		<main className="mx-auto flex max-w-2xl flex-col gap-5 px-3.5 pt-6 pb-12 text-xs md:px-6">
-			<header className="flex flex-col gap-2">
+			<header className="sticky top-0 z-(--z-sticky) flex flex-col gap-2 bg-(--color-bg) py-2">
 				<div className="flex items-center gap-3">
 					<span className="font-semibold">Warren</span>
 					<Badge variant="outline">Offline simulation</Badge>
