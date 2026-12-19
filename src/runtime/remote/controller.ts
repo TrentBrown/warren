@@ -1,23 +1,24 @@
 import type { V1Pod } from "@kubernetes/client-node";
 import { StateTransitionError, ValidationError } from "../../core/errors.ts";
-import { generateId } from "../../core/ids.ts";
 import { isTerminalRunState } from "../../core/wire.ts";
 import type { Repos } from "../../db/repos/index.ts";
 import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
 import type { LifecycleStreamBroker } from "../../runs/lifecycle-stream.ts";
-import type { WorkerApi } from "./client.ts";
+import { PodCreateRefused, type WorkerApi } from "./client.ts";
 import { WorkerFinalization } from "./finalization.ts";
 import { WorkerHistory } from "./history.ts";
-import { type Descriptor, descriptor, WorkerIdentity } from "./identity.ts";
+import { descriptor, WorkerIdentity } from "./identity.ts";
 import { branchFor, workerPod } from "./pod.ts";
-import { binding, type RemoteConfig } from "./profile.ts";
+import type { RemoteConfig } from "./profile.ts";
+import { WorkerRefusal } from "./refusal.ts";
 
 export class RemoteWorker {
 	readonly id: string;
 	private readonly identity: WorkerIdentity;
 	private readonly history: WorkerHistory;
+	private readonly refusal: WorkerRefusal;
 	private readonly finalization: WorkerFinalization;
 	private tail: Promise<unknown> = Promise.resolve();
 	constructor(
@@ -30,9 +31,9 @@ export class RemoteWorker {
 		this.identity = new WorkerIdentity(config);
 		this.id = this.identity.id;
 		this.history = new WorkerHistory(this.id, repos, broker, stream);
-		this.finalization = new WorkerFinalization(this.history, (row, patch) =>
-			this.change(row, patch),
-		);
+		const change = this.change.bind(this);
+		this.finalization = new WorkerFinalization(this.history, change);
+		this.refusal = new WorkerRefusal(api, this.history, change);
 	}
 	availableId() {
 		return this.identity.availableId(this.repos.runs);
@@ -61,10 +62,7 @@ export class RemoteWorker {
 				prompt: "Disposable Kubernetes fixture",
 				branch: branchFor(this.id),
 				baseCommit: this.config.contract.base,
-				renderedAgentJson: {
-					profile: binding(this.config),
-					attempt: generateId("finalizeAttempt"),
-				} satisfies Descriptor,
+				renderedAgentJson: this.identity.newDescriptor(),
 			});
 			this.history.notify(row);
 			// Only the successful inserter submits. Even a lost response consumes the grant.
@@ -73,7 +71,12 @@ export class RemoteWorker {
 					workerPod(this.config.contract, this.identity.token(row)),
 				);
 				return await this.pin(row, pod);
-			} catch {
+			} catch (error) {
+				if (error instanceof PodCreateRefused) {
+					const failed = await this.refusal.record(row, error);
+					await this.observe(failed);
+					return runs.require(row.id);
+				}
 				await this.history.record("worker.phase", { phase: "submission uncertain" });
 			}
 			return row;
@@ -131,6 +134,7 @@ export class RemoteWorker {
 		if (row.reapedAt) return;
 		try {
 			this.identity.check(row);
+			if (descriptor(row).refusal) return await this.refusal.observe(row);
 			const pod = await this.api.read();
 			if (!pod) {
 				if (descriptor(row).uid && isTerminalRunState(row.state)) {

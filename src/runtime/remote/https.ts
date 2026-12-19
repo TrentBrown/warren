@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { request } from "node:https";
 import { isIPv4 } from "node:net";
 
@@ -16,7 +17,7 @@ export function secureRequest(
 	timeoutMs = 5000,
 ) {
 	const data = body === undefined ? undefined : JSON.stringify(body);
-	return new Promise<{ status: number; text: string }>((resolve, reject) => {
+	return new Promise<{ status: number; text: string; validUtf8: boolean }>((resolve, reject) => {
 		const req = request(
 			url,
 			{
@@ -43,9 +44,14 @@ export function secureRequest(
 					}
 					chunks.push(chunk);
 				});
-				res.on("end", () =>
-					resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString() }),
-				);
+				res.on("end", () => {
+					const bytes = Buffer.concat(chunks);
+					resolve({
+						status: res.statusCode ?? 0,
+						validUtf8: isUtf8(bytes),
+						text: bytes.toString(),
+					});
+				});
 			},
 		);
 		req.on("error", reject);

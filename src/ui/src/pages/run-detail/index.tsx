@@ -26,7 +26,7 @@ import {
 import { CancelRunButton, SteerForm } from "@/pages/run-detail/steering-panel.tsx";
 import { extractReapSummary, isBridgeStalled } from "@/pages/run-detail-format.ts";
 import { projectLabel } from "@/pages/runs/runs-format.ts";
-import { formatRunElapsed } from "./run-detail-format.ts";
+import { formatRunElapsed, workerCleanupLabel } from "./run-detail-format.ts";
 
 /**
  * Run detail — the Direction C workload inspector (warren-8c85 /
@@ -334,9 +334,7 @@ function RunProgress({ run: r, events }: { run: RunRow; events: RunEvent[] }) {
 					? `Last sample · CPU ${r.workerUsage.cpu} · Memory ${r.workerUsage.memory}`
 					: "Measurements unavailable"}
 			</span>
-			{isTerminalRunState(r.state) ? (
-				<span>{r.reapedAt ? "Removal confirmed" : "Cleanup pending"}</span>
-			) : null}
+			{isTerminalRunState(r.state) ? <span>{workerCleanupLabel(r)}</span> : null}
 		</section>
 	) : (
 		<>

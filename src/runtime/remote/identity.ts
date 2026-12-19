@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { V1Pod } from "@kubernetes/client-node";
 import { StateTransitionError, ValidationError } from "../../core/errors.ts";
-import { isId } from "../../core/ids.ts";
+import { generateId, isId } from "../../core/ids.ts";
 import type { Repos } from "../../db/repos/index.ts";
 import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
@@ -14,6 +14,7 @@ export interface Descriptor {
 	profile: string;
 	attempt: string;
 	uid?: string;
+	refusal?: "Forbidden" | "Invalid";
 	exit?: number;
 	accepted?: boolean;
 }
@@ -26,6 +27,9 @@ export class WorkerIdentity {
 	readonly id: string;
 	constructor(private readonly config: RemoteConfig) {
 		this.id = config.contract.runId;
+	}
+	newDescriptor(): Descriptor {
+		return { profile: binding(this.config), attempt: generateId("finalizeAttempt") };
 	}
 	check(row: RunRow) {
 		if (
@@ -50,7 +54,7 @@ export class WorkerIdentity {
 		}
 	}
 	// A matching replay does not start a second pod. A new grant must wait
-	// for confirmed removal, even when the previous row is terminal.
+	// for confirmed removal or a verified refusal, even if the old row is terminal.
 	async admission(runs: Repos["runs"], requested: unknown) {
 		if (
 			this.config.admit !== true ||

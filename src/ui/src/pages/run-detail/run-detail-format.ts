@@ -149,3 +149,9 @@ export function formatRunElapsed(run: RunRow, now: number): string {
 	if (endMs < startMs) return "—";
 	return formatElapsedMs(endMs - startMs);
 }
+
+export function workerCleanupLabel(run: RunRow) {
+	if (run.failureReason === "spawn_failed")
+		return run.reapedAt ? "No pod created" : "Checking for a pod";
+	return run.reapedAt ? "Removal confirmed" : "Cleanup pending";
+}
