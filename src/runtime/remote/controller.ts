@@ -7,7 +7,7 @@ import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
 import type { LifecycleStreamBroker } from "../../runs/lifecycle-stream.ts";
-import type { WorkerApi } from "./client.ts";
+import { PodCreateRefused, type WorkerApi } from "./client.ts";
 import { WorkerFinalization } from "./finalization.ts";
 import { WorkerHistory } from "./history.ts";
 import { type Descriptor, descriptor, WorkerIdentity } from "./identity.ts";
@@ -73,7 +73,19 @@ export class RemoteWorker {
 					workerPod(this.config.contract, this.identity.token(row)),
 				);
 				return await this.pin(row, pod);
-			} catch {
+			} catch (error) {
+				if (error instanceof PodCreateRefused) {
+					// Commit the refusal before checking absence. Recovery after a restart
+					// can repeat the GET, never the POST, even with admission locked.
+					const failed = await this.change(row, {
+						state: "failed",
+						failureReason: "spawn_failed",
+						endedAt: new Date().toISOString(),
+						renderedAgentJson: { ...descriptor(row), refusal: error.reason },
+					});
+					await this.observe(failed);
+					return runs.require(row.id);
+				}
 				await this.history.record("worker.phase", { phase: "submission uncertain" });
 			}
 			return row;
@@ -127,10 +139,27 @@ export class RemoteWorker {
 			if (row && !row.reapedAt) await this.observe(row);
 		});
 	}
+	private async observeRefusal(row: RunRow) {
+		const d = descriptor(row);
+		if (
+			(d.refusal !== "Forbidden" && d.refusal !== "Invalid") ||
+			d.uid !== undefined ||
+			row.state !== "failed" ||
+			row.failureReason !== "spawn_failed"
+		)
+			throw new StateTransitionError("Conflicting pod refusal");
+		// A conflicting pod is never ours to adopt or delete. Only a verified
+		// named NotFound can clear this owner, including after a restart.
+		const pod = await this.api.read();
+		const phase = pod === null ? "creation refused" : "creation refused, pod present";
+		await this.history.record("worker.phase", { phase });
+		if (pod === null) await this.change(row, { reapedAt: new Date().toISOString() });
+	}
 	private async observe(row: RunRow) {
 		if (row.reapedAt) return;
 		try {
 			this.identity.check(row);
+			if (descriptor(row).refusal) return await this.observeRefusal(row);
 			const pod = await this.api.read();
 			if (!pod) {
 				if (descriptor(row).uid && isTerminalRunState(row.state)) {

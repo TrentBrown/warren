@@ -5,6 +5,7 @@ import {
 	formatRunElapsed,
 	readRescueFacts,
 	rescueRedispatchCommand,
+	workerCleanupLabel,
 } from "./run-detail-format.ts";
 
 function makeRun(overrides: Partial<RunRow> = {}): RunRow {
@@ -144,4 +145,12 @@ describe("deriveStageDurations", () => {
 		const run = makeRun();
 		expect(formatRunElapsed(run, Date.now())).toBe("20:00");
 	});
+});
+
+test("worker cleanup distinguishes rejected creation from removal", () => {
+	const refused = makeRun({ state: "failed", failureReason: "spawn_failed" });
+	expect(workerCleanupLabel({ ...refused, reapedAt: null })).toBe("Checking for a pod");
+	expect(workerCleanupLabel(refused)).toBe("No pod created");
+	expect(workerCleanupLabel(makeRun({ reapedAt: null }))).toBe("Cleanup pending");
+	expect(workerCleanupLabel(makeRun())).toBe("Removal confirmed");
 });

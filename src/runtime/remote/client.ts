@@ -1,8 +1,54 @@
 import type { V1Pod } from "@kubernetes/client-node";
+import { z } from "zod";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import { secureRequest } from "./https.ts";
 import { namespace } from "./pod.ts";
 import type { RemoteConfig } from "./profile.ts";
+
+// Trust only a matching Kubernetes failure on the pinned API connection.
+// A generic 403 from an intermediary or a conflicting name proves nothing.
+const failure = z.object({
+	apiVersion: z.literal("v1"),
+	kind: z.literal("Status"),
+	status: z.literal("Failure"),
+	code: z.number(),
+	reason: z.string(),
+	details: z.object({
+		group: z.literal("").optional(),
+		kind: z.enum(["pods", "Pod"]),
+		name: z.string().optional(),
+		uid: z.never().optional(),
+	}),
+});
+
+export class PodCreateRefused extends Error {
+	constructor(readonly reason: "Forbidden" | "Invalid") {
+		super("Pod creation refused");
+	}
+}
+
+function podFailure(status: number, text: string, name: string) {
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return;
+	}
+	const result = failure.safeParse(value);
+	if (!result.success || result.data.code !== status) return;
+	const { details, reason } = result.data;
+	if (status === 404 && details.kind !== "pods") return;
+	// Authorization may reject the collection POST before reading the pod name.
+	if (details.name === name || (status === 403 && details.name === undefined)) return reason;
+	return undefined;
+}
+
+function checkRefusal(status: number, text: string, name: string) {
+	if (status !== 403 && status !== 422) return;
+	const reason = podFailure(status, text, name);
+	if ((status === 403 && reason === "Forbidden") || (status === 422 && reason === "Invalid"))
+		throw new PodCreateRefused(reason);
+}
 
 export interface WorkerApi {
 	create(pod: V1Pod): Promise<V1Pod>;
@@ -20,15 +66,9 @@ export function workerApi(config: RemoteConfig): WorkerApi {
 	async function call(resource: string, method = "GET", body?: unknown) {
 		const r = await secureRequest(origin + resource, config.apiCa, config.apiToken, method, body);
 		if (r.status === 404 && resource === pod && method === "GET") {
-			const status = JSON.parse(r.text);
-			if (
-				status.kind === "Status" &&
-				status.reason === "NotFound" &&
-				status.details?.name === name &&
-				status.details?.kind === "pods"
-			)
-				return null;
+			if (podFailure(r.status, r.text, name) === "NotFound") return null;
 		}
+		if (method === "POST" && resource === pods) checkRefusal(r.status, r.text, name);
 		if (r.status < 200 || r.status >= 300) throw new Error("worker API request failed");
 		return r.text;
 	}

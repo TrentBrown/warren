@@ -47,8 +47,11 @@ export class WorkerHistory {
 	) {}
 	// Invalidate shared run lists after a durable transition. Publishing to the
 	// notification stream directly avoids invoking local forge and seed handlers.
-	notify({ state, reapedAt }: RunRow) {
-		const hook = reapedAt ? RUN_WORKER_NOTIFICATION.removed : RUN_WORKER_NOTIFICATION.state;
+	notify({ state, reapedAt, failureReason }: RunRow) {
+		const hook =
+			reapedAt && failureReason !== "spawn_failed"
+				? RUN_WORKER_NOTIFICATION.removed
+				: RUN_WORKER_NOTIFICATION.state;
 		this.stream?.publish({ runId: this.id, hook, state, ts: new Date().toISOString() });
 	}
 	async record(kind: string, payload: object, once = false) {

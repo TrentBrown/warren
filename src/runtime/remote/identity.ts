@@ -14,6 +14,7 @@ export interface Descriptor {
 	profile: string;
 	attempt: string;
 	uid?: string;
+	refusal?: "Forbidden" | "Invalid";
 	exit?: number;
 	accepted?: boolean;
 }
@@ -50,7 +51,7 @@ export class WorkerIdentity {
 		}
 	}
 	// A matching replay does not start a second pod. A new grant must wait
-	// for confirmed removal, even when the previous row is terminal.
+	// for confirmed removal or a verified refusal, even if the old row is terminal.
 	async admission(runs: Repos["runs"], requested: unknown) {
 		if (
 			this.config.admit !== true ||
