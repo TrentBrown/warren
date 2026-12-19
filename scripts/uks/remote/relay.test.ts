@@ -126,10 +126,17 @@ test("transport starts stopped and keeps its two identities, sockets and tempora
 		{ name: "POD_IP", valueFrom: { fieldRef: { fieldPath: "status.podIP" } } },
 	]);
 	expect(ssh?.volumeMounts?.map((m) => m.name)).toEqual(["identity", "identity", "runtime"]);
-	expect(tail?.volumeMounts?.map((m) => m.name)).toEqual(["tail-state", "serve"]);
-	expect(pod.volumes?.map((v) => v.name)).toEqual(["identity", "runtime", "tail-state", "serve"]);
+	expect(tail?.volumeMounts?.map((m) => m.name)).toEqual(["tail-state", "tail-socket", "serve"]);
+	expect(pod.volumes?.map((v) => v.name)).toEqual([
+		"identity",
+		"runtime",
+		"tail-state",
+		"tail-socket",
+		"serve",
+	]);
 	expect(pod.volumes?.[2]?.emptyDir?.medium).toBe("Memory");
 	expect(tail?.env?.map((v) => v.name)).toEqual([
+		"HOME",
 		"TS_USERSPACE",
 		"TS_KUBE_SECRET",
 		"TS_STATE_DIR",
@@ -140,10 +147,11 @@ test("transport starts stopped and keeps its two identities, sockets and tempora
 		"TS_SERVE_CONFIG",
 	]);
 	expect(tail?.env?.map((v) => v.value)).toEqual([
+		"/tmp",
 		"true",
 		"",
 		"/tmp/state",
-		"/tmp/tailscaled.sock",
+		"/var/run/tailscale/tailscaled.sock",
 		"false",
 		"true",
 		undefined,

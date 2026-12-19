@@ -43,10 +43,11 @@ function tailnet(config: Relay): V1Container {
 		securityContext,
 		resources,
 		env: [
+			{ name: "HOME", value: "/tmp" },
 			{ name: "TS_USERSPACE", value: "true" },
 			{ name: "TS_KUBE_SECRET", value: "" },
 			{ name: "TS_STATE_DIR", value: "/tmp/state" },
-			{ name: "TS_SOCKET", value: "/tmp/tailscaled.sock" },
+			{ name: "TS_SOCKET", value: "/var/run/tailscale/tailscaled.sock" },
 			{ name: "TS_ACCEPT_DNS", value: "false" },
 			{ name: "TS_AUTH_ONCE", value: "true" },
 			{
@@ -57,6 +58,7 @@ function tailnet(config: Relay): V1Container {
 		],
 		volumeMounts: [
 			{ name: "tail-state", mountPath: "/tmp" },
+			{ name: "tail-socket", mountPath: "/var/run/tailscale" },
 			{ name: "serve", mountPath: "/etc/serve", readOnly: true },
 		],
 	};
@@ -92,6 +94,7 @@ export function transport(
 			},
 			{ name: "runtime", emptyDir: { medium: "Memory", sizeLimit: "1Mi" } },
 			{ name: "tail-state", emptyDir: { medium: "Memory", sizeLimit: "32Mi" } },
+			{ name: "tail-socket", emptyDir: { medium: "Memory", sizeLimit: "1Mi" } },
 			{ name: "serve", configMap: { name: metadata.name } },
 		],
 		containers: [forwarder(config), tailnet(config)],
