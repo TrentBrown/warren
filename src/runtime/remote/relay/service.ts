@@ -45,7 +45,7 @@ export function serviceConfig(role: string | undefined, input: string) {
 	return config;
 }
 
-export async function serve(config: ReturnType<typeof serviceConfig>) {
+async function serve(config: ReturnType<typeof serviceConfig>) {
 	const { link } = config;
 	if (config.role === "api") {
 		const api = workerApi({ ...link, apiToken: config.apiToken });

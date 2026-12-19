@@ -1,5 +1,3 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
-import { z } from "zod";
 import { ValidationError } from "../../../core/errors.ts";
 import {
 	DISPATCH_REASONS,
@@ -11,49 +9,15 @@ import {
 	type RelayReport,
 	type RelayState,
 } from "../../../core/wire.ts";
-import { inputJson, type RelayConfig, scope } from "../profile.ts";
+import type { RelayConfig } from "../profile.ts";
+import { checks, type Evidence, load, type Observation } from "./record.ts";
 
 export const freshness = 300000;
-const check = z
-	.strictObject({
-		at: z.int().positive(),
-		result: z.enum(["healthy", "failed", "identity", "lost"]),
-		lastSuccess: z.int().positive().optional(),
-	})
-	.refine((v) => v.lastSuccess === undefined || (v.lastSuccess < v.at && v.result !== "healthy"));
-const checks = Object.keys(RELAY_CHECKS) as RelayCheck[];
-const evidence = z.strictObject({
-	scope: z.string().regex(/^[0-9a-f]{64}$/),
-	checks: z.partialRecord(z.enum(checks), check),
-});
-type Evidence = z.infer<typeof evidence>;
-
-function load(config: RelayConfig): Evidence | undefined {
-	const fd = openSync(
-		`${config.profilePath}.evidence`,
-		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-	);
-	try {
-		const stat = fstatSync(fd);
-		if (
-			!stat.isFile() ||
-			stat.size > 16384 ||
-			(stat.mode & 0o022) !== 0 ||
-			(stat.uid !== 0 && stat.uid !== process.getuid?.())
-		)
-			return;
-		const record = evidence.parse(inputJson(readFileSync(fd, "utf8")));
-		return record.scope === scope(config.link) ? record : undefined;
-	} finally {
-		closeSync(fd);
-	}
-}
-
 function path(
 	id: RelayCheck,
 	state: RelayState,
 	detail: keyof typeof RELAY_REASONS = state,
-	observation?: z.infer<typeof check>,
+	observation?: Observation,
 	node?: number,
 ): RelayPath {
 	const [name, what, action] = RELAY_CHECKS[id];
@@ -73,7 +37,7 @@ function path(
 	};
 }
 
-export function permission(reason: DispatchReason, validUntil: number | null = null) {
+function permission(reason: DispatchReason, validUntil: number | null = null) {
 	const [why, action] = DISPATCH_REASONS[reason];
 	return {
 		allowed: reason === "allowed" || reason === "directOpen",
@@ -193,7 +157,7 @@ function unavailable(id: RelayCheck, missing: boolean) {
 
 function assess(
 	id: RelayCheck,
-	row: z.infer<typeof check> | undefined,
+	row: Observation | undefined,
 	node: number | undefined,
 	now: number,
 	started: number,

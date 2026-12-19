@@ -3,8 +3,8 @@ import { chmodSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { type RelayLink, scope } from "../profile.ts";
 
-export const apiSocket = "/run/warren-api/worker.sock";
-export const callbackSocket = "/run/warren-callback/worker.sock";
+const apiSocket = "/run/warren-api/worker.sock";
+const callbackSocket = "/run/warren-callback/worker.sock";
 
 export function channel(
 	role: "api" | "callback",

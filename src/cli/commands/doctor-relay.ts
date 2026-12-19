@@ -7,7 +7,7 @@ import { type CliContext, isJsonMode, usageFailure, writeRecord, writeResult } f
 function when(value: number | null) {
 	return value === null ? "none" : new Date(value).toISOString();
 }
-export function formatRelay(report: RelayReport) {
+function formatRelay(report: RelayReport) {
 	const { dispatch } = report;
 	return [
 		`External workers · ${report.mode} · ${when(report.asOf)}`,
@@ -33,7 +33,7 @@ function unavailable(context: CliContext, code: number) {
 	return code;
 }
 
-export async function doctorRelay(context: CliContext) {
+async function doctorRelay(context: CliContext) {
 	try {
 		const { baseUrl, token } = resolveClientConfig(context.env);
 		if (!token) return unavailable(context, 4);

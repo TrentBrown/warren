@@ -1,4 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { instanceApi } from "@/api/client.ts";
 import { type RelayReport, safeRelayReport } from "../../../core/wire.ts";
 
 function when(value: number | null) {
@@ -23,6 +25,29 @@ export function useWorkerHealth(input: unknown, updated: number) {
 		return () => clearTimeout(timer);
 	}, [expires]);
 	return Math.max(now, Date.now()) >= expires ? undefined : report;
+}
+
+export function useDispatchFacts() {
+	const facts = useQuery({
+		queryKey: ["instance", "facts"],
+		queryFn: ({ signal }) => instanceApi.facts(signal),
+		// Recover if a restart interrupted the refresh during reconnect.
+		refetchInterval: (query) =>
+			query.state.data?.relay?.mode === "relay"
+				? 15000
+				: query.state.status === "error"
+					? 45000
+					: false,
+		retry: false,
+	});
+	const health = useWorkerHealth(facts.data?.relay, facts.dataUpdatedAt);
+	return {
+		facts: facts.data,
+		fixtureId:
+			facts.isSuccess && (facts.data.relay?.mode !== "relay" || health?.dispatch.allowed)
+				? facts.data.remoteFixture
+				: undefined,
+	};
 }
 
 export function WorkerHealth({ report }: { report: RelayReport }) {

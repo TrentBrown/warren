@@ -10,6 +10,8 @@ import { podNameForRun } from "../k8s/pod-name.ts";
 import { branchFor, namespace } from "./pod.ts";
 import { binding, type ControllerConfig } from "./profile.ts";
 
+import { basicReport, type RelayGate } from "./relay/evidence.ts";
+
 export interface Descriptor {
 	profile: string;
 	attempt: string;
@@ -42,6 +44,36 @@ export class WorkerIdentity {
 		)
 			throw new StateTransitionError("Remote worker binding unavailable");
 		return row;
+	}
+	async reserve(runs: Repos["runs"], requested: unknown, gate?: RelayGate) {
+		const prior = await this.admission(runs, requested);
+		if (prior) {
+			if (gate) throw new ValidationError("Remote grant already consumed");
+			return { row: prior, inserted: false };
+		}
+		gate?.deadline();
+		const row = await runs.create({
+			id: this.id,
+			agentName: "warren-synthetic",
+			projectId: null,
+			workerId: REMOTE_WORKER,
+			trigger: "manual",
+			prompt: "Disposable Kubernetes fixture",
+			branch: branchFor(this.id),
+			baseCommit: this.config.contract.base,
+			renderedAgentJson: this.newDescriptor(),
+		});
+		return { row, inserted: true };
+	}
+	async status(runs: Repos["runs"], gate?: RelayGate) {
+		const pending = await runs.pendingWorker();
+		if (!gate)
+			return basicReport(
+				"direct",
+				!!pending,
+				!(await runs.get(this.id)) && !!(await this.availableId(runs)),
+			);
+		return gate.report(!!pending, !!(await runs.get(this.id)));
 	}
 	async availableId(runs: Repos["runs"]) {
 		try {

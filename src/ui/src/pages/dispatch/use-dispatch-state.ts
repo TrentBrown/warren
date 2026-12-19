@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { agentsApi, instanceApi, projectsApi, runsApi } from "@/api/client.ts";
+import { agentsApi, projectsApi, runsApi } from "@/api/client.ts";
 import type { InstanceFactsResponse } from "@/api/instance-types.ts";
 import type { AgentRow, CreateRunInput, ProjectRow } from "@/api/types.ts";
-import { useWorkerHealth } from "../worker-health.tsx";
+import { useDispatchFacts } from "../worker-health.tsx";
 import {
 	buildCreateRunInput,
 	type DispatchDraft,
@@ -94,19 +94,7 @@ export function useDispatchState(): useDispatchStateResult {
 		queryKey: ["projects"],
 		queryFn: ({ signal }) => projectsApi.list(signal),
 	});
-	const facts = useQuery({
-		queryKey: ["instance", "facts"],
-		queryFn: ({ signal }) => instanceApi.facts(signal),
-		// Recover if a restart interrupted the refresh during reconnect.
-		refetchInterval: (query) =>
-			query.state.data?.relay?.mode === "relay"
-				? 15000
-				: query.state.status === "error"
-					? 45000
-					: false,
-		retry: false,
-	});
-	const health = useWorkerHealth(facts.data?.relay, facts.dataUpdatedAt);
+	const { facts, fixtureId } = useDispatchFacts();
 	const warrenConfig = useQuery({
 		queryKey: ["projects", draft.project, "warren-config"],
 		queryFn: ({ signal }) => projectsApi.warrenConfig(draft.project, signal),
@@ -168,11 +156,8 @@ export function useDispatchState(): useDispatchStateResult {
 		agentRows,
 		projectRows,
 		selectedProject,
-		facts: facts.data,
-		fixtureId:
-			facts.isSuccess && (facts.data.relay?.mode !== "relay" || health?.dispatch.allowed)
-				? facts.data.remoteFixture
-				: undefined,
+		facts,
+		fixtureId,
 		defaults,
 		agentDefaultFrom,
 		providerDefaultKind: resolveDefaultKind(

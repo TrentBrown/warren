@@ -10,10 +10,10 @@ import { PodCreateRefused, type WorkerApi } from "./client.ts";
 import { WorkerFinalization } from "./finalization.ts";
 import { WorkerHistory } from "./history.ts";
 import { descriptor, WorkerIdentity } from "./identity.ts";
-import { branchFor, workerPod } from "./pod.ts";
+import { workerPod } from "./pod.ts";
 import type { ControllerConfig } from "./profile.ts";
 import { WorkerRefusal } from "./refusal.ts";
-import { basicReport, RelayGate } from "./relay/evidence.ts";
+import { RelayGate } from "./relay/evidence.ts";
 
 export class RemoteWorker {
 	readonly id: string;
@@ -41,16 +41,8 @@ export class RemoteWorker {
 		if (!this.gate) return this.identity.availableId(this.repos.runs);
 		return this.status().then((v) => (v.dispatch.allowed ? this.id : undefined));
 	}
-	async status() {
-		const runs = this.repos.runs;
-		const pending = await runs.pendingWorker();
-		if (!this.gate)
-			return basicReport(
-				"direct",
-				!!pending,
-				!(await runs.get(this.id)) && !!(await this.identity.availableId(runs)),
-			);
-		return this.gate.report(!!pending, !!(await runs.get(this.id)));
+	status() {
+		return this.identity.status(this.repos.runs, this.gate);
 	}
 	// One server writer. Serialize observations and callbacks for this grant,
 	// with a DB compare-and-set as the final arbiter of every transition.
@@ -65,23 +57,8 @@ export class RemoteWorker {
 	dispatch(id: unknown) {
 		return this.queue(async () => {
 			const { runs } = this.repos;
-			const prior = await this.identity.admission(runs, id);
-			if (this.gate) {
-				if (prior) throw new ValidationError("Remote grant already consumed");
-				this.gate.deadline();
-			}
-			if (prior) return prior;
-			const row = await runs.create({
-				id: this.id,
-				agentName: "warren-synthetic",
-				projectId: null,
-				workerId: REMOTE_WORKER,
-				trigger: "manual",
-				prompt: "Disposable Kubernetes fixture",
-				branch: branchFor(this.id),
-				baseCommit: this.config.contract.base,
-				renderedAgentJson: this.identity.newDescriptor(),
-			});
+			const { row, inserted } = await this.identity.reserve(runs, id, this.gate);
+			if (!inserted) return row;
 			this.history.notify(row);
 			// Only the successful inserter submits. Even a lost response consumes the grant.
 			try {
