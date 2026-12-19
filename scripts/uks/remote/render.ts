@@ -1,3 +1,4 @@
+import type { V1NetworkPolicyPeer } from "@kubernetes/client-node";
 import { podNameForRun } from "../../../src/runtime/k8s/pod-name.ts";
 import { callbackPort, namespace } from "../../../src/runtime/remote/pod.ts";
 import { contractSchema, type WorkerContract } from "../../../src/runtime/remote/profile.ts";
@@ -38,7 +39,10 @@ function gate(c: WorkerContract, open: boolean) {
 	};
 	return open ? [quota, role] : [role, quota];
 }
-function locked(c: WorkerContract) {
+export function locked(
+	c: WorkerContract,
+	peer: V1NetworkPolicyPeer = { ipBlock: { cidr: `${c.callbackIp}/32` } },
+) {
 	return [
 		{
 			apiVersion: "v1",
@@ -64,7 +68,7 @@ function locked(c: WorkerContract) {
 				ingress: [],
 				egress: [
 					{
-						to: [{ ipBlock: { cidr: `${c.callbackIp}/32` } }],
+						to: [peer],
 						ports: [{ protocol: "TCP", port: callbackPort }],
 					},
 				],
