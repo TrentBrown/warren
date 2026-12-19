@@ -39,12 +39,14 @@ export function useDispatchFacts() {
 					? 45000
 					: false,
 		retry: false,
+		staleTime: 0,
 	});
 	const health = useWorkerHealth(facts.data?.relay, facts.dataUpdatedAt);
 	return {
 		facts: facts.data,
 		fixtureId:
-			facts.isSuccess && (facts.data.relay?.mode !== "relay" || health?.dispatch.allowed)
+			facts.isSuccess &&
+			(facts.data.relay === undefined || health?.mode === "direct" || health?.dispatch.allowed)
 				? facts.data.remoteFixture
 				: undefined,
 	};

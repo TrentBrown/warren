@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { metaApi } from "@/api/client.ts";
+import { instanceApi } from "@/api/client.ts";
 import type { InstanceFactsResponse } from "@/api/instance-types.ts";
 import { OperatorOnly } from "@/components/operator-only.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -332,8 +332,8 @@ function InstancePageBody({ facts, updated, error }: FactsProps) {
 
 export function InstancePage() {
 	const facts = useQuery({
-		queryKey: ["meta", "instance"],
-		queryFn: ({ signal }) => metaApi.instance(signal),
+		queryKey: ["instance", "facts"],
+		queryFn: ({ signal }) => instanceApi.facts(signal),
 		// Boot-resolved values never change without a restart, but uptime
 		// ticks: a slow poll keeps the rail honest without hammering.
 		refetchInterval: 15000,

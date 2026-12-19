@@ -12,7 +12,9 @@ import { WorkerHistory } from "./history.ts";
 import { descriptor, WorkerIdentity } from "./identity.ts";
 import { workerPod } from "./pod.ts";
 import type { ControllerConfig } from "./profile.ts";
+import { WorkerQueue } from "./queue.ts";
 import { WorkerRefusal } from "./refusal.ts";
+import { SubmissionWithheld } from "./relay/api.ts";
 import { RelayGate } from "./relay/evidence.ts";
 
 export class RemoteWorker {
@@ -21,7 +23,7 @@ export class RemoteWorker {
 	private readonly history: WorkerHistory;
 	private readonly refusal: WorkerRefusal;
 	private readonly finalization: WorkerFinalization;
-	private tail: Promise<unknown> = Promise.resolve();
+	private readonly operations = new WorkerQueue();
 	constructor(
 		private readonly config: ControllerConfig,
 		private readonly repos: Repos,
@@ -44,18 +46,11 @@ export class RemoteWorker {
 	status() {
 		return this.identity.status(this.repos.runs, this.gate);
 	}
-	// One server writer. Serialize observations and callbacks for this grant,
-	// with a DB compare-and-set as the final arbiter of every transition.
-	private queue<T>(fn: () => Promise<T>) {
-		const next = this.tail.then(fn, fn);
-		this.tail = next.catch(() => {});
-		return next;
-	}
 	drain() {
-		return this.tail;
+		return this.operations.drain();
 	}
 	dispatch(id: unknown) {
-		return this.queue(async () => {
+		return this.operations.run(async () => {
 			const { runs } = this.repos;
 			const { row, inserted } = await this.identity.reserve(runs, id, this.gate);
 			if (!inserted) return row;
@@ -73,7 +68,10 @@ export class RemoteWorker {
 					await this.observe(failed);
 					return runs.require(row.id);
 				}
-				await this.history.record("worker.phase", { phase: "submission uncertain" });
+				const withheld = error instanceof SubmissionWithheld || error instanceof ValidationError;
+				await this.history.record("worker.phase", {
+					phase: withheld ? "submission withheld" : "submission uncertain",
+				});
 			}
 			return row;
 		});
@@ -99,7 +97,7 @@ export class RemoteWorker {
 		});
 	}
 	async cancel(id: string) {
-		return this.queue(async () => {
+		return this.operations.run(async () => {
 			if (id !== this.id) throw new StateTransitionError("Restore the matching remote profile");
 			let row = this.identity.check(await this.repos.runs.require(id));
 			// Honor a confirmed pod exit even if cancel beats the next scheduled poll.
@@ -121,7 +119,7 @@ export class RemoteWorker {
 		});
 	}
 	tick() {
-		return this.queue(async () => {
+		return this.operations.run(async () => {
 			const row = await this.repos.runs.get(this.id);
 			if (row && !row.reapedAt) await this.observe(row);
 		});
@@ -146,11 +144,14 @@ export class RemoteWorker {
 				await this.history.record("worker.phase", { phase: "unavailable or identity mismatch" });
 		}
 	}
+	private async sample() {
+		await this.history.sample(this.api);
+		this.gate?.requireRecovery();
+	}
 	private async reconcile(row: RunRow, pod: V1Pod) {
 		const phase = pod.status?.phase;
 		const ended = phase === "Succeeded" || phase === "Failed";
-		if (!isTerminalRunState(row.state) && (phase === "Running" || ended))
-			await this.history.sample(this.api);
+		if (!isTerminalRunState(row.state) && (phase === "Running" || ended)) await this.sample();
 		if (ended && !isTerminalRunState(row.state)) {
 			await this.change(row, {
 				state: "failed",
@@ -167,7 +168,7 @@ export class RemoteWorker {
 		}
 	}
 	callback(token: string, route: string, exit?: number, body?: unknown) {
-		return this.queue(async () => {
+		return this.operations.run(async () => {
 			const row = await this.liveWorker(token, route === "inbox");
 			if (route === "inbox") return { messages: [] };
 			const d = descriptor(row);
@@ -176,7 +177,7 @@ export class RemoteWorker {
 			if (route !== "finalize-result" || d.exit === undefined)
 				throw new ValidationError("Missing worker intent");
 			// Final samples must be durable before stream readers see terminal state.
-			await this.history.sample(this.api);
+			await this.sample();
 			return this.finalization.result(row, d, body);
 		});
 	}

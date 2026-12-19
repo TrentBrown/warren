@@ -1,13 +1,17 @@
 import { expect, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type RelayReport, safeRelayReport } from "../../../src/core/wire.ts";
+import {
+	RELAY_FRESHNESS_MS as freshness,
+	type RelayReport,
+	safeRelayReport,
+} from "../../../src/core/wire.ts";
 import { createRepos } from "../../../src/db/repos/index.ts";
 import { withDb } from "../../../src/db/testing.ts";
 import { FakeProvider } from "../../../src/runtime/fake/fake-provider.ts";
 import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
 import { relayConfig } from "../../../src/runtime/remote/profile.ts";
-import { freshness, RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
+import { RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
 import { bearerAuth, publicReadAuth } from "../../../src/server/auth.ts";
 import {
 	depsFor,
@@ -101,14 +105,19 @@ test("invalidates changed scope, unprotected, ambiguous or malformed evidence", 
 	expect(() => gate.deadline()).toThrow();
 });
 
-async function doctor(root: string, url: string, token: string, json = true) {
+async function doctor(
+	root: string,
+	url: string,
+	token: string,
+	mode: "json" | "ndjson" | "pretty" | "default" = "json",
+) {
 	const proc = Bun.spawn(
 		[
 			"bun",
 			join(import.meta.dir, "../../../src/cli/main.ts"),
 			"doctor",
 			"relay",
-			...(json ? ["--json"] : []),
+			...(mode === "json" ? ["--json"] : mode === "default" ? [] : ["--output", mode]),
 		],
 		{
 			cwd: root,
@@ -123,6 +132,24 @@ async function doctor(root: string, url: string, token: string, json = true) {
 		new Response(proc.stderr).text(),
 	]);
 	return { code, out, err };
+}
+
+async function checkLines(
+	root: string,
+	url: string,
+	token: string,
+	report: RelayReport,
+	outputs: string[],
+) {
+	if (report.dispatch.allowed) {
+		for (const mode of ["default", "ndjson"] as const) {
+			const line = await doctor(root, url, token, mode);
+			expect(line.code).toBe(0);
+			expect(line.out.trim().split("\n")).toHaveLength(1);
+			expect(JSON.parse(line.out)).toEqual(report);
+			outputs.push(line.out, line.err);
+		}
+	}
 }
 
 test("serves one sanitized operator projection, leaves state unchanged and refuses stale console dispatch", async () => {
@@ -174,9 +201,10 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 			const report: RelayReport = result.relay;
 			expect(safeRelayReport(report)).toEqual(report);
 			const json = await doctor(f.root, url, token);
-			const human = await doctor(f.root, url, token, false);
+			const human = await doctor(f.root, url, token, "pretty");
 			expect(json.code).toBe(report.dispatch.allowed ? 0 : 1);
 			expect(human.code).toBe(json.code);
+			await checkLines(f.root, url, token, report, outputs);
 			expect(JSON.parse(json.out)).toMatchObject({
 				command: "doctor relay",
 				type: "result",
@@ -222,3 +250,27 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 	expect(unavailable.out).not.toContain(url);
 	expect(unavailable.out).toContain("permission unknown");
 }, 20000);
+
+test("a positive relay decision requires consistent scope checks and lifespan", () => {
+	using f = hostFixture();
+	const now = Date.now();
+	const gate = new RelayGate(f.config, () => now);
+	f.issue(f.good(now));
+	const report = gate.report(false, false);
+	for (const patch of [
+		{ state: "failed" },
+		{ state: "stale" },
+		{ checkedAt: now + 1 },
+		{ freshUntil: now - 1 },
+		{ lastSuccess: null },
+	]) {
+		const paths = report.paths.map((row) => (row.id === "api" ? { ...row, ...patch } : row));
+		expect(safeRelayReport({ ...report, paths })).toBeUndefined();
+	}
+	expect(
+		safeRelayReport({
+			...report,
+			dispatch: { ...report.dispatch, validUntil: now + freshness + 1 },
+		}),
+	).toBeUndefined();
+});

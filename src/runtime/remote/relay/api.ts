@@ -4,6 +4,7 @@ import { workerPod } from "../pod.ts";
 import type { RelayLink } from "../profile.ts";
 import { runBearer } from "./callback.ts";
 import { type channel, exchange } from "./channel.ts";
+import type { RelayGate } from "./evidence.ts";
 
 // The API identity accepts no paths, method names, pod bodies, or selectors.
 export function operations(link: RelayLink, api: WorkerApi) {
@@ -39,16 +40,24 @@ export function operations(link: RelayLink, api: WorkerApi) {
 	};
 }
 
+export class SubmissionWithheld extends Error {}
+
 export function isolatedApi(
 	c: ReturnType<typeof channel>,
-	deadline: () => number,
-	lost: () => void,
+	gate: Pick<RelayGate, "deadline" | "lost" | "requireRecovery">,
 ): WorkerApi {
-	async function call(input: unknown) {
+	async function call(input: { op: string; uid?: string; token?: string | undefined }) {
+		let prepared = false;
 		try {
-			return await exchange(c, input);
+			return await exchange(c, () => {
+				if (input.op !== "create") gate.requireRecovery();
+				const request = input.op === "create" ? { ...input, deadline: gate.deadline() } : input;
+				prepared = true;
+				return request;
+			});
 		} catch (error) {
-			lost();
+			gate.lost();
+			if (!prepared && input.op === "create") throw new SubmissionWithheld();
 			throw error;
 		}
 	}
@@ -65,7 +74,7 @@ export function isolatedApi(
 			const token = body.spec?.containers[0]?.env?.find(
 				(e) => e.name === "WARREN_API_TOKEN",
 			)?.value;
-			const response = await call({ op: "create", token, deadline: deadline() });
+			const response = await call({ op: "create", token });
 			const refusal = z
 				.strictObject({ refusal: z.enum(["Forbidden", "Invalid"]) })
 				.safeParse(response);

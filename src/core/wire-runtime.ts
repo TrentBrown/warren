@@ -167,3 +167,16 @@ export interface RelayReport {
 	paths: RelayPath[];
 	dispatch: { allowed: boolean; reason: string; action: string; validUntil: number | null };
 }
+
+export const RELAY_FRESHNESS_MS = 300000;
+export const RELAY_RECOVERY_CHECKS: readonly RelayCheck[] = [
+	"host",
+	"overlay",
+	"cluster",
+	"relay",
+	"api",
+];
+export const RELAY_ADMISSION_CHECKS: readonly RelayCheck[] = [
+	...RELAY_RECOVERY_CHECKS,
+	"preflight",
+];

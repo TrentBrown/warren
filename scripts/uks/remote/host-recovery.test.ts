@@ -23,13 +23,15 @@ async function setup(
 	const gate = new RelayGate(config);
 	const a = channel("api", link, config.apiKey, join(f.root, "api"));
 	const c = channel("callback", link, config.callbackKey, join(f.root, "cb"));
-	const local = isolatedApi(
-		a,
-		() => gate.deadline(),
-		() => gate.lost(),
-	);
+	const local = isolatedApi(a, gate);
 	const worker = new RemoteWorker(config, repos, new RunEventBroker(), local, undefined, gate);
-	const apiService = await listen(a, operations(link, api));
+	const handle = operations(link, api);
+	const faults = { dropLogs: false };
+	const apiService = await listen(a, async (input) => {
+		if (faults.dropLogs && (input as { op: string }).op === "logs")
+			throw new Error("Channel disconnected");
+		return handle(input);
+	});
 	const receiver = await listen(c, (input) => receiveCallback(worker, input));
 	const proxy = callbackProxy(worker.id, c);
 	const request = (token: string, route: string, body?: unknown) =>
@@ -44,6 +46,7 @@ async function setup(
 		request,
 		c,
 		gate,
+		faults,
 		async [Symbol.asyncDispose]() {
 			await receiver.stop();
 			await apiService.stop();
@@ -99,6 +102,12 @@ test("authorizes each callback in Warren and rejects malformed, replayed and ter
 	expect((await request(token, "finalize-result", { ...result, attemptId: "wrong" })).status).toBe(
 		403,
 	);
+	service.faults.dropLogs = true;
+	expect((await request(token, "finalize-result", result)).status).toBe(403);
+	expect((await repos.runs.require(worker.id)).state).toBe("running");
+	service.faults.dropLogs = false;
+	await Bun.sleep(2);
+	f.issue(f.good());
 	expect((await request(token, "finalize-result", result)).status).toBe(200);
 	expect((await request(token, "finalize-result", result)).status).toBe(403);
 	await worker.tick();
@@ -187,4 +196,50 @@ test("withdrawn proof after insertion consumes the grant without creating a work
 	await worker.tick();
 	expect(api.created).toBe(0);
 	expect((await repos.runs.pendingWorker())?.id).toBe(worker.id);
+});
+
+test("withdrawal during channel authentication stops create at the final write", async () => {
+	using f = hostFixture();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	await using service = await setup(f, api, repos);
+	const { worker, gate } = service;
+	f.issue(f.good());
+	const deadline = gate.deadline.bind(gate);
+	let checks = 0;
+	gate.deadline = () => {
+		const until = deadline();
+		if (++checks === 2) queueMicrotask(() => f.issue({}));
+		return until;
+	};
+	const row = await worker.dispatch(worker.id);
+	expect(row.state).toBe("queued");
+	expect(api.created).toBe(0);
+	expect((await worker.status()).dispatch.allowed).toBe(false);
+});
+
+test("a channel failure while sampling blocks final transition and cleanup until fresh proof", async () => {
+	using f = hostFixture();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	await using service = await setup(f, api, repos);
+	const { worker, faults } = service;
+	f.issue(f.good());
+	await worker.dispatch(worker.id);
+	if (!api.current) throw new Error("missing fixture");
+	api.current.status = { phase: "Failed" };
+	faults.dropLogs = true;
+	await worker.tick();
+	expect((await repos.runs.require(worker.id)).state).toBe("running");
+	expect(api.removed).toBe(0);
+	faults.dropLogs = false;
+	await worker.tick();
+	expect(api.removed).toBe(0);
+	await Bun.sleep(2);
+	f.issue(f.good());
+	await worker.tick();
+	expect(api.removed).toBe(1);
+	expect((await repos.runs.require(worker.id)).state).toBe("failed");
 });

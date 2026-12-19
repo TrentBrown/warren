@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { once } from "node:events";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { podNameForRun } from "../../../src/runtime/k8s/pod-name.ts";
 import { workerApi } from "../../../src/runtime/remote/client.ts";
@@ -74,8 +76,7 @@ test.skipIf(!bwrap)(
 		const decoys = [
 			"home/operator",
 			"etc/build",
-			"run/docker.sock",
-			"run/agent.sock",
+
 			"etc/admin",
 			"var/warren.db",
 		];
@@ -84,6 +85,13 @@ test.skipIf(!bwrap)(
 			mkdirSync(join(path, ".."), { recursive: true });
 			writeFileSync(path, "private");
 		}
+		const canary = join(f.root, "agent.sock");
+		const agent = createServer((socket) => socket.end("canary"));
+		agent.listen(canary);
+		await once(agent, "listening");
+		const control = connect(canary);
+		expect((await once(control, "data"))[0].toString()).toBe("canary");
+		control.destroy();
 		const host = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("admin") });
 		const services = ["forwarder", "api", "callback"];
 		for (const role of services) writeFileSync(join(f.root, role), role);
@@ -93,6 +101,9 @@ test.skipIf(!bwrap)(
  const role=process.argv[1];
  if(await Bun.file("/identity").text()!==role||process.env.SSH_AUTH_SOCK)throw Error("identity");
  for(const name of ${JSON.stringify([...decoys, ...services])})if(await Bun.file("/"+name).exists())throw Error("ambient file");
+ for(const unix of [${JSON.stringify(canary)},"/run/agent.sock","/run/docker.sock","/run/warren-api/worker.sock","/run/warren-callback/worker.sock"]) {
+   if(await Bun.connect({unix,socket:{data(){}}}).then(()=>true,()=>false))throw Error("ambient socket");
+ }
  const endpoints=[16443,8443].map(port=>Bun.serve({hostname:"127.0.0.2",port,fetch:()=>new Response("alias")}));
  for(const port of [16443,8443])if(await (await fetch("http://127.0.0.2:"+port)).text()!=="alias")throw Error("alias");
  if(await fetch("http://127.0.0.1:${host.port}").then(()=>true,()=>false))throw Error("admin");
@@ -160,6 +171,7 @@ test.skipIf(!bwrap)(
 				expect(child.exitCode).toBe(0);
 			}
 		} finally {
+			agent.close();
 			host.stop(true);
 		}
 	},

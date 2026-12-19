@@ -7,7 +7,7 @@ This is an offline installation plan for a separately approved Linux rehearsal. 
 Sign in as operator and expand **External workers** in the Instance facts rail. Expand each check for the evidence, scope, last attempt, last success, freshness, explanation and next action. Or use the existing authenticated Warren client configuration.
 
 ```sh
-warren doctor relay
+warren doctor relay --output pretty
 warren doctor relay --json
 ```
 
@@ -21,7 +21,7 @@ Both read the operator projection from `GET /instance`. The CLI accepts HTTPS or
 | 3 | Connection, response or configuration error |
 | 4 | Missing or rejected operator authentication |
 
-The JSON result carries `data.mode`, `asOf`, `paths` and `dispatch`. Times are Unix milliseconds in JSON and UTC in the display. A failed refresh means permission is unknown. Discard any previous positive result. The server checks again on submission.
+The default and `--output ndjson` print one compact status object. Use `--output pretty` for human text. The `--json` result carries `data.mode`, `asOf`, `paths` and `dispatch`. Times are Unix milliseconds in JSON and UTC in the display. A failed refresh means permission is unknown. Discard any previous positive result. The server checks again on submission.
 
 Disabled paths are unused. Unconfigured means no setup or record. Unverified means no observation, including the worker callback before a worker returns. Stale evidence has aged out or been invalidated. Healthy means the named check passed within its scope. A failed check may still show an earlier success. A connected tunnel, a successful API read and optional UpCloud access each answer different questions. None independently opens dispatch. A disposable callback proves only that diagnostic path on the indicated node. Direct mode reports the direct grant and makes no relay health claims.
 
@@ -66,6 +66,16 @@ The renderer takes only a strict JSON link object. Keep even these non-secret si
 
 Each Unix connection authenticates both endpoints with fresh challenges, the role key, link digest and run. Only one bounded operation is accepted. The API role constructs the fixed pod and handles named reads, telemetry and UID-conditional removal. The callback role accepts inbox, finalize intent and finalize result. Warren rechecks the run bearer, attempt, live identity and state. The SSH process has neither socket.
 
+## Verify a named read before the first worker
+
+Only with separate authorization, run the following one-shot check as the Warren identity from the trusted release tree with its protected profile selected. Keep admission closed. Start with `access` set to `read`. Repeat with the scoped fixture identity after a separately approved profile change. This check is independent of doctor, polling and worker history.
+
+```sh
+bun --no-env-file scripts/uks/remote/verify-api.ts
+```
+
+The command accepts no arguments. It reads the selected relay profile, authenticates the fixed API socket, and requests one GET of the contract's pod through the isolated client with a 6.5 second channel limit. The API service enforces TLS and validates the named response. No credentials, pod contents or targets are printed. Exit zero with the named NotFound message qualifies only the read. A verified existing pod also exits zero but requires investigation and reconciliation. Failure exits one and leaves the path unverified. Never infer that an uncertain creation did not occur. Check the active session, scope, credential and observation time independently before recording anything. No evidence or admission setting is changed by this command.
+
 ## Issue and revoke evidence
 
 A trusted operator outside the services owns the profile directory and records independent observations. Warren reads a regular file named by appending `.evidence` to the profile path. Use root ownership with a Warren-only read group and mode 0640 or server ownership and 0600. Deny writes by services or jobs. Atomically rename a complete file from the protected directory. No symlinks, additional fields, duplicate keys or files over 16 KiB. Example shape with deliberately incomplete, expired evidence follows. Substitute the renderer's exact `scope` and actual observations only.
@@ -84,6 +94,8 @@ Record each check as `at` in Unix milliseconds and `result` of `healthy`, `faile
 - **cloud** — Record account access independently if configured. Failure is informational.
 
 Only current healthy host, overlay, cluster, relay, API and preflight observations, no current failed return check, unexpired fixture access and a separately authorized `admit: true` can open a new grant. The first worker needs no previous worker callback. Reload after profile edits and issue new observations after startup. Evidence expires in five minutes or becomes unusable on scope change, restart or observed channel loss. The server rechecks before insert and before create. Pending work and a consumed run ID stay locked.
+
+Continue rechecking and renewing the recovery observations throughout the worker lifetime, including callbacks, finalization and cleanup. A run that outlives its evidence pauses at the next protected operation. Keep the original grant consumed and requalify the paths before proceeding. A submission withheld before transmission also consumes the row. Keep it blocked and follow the audit procedure for unresolved creation.
 
 The issuer must revoke the record immediately on loss, restart, changed policy, identity, node or topology. Warren cannot detect unreported external changes. Close admission, rotate the session, verify the new link and pins, reload all endpoints and repeat checks. Do not reuse proof from the previous session. If these controls cannot be maintained, leave admission off.
 

@@ -48,8 +48,8 @@ function challenge(value: unknown) {
 	return value;
 }
 
-function records(socket: Socket) {
-	const timer = setTimeout(() => socket.destroy(), 20000);
+function records(socket: Socket, timeout = 20000) {
+	const timer = setTimeout(() => socket.destroy(), timeout);
 	socket.once("close", () => clearTimeout(timer));
 	socket.on("error", () => socket.destroy());
 	const iter = socket[Symbol.asyncIterator]();
@@ -70,15 +70,17 @@ function records(socket: Socket) {
 	};
 }
 
-export async function exchange(c: Channel, request: unknown): Promise<unknown> {
+export async function exchange(c: Channel, request: unknown, timeout = 20000): Promise<unknown> {
 	const socket = connect(c.path);
-	const read = records(socket);
+	const read = records(socket, timeout);
 	try {
 		const client = nonce();
 		socket.write(`${client}\n`);
 		const server = challenge(unpack(c, "challenge", client, await read(160)));
 		const session = client + server;
-		socket.write(pack(c, "request", session, request));
+		// Evaluate a guarded operation only once the listener is authenticated.
+		const body = typeof request === "function" ? request() : request;
+		socket.write(pack(c, "request", session, body));
 		return unpack(c, "response", session, await read(1024 * 1024));
 	} catch {
 		throw refused();

@@ -10,6 +10,7 @@ import { channel, exchange, listen } from "../../../src/runtime/remote/relay/cha
 import { serviceConfig } from "../../../src/runtime/remote/relay/service.ts";
 import { ExternalApi } from "../../synthetic-worker/test/external.ts";
 import { hostFixture } from "./host-fixture.ts";
+import { verifyApi } from "./verify-api.ts";
 
 test("rejects mixed identities and preserves direct profiles on the relay port", () => {
 	using f = hostFixture();
@@ -121,6 +122,23 @@ test("a signed operation cannot be reused on a second connection", async () => {
 			await closed;
 			expect(accepted).toBe(1);
 		}
+	} finally {
+		await listener.stop();
+	}
+});
+
+test("the independent preflight reads the one configured name before a worker exists", async () => {
+	using f = hostFixture();
+	const link = { ...f.link, access: "read" as const };
+	const c = channel("api", link, f.config.apiKey, join(f.root, "check"));
+	const api = new ExternalApi();
+	const listener = await listen(c, operations(link, api));
+	try {
+		expect(await verifyApi(link, c.key, c.path)).toContain("not found");
+		await expect(verifyApi(link, f.config.callbackKey, c.path)).rejects.toThrow();
+		api.outage = true;
+		await expect(verifyApi(link, c.key, c.path)).rejects.toThrow();
+		expect(api.created + api.removed).toBe(0);
 	} finally {
 		await listener.stop();
 	}

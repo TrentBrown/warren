@@ -1,6 +1,8 @@
 import {
 	DISPATCH_REASONS,
+	RELAY_ADMISSION_CHECKS,
 	RELAY_CHECKS,
+	RELAY_FRESHNESS_MS,
 	RELAY_REASONS,
 	RELAY_STATES,
 	type RelayPath,
@@ -94,9 +96,26 @@ export function safeRelayReport(input: unknown): RelayReport | undefined {
 	};
 }
 
-function consistentPermission({ mode, dispatch: d, asOf }: RelayReport) {
+function consistentPermission({ mode, dispatch: d, asOf, paths }: RelayReport) {
 	const open =
-		(mode === "relay" && d.reason === DISPATCH_REASONS.allowed[0]) ||
-		(mode === "direct" && d.reason === DISPATCH_REASONS.directOpen[0]);
-	return d.allowed === open && (!open || (d.validUntil !== null && d.validUntil > asOf));
+		d.reason === DISPATCH_REASONS.allowed[0] || d.reason === DISPATCH_REASONS.directOpen[0];
+	if (!open) return !d.allowed && d.validUntil === null;
+	const until = d.validUntil;
+	if (!d.allowed || !until || until <= asOf) return false;
+	if (mode === "direct") return d.reason === DISPATCH_REASONS.directOpen[0];
+	if (mode !== "relay" || d.reason !== DISPATCH_REASONS.allowed[0]) return false;
+	return paths.every((row) => supportsGrant(row, asOf, until));
+}
+
+function supportsGrant(row: RelayPath, asOf: number, until: number) {
+	if (!RELAY_ADMISSION_CHECKS.includes(row.id)) return row.id === "cloud" || row.state !== "failed";
+	return (
+		row.state === "healthy" &&
+		row.reason === RELAY_REASONS.healthy &&
+		row.checkedAt !== null &&
+		row.checkedAt <= asOf &&
+		row.lastSuccess === row.checkedAt &&
+		row.freshUntil === row.checkedAt + RELAY_FRESHNESS_MS &&
+		row.freshUntil >= until
+	);
 }

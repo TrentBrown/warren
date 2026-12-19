@@ -124,7 +124,12 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 					const response = await route.fetch();
 					await route.fulfill({
 						response,
-						json: { ...(await response.json()), relay, private: "private-marker" },
+						json: {
+							...(await response.json()),
+							relay,
+							remoteFixture: relay.dispatch.allowed ? "run_0123456789ab" : undefined,
+							private: "private-marker",
+						},
 					});
 				});
 				await openCase(page, c, fixture);
@@ -149,14 +154,39 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 					).toBe(true);
 				}
 				await expect(page.getByText("Dispatch allowed")).toBeVisible();
+				const dispatch = page.getByRole("button", { name: "Run Kubernetes fixture" });
+				await page.evaluate(() => {
+					location.hash = "#/dispatch";
+				});
+				await expect(dispatch).toBeVisible();
+				await expect(page.getByText(/Submit once/)).toBeVisible();
+				relay = sample("relay", "allowed", { ...qualified, api: "failed" });
+				await page.evaluate(() => {
+					location.hash = "#/instance";
+				});
+				await expect(page.getByText(/permission unknown/)).toBeVisible();
+				expect((await doctor()).stdout).toContain("permission unknown");
+				await page.evaluate(() => {
+					location.hash = "#/dispatch";
+				});
+				await expect(page.getByRole("heading", { name: "Dispatch run" })).toBeVisible();
+				await expect(dispatch).toHaveCount(0);
+				relay = scenarios.at(-1);
+				await page.reload();
+				await expect(dispatch).toBeVisible();
 				relay = undefined;
 				await page.evaluate(() => {
-					document.dispatchEvent(new Event("visibilitychange"));
+					location.hash = "#/instance";
 				});
-				await expect(page.getByText(/permission unknown/)).toBeVisible({ timeout: 20000 });
+				await expect(page.getByText(/permission unknown/)).toBeVisible();
 				await expect(page.getByText("Dispatch allowed")).toHaveCount(0);
 				expect((await doctor()).stdout).toContain("permission unknown");
-				expect(requests).toBe(scenarios.length + 1);
+				await page.evaluate(() => {
+					location.hash = "#/dispatch";
+				});
+				await expect(page.getByRole("heading", { name: "Dispatch run" })).toBeVisible();
+				await expect(dispatch).toHaveCount(0);
+				expect(requests).toBe(scenarios.length + 2);
 			} finally {
 				server.close();
 			}

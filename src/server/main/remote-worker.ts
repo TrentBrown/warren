@@ -38,11 +38,7 @@ export async function startRemote(
 	function viaRelay(link: Extract<ControllerConfig, { mode: "relay" }>) {
 		const policy = new RelayGate(link);
 		gate = policy;
-		return isolatedApi(
-			channel("api", link.link, link.apiKey),
-			() => policy.deadline(),
-			() => policy.lost(),
-		);
+		return isolatedApi(channel("api", link.link, link.apiKey), policy);
 	}
 	const api = "mode" in config ? viaRelay(config) : workerApi(config);
 	const worker = new RemoteWorker(config, repos, broker, api, stream, gate);

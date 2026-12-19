@@ -2,17 +2,19 @@ import { ValidationError } from "../../../core/errors.ts";
 import {
 	DISPATCH_REASONS,
 	type DispatchReason,
+	RELAY_FRESHNESS_MS as freshness,
 	RELAY_CHECKS,
 	RELAY_REASONS,
 	type RelayCheck,
 	type RelayPath,
 	type RelayReport,
 	type RelayState,
+	RELAY_RECOVERY_CHECKS as recovery,
+	RELAY_ADMISSION_CHECKS as required,
 } from "../../../core/wire.ts";
 import type { RelayConfig } from "../profile.ts";
 import { checks, type Evidence, load, type Observation } from "./record.ts";
 
-export const freshness = 300000;
 function path(
 	id: RelayCheck,
 	state: RelayState,
@@ -68,8 +70,6 @@ export function basicReport(
 	};
 }
 
-const recovery: RelayCheck[] = ["host", "overlay", "cluster", "relay", "api"];
-const required: RelayCheck[] = [...recovery, "preflight"];
 export class RelayGate {
 	private lostAt = 0;
 	private readonly started: number;
@@ -101,7 +101,7 @@ export class RelayGate {
 			if (row && row.at > now) return path(id, "failed", "inconsistent");
 			return assess(id, row, node, now, started, lostAt, config.expiresAt);
 		});
-		const ok = (list: RelayCheck[]) =>
+		const ok = (list: readonly RelayCheck[]) =>
 			paths.every((row) => !list.includes(row.id) || row.state === "healthy");
 		const until = Math.min(
 			config.expiresAt,

@@ -14,6 +14,7 @@ export function RemoteFixture({ id }: { id: string | undefined }) {
 			void client.invalidateQueries({ queryKey: ["instance", "facts"] });
 		},
 		onSuccess(data) {
+			void client.invalidateQueries({ queryKey: ["instance", "facts"] });
 			void client.invalidateQueries({ queryKey: ["runs"] });
 			navigate(`/runs/${encodeURIComponent(data.run.id)}`);
 		},
@@ -30,7 +31,7 @@ export function RemoteFixture({ id }: { id: string | undefined }) {
 					<>
 						<p>
 							Use a disposable workspace for {actionId}. The project and prompt below stay local.
-							Repeating this request opens the same run.
+							Submit once. If the reply is lost, check the original run in history.
 						</p>
 						<Button
 							type="button"
@@ -44,7 +45,8 @@ export function RemoteFixture({ id }: { id: string | undefined }) {
 				) : null}
 				{run.isError ? (
 					<p role="alert">
-						Could not confirm submission for {run.variables}. Check run history before trying again.
+						Could not confirm submission for {run.variables}. Check the original run in history. Do
+						not resubmit.
 					</p>
 				) : null}
 			</section>
