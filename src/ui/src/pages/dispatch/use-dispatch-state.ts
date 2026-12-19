@@ -31,6 +31,7 @@ export interface useDispatchStateResult {
 	readonly projectRows: readonly ProjectRow[];
 	readonly selectedProject: ProjectRow | undefined;
 	readonly facts: InstanceFactsResponse | undefined;
+	readonly fixtureId: string | undefined;
 	readonly defaults: ReturnType<typeof readDefaults>;
 	readonly agentDefaultFrom: { role: string; sourceFile: string } | null;
 	readonly providerDefaultKind: "project" | "agent" | null;
@@ -95,6 +96,8 @@ export function useDispatchState(): useDispatchStateResult {
 	const facts = useQuery({
 		queryKey: ["instance", "facts"],
 		queryFn: ({ signal }) => instanceApi.facts(signal),
+		// Recover if a restart interrupted the refresh during reconnect.
+		refetchInterval: (query) => (query.state.status === "error" ? 45_000 : false),
 	});
 	const warrenConfig = useQuery({
 		queryKey: ["projects", draft.project, "warren-config"],
@@ -158,6 +161,7 @@ export function useDispatchState(): useDispatchStateResult {
 		projectRows,
 		selectedProject,
 		facts: facts.data,
+		fixtureId: facts.isSuccess ? facts.data.remoteFixture : undefined,
 		defaults,
 		agentDefaultFrom,
 		providerDefaultKind: resolveDefaultKind(

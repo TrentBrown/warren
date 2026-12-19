@@ -7,7 +7,9 @@ for (const c of cases.filter((x) => x.page.id === "dispatch")) {
 		test.use({ viewport: c.size, colorScheme: c.theme });
 		test(`remote fixture selection ${c.viewport} ${c.theme}`, async ({ page }) => {
 			const runId = "run_0123456789ab";
+			let reads = 0;
 			await page.route("**/instance", async (route) => {
+				reads++;
 				const response = await route.fetch();
 				await route.fulfill({
 					response,
@@ -24,9 +26,11 @@ for (const c of cases.filter((x) => x.page.id === "dispatch")) {
 			const button = page.getByRole("button", { name: "Run Kubernetes fixture" });
 			await expect(button).toBeVisible();
 			expect(sent).toBeUndefined();
+			const before = reads;
 			await button.click();
 			await expect(page.getByText(/Could not confirm submission/)).toBeVisible();
 			expect(sent).toEqual({ placement: "kubernetes", runId });
+			await expect.poll(() => reads).toBeGreaterThan(before);
 		});
 	});
 }

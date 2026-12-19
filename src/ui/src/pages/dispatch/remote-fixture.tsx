@@ -10,6 +10,9 @@ export function RemoteFixture({ id }: { id: string }) {
 	const run = useMutation({
 		mutationFn: () => runsApi.createFixture(id),
 		retry: false,
+		onError() {
+			void client.invalidateQueries({ queryKey: ["instance", "facts"] });
+		},
 		onSuccess(data) {
 			void client.invalidateQueries({ queryKey: ["runs"] });
 			navigate(`/runs/${encodeURIComponent(data.run.id)}`);
