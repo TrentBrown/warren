@@ -104,7 +104,14 @@ function consistentPermission({ mode, dispatch: d, asOf, paths }: RelayReport) {
 	if (!d.allowed || !until || until <= asOf) return false;
 	if (mode === "direct") return d.reason === DISPATCH_REASONS.directOpen[0];
 	if (mode !== "relay" || d.reason !== DISPATCH_REASONS.allowed[0]) return false;
-	return paths.every((row) => supportsGrant(row, asOf, until));
+	const node = paths.find((row) => row.id === "preflight")?.scope;
+	if (!node?.startsWith("Node ")) return false;
+	return paths.every((row) => scoped(row, node) && supportsGrant(row, asOf, until));
+}
+
+function scoped(row: RelayPath, node: string) {
+	if (["callback", "fixture", "preflight"].includes(row.id)) return row.scope === node;
+	return row.scope === (row.id === "cloud" ? "Account" : "Relay profile");
 }
 
 function supportsGrant(row: RelayPath, asOf: number, until: number) {

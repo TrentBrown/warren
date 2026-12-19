@@ -83,18 +83,16 @@ export class RemoteWorker {
 		return next;
 	}
 	private async pin(row: RunRow, pod: V1Pod) {
-		const uid = this.identity.verifyPod(row, pod);
-		const phase = pod.status?.phase;
-		const known =
-			phase === "Running" || phase === "Pending" || phase === "Succeeded" || phase === "Failed";
-		await this.history.record("worker.phase", { phase: known ? phase : "Unknown" });
-		const d = descriptor(row);
-		const started = row.state === "queued" && pod.status?.phase === "Running";
-		if (d.uid && !started) return row;
-		return this.change(row, {
-			renderedAgentJson: { ...d, uid },
-			...(started ? { state: "running", startedAt: new Date().toISOString() } : {}),
-		});
+		const { phase, changed, started, next } = this.identity.observation(row, pod);
+		// Retain a confirmed exit even if sampling is interrupted before settlement.
+		const pinned = changed
+			? await this.change(row, {
+					renderedAgentJson: next,
+					...(started ? { state: "running", startedAt: new Date().toISOString() } : {}),
+				})
+			: row;
+		await this.history.record("worker.phase", { phase });
+		return pinned;
 	}
 	async cancel(id: string) {
 		return this.operations.run(async () => {
@@ -106,10 +104,7 @@ export class RemoteWorker {
 				row = this.identity.check(await this.repos.runs.require(id));
 			}
 			const alreadyTerminal = isTerminalRunState(row.state);
-			if (!alreadyTerminal && descriptor(row).exit === 0)
-				throw new StateTransitionError(
-					"Fixture push authorized. Reconcile finalization before cleanup.",
-				);
+			if (!alreadyTerminal) this.identity.assertCancellable(row);
 			const updated = alreadyTerminal
 				? row
 				: await this.change(row, { state: "cancelled", endedAt: new Date().toISOString() });

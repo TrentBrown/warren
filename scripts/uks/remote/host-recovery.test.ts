@@ -210,13 +210,17 @@ test("withdrawal during channel authentication stops create at the final write",
 	let checks = 0;
 	gate.deadline = () => {
 		const until = deadline();
-		if (++checks === 2) queueMicrotask(() => f.issue({}));
+		if (++checks === 2) queueMicrotask(() => f.issue({ ...f.good(), preflight: undefined }));
 		return until;
 	};
 	const row = await worker.dispatch(worker.id);
 	expect(row.state).toBe("queued");
 	expect(api.created).toBe(0);
-	expect((await worker.status()).dispatch.allowed).toBe(false);
+	const health = await worker.status();
+	expect(health.dispatch.allowed).toBe(false);
+	expect(health.paths.find((row) => row.id === "api")?.state).toBe("healthy");
+	expect(health.paths.find((row) => row.id === "relay")?.state).toBe("healthy");
+	expect(health.paths.find((row) => row.id === "preflight")?.state).toBe("unverified");
 });
 
 test("a channel failure while sampling blocks final transition and cleanup until fresh proof", async () => {
@@ -242,4 +246,34 @@ test("a channel failure while sampling blocks final transition and cleanup until
 	await worker.tick();
 	expect(api.removed).toBe(1);
 	expect((await repos.runs.require(worker.id)).state).toBe("failed");
+});
+
+test("cancellation preserves an observed exit across an interrupted sample, retry and restart", async () => {
+	using f = hostFixture();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	const id = f.link.contract.runId;
+	{
+		await using service = await setup(f, api, repos);
+		f.issue(f.good());
+		await service.worker.dispatch(id);
+		if (!api.current) throw new Error("missing fixture");
+		api.current.status = { phase: "Failed" };
+		service.faults.dropLogs = true;
+		await expect(service.worker.cancel(id)).rejects.toThrow("Pod exit observed");
+		expect(descriptor(await repos.runs.require(id)).observedExit).toBe("Failed");
+		await expect(service.worker.cancel(id)).rejects.toThrow("Pod exit observed");
+	}
+	await Bun.sleep(2);
+	await using restarted = await setup(f, api, repos);
+	await expect(restarted.worker.cancel(id)).rejects.toThrow("Pod exit observed");
+	expect(api.removed).toBe(0);
+	f.issue(f.good());
+	expect(await restarted.worker.cancel(id)).toMatchObject({
+		state: "failed",
+		alreadyTerminal: true,
+	});
+	expect(await repos.runs.require(id)).toMatchObject({ failureReason: "finalize_unposted" });
+	expect(api.removed).toBe(1);
 });

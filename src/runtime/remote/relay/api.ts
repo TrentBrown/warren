@@ -48,15 +48,19 @@ export function isolatedApi(
 ): WorkerApi {
 	async function call(input: { op: string; uid?: string; token?: string | undefined }) {
 		let prepared = false;
+		let checking = false;
 		try {
 			return await exchange(c, () => {
+				checking = true;
 				if (input.op !== "create") gate.requireRecovery();
 				const request = input.op === "create" ? { ...input, deadline: gate.deadline() } : input;
+				checking = false;
 				prepared = true;
 				return request;
 			});
 		} catch (error) {
-			gate.lost();
+			// A local policy refusal says nothing about the authenticated channel.
+			if (!checking) gate.lost();
 			if (!prepared && input.op === "create") throw new SubmissionWithheld();
 			throw error;
 		}

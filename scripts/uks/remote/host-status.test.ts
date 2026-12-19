@@ -274,3 +274,17 @@ test("a positive relay decision requires consistent scope checks and lifespan", 
 		}),
 	).toBeUndefined();
 });
+
+test("only the selected node can qualify the worker return path", () => {
+	using f = hostFixture();
+	const now = Date.now();
+	const gate = new RelayGate(f.config, () => now);
+	f.issue(f.good(now));
+	const report = gate.report(false, false);
+	expect(safeRelayReport(report)).toEqual(report);
+	for (const id of ["callback", "fixture", "preflight"])
+		for (const scope of ["Relay profile", "Node 8", "Account"]) {
+			const paths = report.paths.map((row) => (row.id === id ? { ...row, scope } : row));
+			expect(safeRelayReport({ ...report, paths })).toBeUndefined();
+		}
+});

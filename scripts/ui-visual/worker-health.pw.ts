@@ -2,86 +2,12 @@ import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
-import {
-	DISPATCH_REASONS,
-	RELAY_CHECKS,
-	RELAY_REASONS,
-	type RelayCheck,
-	type RelayReport,
-	type RelayState,
-} from "../../src/core/wire.ts";
+import type { RelayReport } from "../../src/core/wire.ts";
 import { harnessCases, openCase } from "./harness.ts";
+import { healthSamples } from "./worker-health-fixture.ts";
 
 const { fixture, cases } = harnessCases();
-const now = fixture.frozenNowMs;
-function explanation(id: RelayCheck, state: RelayState) {
-	if (state !== "failed") return RELAY_REASONS[state];
-	return id === "relay" ? RELAY_REASONS.lost : RELAY_REASONS.identity;
-}
-function sample(
-	mode: RelayReport["mode"],
-	decision: keyof typeof DISPATCH_REASONS,
-	states: Partial<Record<RelayCheck, RelayState>>,
-): RelayReport {
-	const [reason, action] = DISPATCH_REASONS[decision];
-	const initial = mode === "disabled" ? "disabled" : "unverified";
-	return {
-		mode,
-		asOf: now,
-		dispatch: {
-			reason,
-			action,
-			allowed: decision === "allowed",
-			validUntil: decision === "allowed" ? now + 90000 : null,
-		},
-		paths: (Object.keys(RELAY_CHECKS) as RelayCheck[]).map((id) => {
-			const [name, check, action] = RELAY_CHECKS[id];
-			const state = states[id] ?? initial;
-			const checkedAt =
-				state === "stale"
-					? now - 400000
-					: ["failed", "healthy"].includes(state)
-						? now - 10000
-						: null;
-			return {
-				id,
-				name,
-				check,
-				scope: id === "fixture" ? "Node 7" : id === "cloud" ? "Account" : "Relay profile",
-				state,
-				reason: explanation(id, state),
-				action,
-				checkedAt,
-				lastSuccess: state === "failed" ? now - 20000 : checkedAt,
-				freshUntil: checkedAt ? checkedAt + 300000 : null,
-			};
-		}),
-	};
-}
-
-const connected = { cloud: "unconfigured", api: "healthy", relay: "healthy" } as const;
-const qualified = {
-	...connected,
-	host: "healthy",
-	cluster: "healthy",
-	overlay: "healthy",
-	preflight: "healthy",
-} as const;
-const scenarios = [
-	sample("disabled", "disabled", {}),
-	sample("relay", "evidence", { ...connected, api: "unconfigured", relay: "unconfigured" }),
-	sample("relay", "locked", { ...qualified, cloud: "healthy" }),
-	sample("relay", "read", qualified),
-	sample("relay", "evidence", connected),
-	sample("relay", "evidence", { ...qualified, callback: "failed" }),
-	sample("relay", "evidence", { ...connected, fixture: "healthy" }),
-	sample("relay", "evidence", { ...connected, api: "failed" }),
-	sample("relay", "evidence", { ...qualified, host: "stale" }),
-	sample("relay", "pending", { ...connected, relay: "failed", api: "stale" }),
-	sample("relay", "pending", { ...qualified, callback: "healthy" }),
-	sample("relay", "allowed", qualified),
-];
-
+const { scenarios, badScope, rejected } = healthSamples(fixture.frozenNowMs);
 for (const c of cases.filter((x) => x.page.id === "instance")) {
 	test.describe(c.name, () => {
 		test.use({ viewport: c.size, colorScheme: c.theme });
@@ -90,6 +16,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 		}) => {
 			let relay: RelayReport | undefined = scenarios[0];
 			let requests = 0;
+			let partial = false;
 			const server = createServer((req, res) => {
 				requests++;
 				if (
@@ -98,7 +25,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 					req.headers.authorization !== "Bearer fixture-secret"
 				)
 					res.writeHead(403);
-				res.end(JSON.stringify({ relay, private: "private-marker" }));
+				res.end(JSON.stringify({ relay: partial ? undefined : relay, private: "private-marker" }));
 			});
 			await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 			try {
@@ -126,7 +53,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 						response,
 						json: {
 							...(await response.json()),
-							relay,
+							relay: partial ? undefined : relay,
 							remoteFixture: relay.dispatch.allowed ? "run_0123456789ab" : undefined,
 							private: "private-marker",
 						},
@@ -143,10 +70,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 					const cli = JSON.parse((await doctor()).stdout);
 					expect(cli.data).toEqual(current);
 					const visible = await panel.textContent();
-					for (const row of current.paths)
-						for (const field of [row.name, row.state, row.reason, row.check, row.action, row.scope])
-							expect(visible).toContain(field);
-					expect(visible).not.toContain("private-marker");
+					checkText(visible, current);
 					await panel.getByText(/Disposable callback · /).click();
 					await expect(panel.getByText(/Diagnostic return only/)).toBeVisible();
 					expect(
@@ -160,36 +84,37 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 				});
 				await expect(dispatch).toBeVisible();
 				await expect(page.getByText(/Submit once/)).toBeVisible();
-				relay = sample("relay", "allowed", { ...qualified, api: "failed" });
-				await page.evaluate(() => {
-					location.hash = "#/instance";
-				});
-				await expect(page.getByText(/permission unknown/)).toBeVisible();
-				expect((await doctor()).stdout).toContain("permission unknown");
-				await page.evaluate(() => {
-					location.hash = "#/dispatch";
-				});
-				await expect(page.getByRole("heading", { name: "Dispatch run" })).toBeVisible();
-				await expect(dispatch).toHaveCount(0);
-				relay = scenarios.at(-1);
-				await page.reload();
-				await expect(dispatch).toBeVisible();
-				relay = undefined;
-				await page.evaluate(() => {
-					location.hash = "#/instance";
-				});
-				await expect(page.getByText(/permission unknown/)).toBeVisible();
-				await expect(page.getByText("Dispatch allowed")).toHaveCount(0);
-				expect((await doctor()).stdout).toContain("permission unknown");
-				await page.evaluate(() => {
-					location.hash = "#/dispatch";
-				});
-				await expect(page.getByRole("heading", { name: "Dispatch run" })).toBeVisible();
-				await expect(dispatch).toHaveCount(0);
-				expect(requests).toBe(scenarios.length + 2);
+				const invalid = [rejected, badScope, scenarios.at(-1), undefined];
+				for (const [index, report] of invalid.entries()) {
+					relay = report;
+					partial = index === 2;
+					await page.evaluate(() => {
+						location.hash = "#/instance";
+					});
+					await expect(page.getByText(/permission unknown/)).toBeVisible();
+					await expect(page.getByText("Dispatch allowed")).toHaveCount(0);
+					expect((await doctor()).stdout).toContain("permission unknown");
+					await page.evaluate(() => {
+						location.hash = "#/dispatch";
+					});
+					await expect(page.getByRole("heading", { name: "Dispatch run" })).toBeVisible();
+					await expect(dispatch).toHaveCount(0);
+					partial = false;
+					relay = scenarios.at(-1);
+					await page.reload();
+					await expect(dispatch).toBeVisible();
+				}
+				expect(requests).toBe(scenarios.length + invalid.length);
 			} finally {
 				server.close();
 			}
 		});
 	});
+}
+
+function checkText(visible: string | null, current: RelayReport) {
+	for (const row of current.paths)
+		for (const field of [row.name, row.state, row.reason, row.check, row.action, row.scope])
+			expect(visible).toContain(field);
+	expect(visible).not.toContain("private-marker");
 }

@@ -16,6 +16,7 @@ export interface Descriptor {
 	profile: string;
 	attempt: string;
 	uid?: string;
+	observedExit?: "Failed" | "Succeeded";
 	refusal?: "Forbidden" | "Invalid";
 	exit?: number;
 	accepted?: boolean;
@@ -111,6 +112,34 @@ export class WorkerIdentity {
 	}
 	authenticated(row: RunRow, token: string) {
 		return verifyRunScopedToken(token, this.secret(row)) === this.id;
+	}
+	assertCancellable(row: RunRow) {
+		const d = descriptor(row);
+		if (d.observedExit)
+			throw new StateTransitionError(
+				"Pod exit observed. Restore evidence and reconcile before cleanup.",
+			);
+		if (d.exit === 0)
+			throw new StateTransitionError(
+				"Fixture push authorized. Reconcile finalization before cleanup.",
+			);
+	}
+	observation(row: RunRow, pod: V1Pod) {
+		const uid = this.verifyPod(row, pod);
+		const phase = pod.status?.phase;
+		const d = descriptor(row);
+		if (d.observedExit && d.observedExit !== phase)
+			throw new StateTransitionError("Pod exit changed");
+		const ended = phase === "Failed" || phase === "Succeeded";
+		const started = row.state === "queued" && phase === "Running";
+		const changed = !d.uid || started || (ended && !d.observedExit);
+		const next: Descriptor = { ...d, uid, ...(ended ? { observedExit: phase } : {}) };
+		return {
+			phase: ended || phase === "Running" || phase === "Pending" ? phase : "Unknown",
+			changed,
+			started,
+			next,
+		};
 	}
 	verifyPod(row: RunRow, pod: V1Pod) {
 		const m = pod.metadata;
