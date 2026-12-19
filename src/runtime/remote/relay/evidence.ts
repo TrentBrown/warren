@@ -52,8 +52,8 @@ export function basicReport(
 	mode: "disabled" | "direct",
 	pending: boolean,
 	allowed = false,
+	asOf = Date.now(),
 ): RelayReport {
-	const asOf = Date.now();
 	return {
 		mode,
 		asOf,
@@ -142,8 +142,11 @@ export class RelayGate {
 			throw new ValidationError("Remote dispatch is locked. Check relay evidence and grant.");
 		return current.until;
 	}
+	canRecover() {
+		return this.snapshot().recoverable;
+	}
 	requireRecovery() {
-		if (!this.snapshot().recoverable)
+		if (!this.canRecover())
 			throw new ValidationError("Restore the original worker and recheck the connection.");
 	}
 }

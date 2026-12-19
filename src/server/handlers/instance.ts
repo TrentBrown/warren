@@ -47,7 +47,12 @@ export function instanceFactsHandler(
 		const operator = !spectator && ctx.authenticatedOperator;
 		const relay = operator
 			? ((await deps.remoteWorker?.status()) ??
-				basicReport("disabled", !!(await deps.repos.runs.pendingWorker())))
+				basicReport(
+					"disabled",
+					!!(await deps.repos.runs.pendingWorker()),
+					false,
+					deps.now?.().getTime(),
+				))
 			: undefined;
 		// Direct requests may also retrieve the existing record idempotently.
 		const remoteFixture =

@@ -258,6 +258,8 @@ test("a positive relay decision requires consistent scope checks and lifespan", 
 	const gate = new RelayGate(f.config, () => now);
 	f.issue(f.good(now));
 	const report = gate.report(false, false);
+	expect(safeRelayReport(report, now - 1)).toBeUndefined();
+	expect(safeRelayReport(report, now)).toEqual(report);
 	for (const patch of [
 		{ state: "failed" },
 		{ state: "stale" },

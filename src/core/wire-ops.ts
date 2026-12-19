@@ -28,9 +28,9 @@ export const OPS_WINDOW_MS: Readonly<Record<OpsWindow, number>> = {
 
 // Reject unexpected text even in a response from a misconfigured Warren endpoint.
 // Only the status subset can reach the CLI export or the console.
-export function safeRelayReport(input: unknown, now?: number): RelayReport | undefined {
+export function safeRelayReport(input: unknown, now = Date.now()): RelayReport | undefined {
 	const clean = sanitize(input);
-	if (!clean || now === undefined) return clean;
+	if (!clean || !Number.isSafeInteger(now) || clean.asOf > now) return;
 	if (clean.dispatch.allowed && (clean.dispatch.validUntil ?? 0) <= now) return;
 	for (const row of clean.paths) expireObservation(row, now);
 	return clean;

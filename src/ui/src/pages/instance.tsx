@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { instanceApi } from "@/api/client.ts";
 import type { InstanceFactsResponse } from "@/api/instance-types.ts";
@@ -269,6 +269,7 @@ function AdmissionSection({ facts }: { facts: InstanceFactsResponse | undefined 
 
 type FactsProps = { facts: InstanceFactsResponse | undefined; updated: number; error: boolean };
 function FactsRail({ facts, updated, error }: FactsProps) {
+	const client = useQueryClient();
 	const report = useWorkerHealth(error ? undefined : facts?.relay, updated);
 	const [open, setOpen] = useState<boolean>();
 	const expanded = open ?? report?.mode !== "disabled";
@@ -290,7 +291,16 @@ function FactsRail({ facts, updated, error }: FactsProps) {
 						>
 							Workers · {report.mode}
 						</Button>
-					) : null}
+					) : (
+						<Button
+							variant="link"
+							size="sm"
+							type="button"
+							onClick={() => void client.invalidateQueries({ queryKey: ["instance", "facts"] })}
+						>
+							Refresh worker status
+						</Button>
+					)}
 				</OperatorOnly>
 				<span className="font-mono text-(--color-success) text-[9px] leading-[11px] tracking-[0.06em] md:text-(--color-text-3) md:text-[10px] md:leading-3">
 					LIVE

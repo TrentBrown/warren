@@ -17,7 +17,7 @@ for (const c of cases.filter(
 				json: {
 					...(await response.json()),
 					remoteFixture: grant,
-					relay: basicReport("direct", false, !!grant),
+					relay: basicReport("direct", false, !!grant, fixture.frozenNowMs),
 				},
 			});
 		});

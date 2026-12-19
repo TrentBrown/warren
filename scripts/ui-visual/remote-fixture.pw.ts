@@ -17,7 +17,7 @@ for (const c of cases.filter((x) => x.page.id === "dispatch")) {
 					json: {
 						...(await response.json()),
 						remoteFixture: runId,
-						relay: basicReport("direct", false, true),
+						relay: basicReport("direct", false, true, fixture.frozenNowMs),
 					},
 				});
 			});

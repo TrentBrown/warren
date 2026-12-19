@@ -332,8 +332,19 @@ test("inbox approval requires proof through the completed pod inspection", async
 	};
 	expect((await request(token, "inbox")).status).toBe(403);
 	api.read = read;
+	// The synthetic worker exits on a refused inbox. Requalification is for
+	// reconciliation only. It does not restart the worker or retry admission.
+	if (!api.current) throw Error("missing pod");
+	api.current.status = { phase: "Failed" };
 	f.issue(f.good());
-	expect((await request(token, "inbox")).status).toBe(200);
+	await worker.tick();
+	await worker.tick();
+	expect(await repos.runs.require(worker.id)).toMatchObject({
+		state: "failed",
+		failureReason: "finalize_unposted",
+	});
+	expect(api.created).toBe(1);
+	expect(api.removed).toBe(1);
 });
 
 for (const refusal of [true, false]) {
@@ -368,5 +379,56 @@ for (const refusal of [true, false]) {
 		await worker.tick();
 		expect((await repos.runs.require(worker.id)).reapedAt).toBeTruthy();
 		expect(await repos.runs.pendingWorker()).toBeUndefined();
+	});
+}
+
+for (const source of ["create", "poll", "inbox"]) {
+	test(`queued worker keeps the UID without starting if proof lapses during ${source}`, async () => {
+		using f = hostFixture();
+		await using db = await withDb();
+		const repos = createRepos(db.db);
+		const api = new ExternalApi();
+		const create = api.create.bind(api);
+		api.create = async (pod) => {
+			const response = await create(pod);
+			if (source === "create") f.issue({});
+			else response.status = { phase: "Pending" };
+			return response;
+		};
+		await using service = await setup(f, api, repos);
+		const { worker, request } = service;
+		f.issue(f.good());
+		const row = await worker.dispatch(worker.id);
+		expect(row.state).toBe("queued");
+		if (!api.current) throw Error("missing pod");
+		api.current.status = { phase: "Running" };
+		const read = api.read.bind(api);
+		api.read = async () => {
+			const response = await read();
+			f.issue({});
+			return response;
+		};
+		if (source === "poll") await worker.tick();
+		if (source === "inbox") {
+			const token = values(api.current.spec?.containers[0]).WARREN_API_TOKEN ?? "";
+			expect((await request(token, "inbox")).status).toBe(403);
+		}
+		const pending = await repos.runs.require(worker.id);
+		expect(pending).toMatchObject({ state: "queued", startedAt: null, reapedAt: null });
+		expect(descriptor(pending).uid).toBe("original");
+		expect(
+			(await repos.events.listByRun(worker.id)).some(
+				(e) =>
+					e.kind === "worker.phase" && (e.payloadJson as { phase: string }).phase === "Running",
+			),
+		).toBe(false);
+		api.read = read;
+		if (source === "inbox") api.current.status = { phase: "Failed" };
+		f.issue(f.good());
+		await worker.tick();
+		expect((await repos.runs.require(worker.id)).state).toBe(
+			source === "inbox" ? "failed" : "running",
+		);
+		expect(api.created).toBe(1);
 	});
 }

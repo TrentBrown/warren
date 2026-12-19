@@ -36,9 +36,8 @@ export class RemoteWorker {
 		this.id = this.identity.id;
 		this.history = new WorkerHistory(this.id, repos, broker, stream);
 		const change = this.change.bind(this);
-		this.finalization = new WorkerFinalization(this.history, change, () =>
-			this.gate?.requireRecovery(),
-		);
+		const check = () => this.gate?.requireRecovery();
+		this.finalization = new WorkerFinalization(this.history, change, check);
 		this.refusal = new WorkerRefusal(api, this.history, change);
 	}
 	availableId() {
@@ -75,7 +74,7 @@ export class RemoteWorker {
 					phase: withheld ? "submission withheld" : "submission uncertain",
 				});
 			}
-			return row;
+			return runs.require(row.id);
 		});
 	}
 	private async change(row: RunRow, patch: Parameters<Repos["runs"]["remoteChange"]>[1]) {
@@ -87,13 +86,15 @@ export class RemoteWorker {
 	}
 	private async pin(row: RunRow, pod: V1Pod) {
 		const { phase, changed, started, next } = this.identity.observation(row, pod);
-		// Retain a confirmed exit even if sampling is interrupted before settlement.
+		// Preserve verified identity and exit on interruption, without granting a state transition.
+		const current = this.gate?.canRecover() ?? true;
 		const pinned = changed
 			? await this.change(row, {
 					renderedAgentJson: next,
-					...(started ? { state: "running", startedAt: new Date().toISOString() } : {}),
+					...(started && current ? { state: "running", startedAt: new Date().toISOString() } : {}),
 				})
 			: row;
+		if (!current) throw new StateTransitionError("Worker inspection interrupted");
 		await this.history.record("worker.phase", { phase });
 		return pinned;
 	}

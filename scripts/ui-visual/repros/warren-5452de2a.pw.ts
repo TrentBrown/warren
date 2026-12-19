@@ -22,7 +22,7 @@ for (const c of cases.filter((c) => c.page.id === "dispatch" && c.theme === "lig
 					json: {
 						...(await response.json()),
 						remoteFixture: grant,
-						relay: basicReport("direct", false, !!grant),
+						relay: basicReport("direct", false, !!grant, fixture.frozenNowMs),
 					},
 				});
 			});

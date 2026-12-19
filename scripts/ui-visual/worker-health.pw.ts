@@ -93,6 +93,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 					expired,
 					contradictory,
 					future,
+					healthSamples(now + 120000).scenarios.at(-1),
 				];
 				for (const [index, report] of invalid.entries()) {
 					relay = report;
@@ -138,6 +139,7 @@ test("worker status discards oversized, private failure and stalled responses", 
 	await page.route("**/instance", async (route) => {
 		if (route.request().isNavigationRequest()) return route.continue();
 		if (mode === "stall") return;
+		if (mode === "recover") return route.continue();
 		if (mode === "null") return route.fulfill({ contentType: "application/json", body: "null" });
 		if (mode === "error") return route.fulfill({ status: 503, body: "private-marker" });
 		const response = await route.fetch();
@@ -161,6 +163,11 @@ test("worker status discards oversized, private failure and stalled responses", 
 	await expect(page.getByText(/Loading worker status/)).toBeVisible();
 	await expect(unknown).toBeVisible({ timeout: 8000 });
 	await expect(page.getByText("Dispatch allowed")).toHaveCount(0);
+	mode = "recover";
+	const refresh = page.getByRole("button", { name: "Refresh worker status" });
+	await refresh.focus();
+	await page.keyboard.press("Enter");
+	await expect(page.getByRole("button", { name: "Workers · disabled" })).toBeVisible();
 });
 
 test("worker status expires advisory checks without withdrawing a valid grant", async ({
