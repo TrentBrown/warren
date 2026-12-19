@@ -108,7 +108,10 @@ for (const [code, reason] of [
 test("a refusal survives restart and relock, but a pod or unverified lookup keeps ownership", async () => {
 	await using f = await fixture();
 	const worker = f.owner();
-	f.replies.read = Response.json({ kind: "Pod", metadata: { name: f.name, uid: "other" } });
+	f.replies.read = Response.json({
+		kind: "Pod",
+		metadata: { namespace, name: f.name, uid: "other" },
+	});
 	const row = await worker.dispatch(worker.id);
 	expect(row.state).toBe("failed");
 	expect(row.reapedAt).toBeNull();
@@ -170,3 +173,58 @@ for (const [label, code, body] of [
 		expect(f.paths.filter((p) => !p.startsWith("GET "))).toHaveLength(1);
 	});
 }
+
+for (const step of ["create", "read"] as const) {
+	for (const conflict of ['"name":"other",', '"n\\u0061me":"other",', '"namespace":"other",']) {
+		test(`conflicting ${step} identity ${conflict} cannot release a grant`, async () => {
+			await using f = await fixture();
+			const status = step === "create" ? 422 : 404;
+			const body = failure(status, step === "create" ? "Invalid" : "NotFound", f.name);
+			const text = JSON.stringify(body).replace('"name":', `${conflict}"name":`);
+			f.replies[step] = new Response(text, { status });
+			const worker = f.owner();
+			const row = await worker.dispatch(worker.id);
+			expect(row.state).toBe(step === "create" ? "queued" : "failed");
+			expect(row.reapedAt).toBeNull();
+			await f.owner().tick();
+			expect(await f.next.availableId()).toBeUndefined();
+		});
+	}
+}
+
+test("only the requested pod can be reported present after refusal", async () => {
+	await using f = await fixture();
+	const worker = f.owner();
+	for (const metadata of [
+		{ namespace, name: "other" },
+		{ namespace: "other", name: f.name },
+		{ name: f.name },
+	]) {
+		f.replies.read = Response.json({ kind: "Pod", metadata });
+		await worker.dispatch(worker.id);
+		await worker.tick();
+		expect((await workerStatus(worker.id, f.repos)).workerPhase).toBe(
+			"unavailable or identity mismatch",
+		);
+		expect(await f.next.availableId()).toBeUndefined();
+	}
+	expect(f.paths.filter((p) => !p.startsWith("GET "))).toHaveLength(1);
+});
+
+test("escaped quotes, colons and repeated names in distinct fields are unambiguous", async () => {
+	await using f = await fixture();
+	const body = failure(422, "Invalid", f.name);
+	body.message = JSON.stringify({ name: 'a:b"c\\d' });
+	f.replies.create = Response.json(
+		{
+			...body,
+			metadata: {},
+			details: { ...body.details, namespace, causes: [{ field: "name" }, { field: "spec" }] },
+		},
+		{ status: 422 },
+	);
+	const worker = f.owner();
+	const row = await worker.dispatch(worker.id);
+	expect(row.state).toBe("failed");
+	expect(row.reapedAt).toBeTruthy();
+});

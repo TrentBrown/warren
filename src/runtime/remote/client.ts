@@ -17,6 +17,7 @@ const failure = z.object({
 		group: z.literal("").optional(),
 		kind: z.enum(["pods", "Pod"]),
 		name: z.string().optional(),
+		namespace: z.literal(namespace).optional(),
 		uid: z.never().optional(),
 	}),
 });
@@ -27,10 +28,30 @@ export class PodCreateRefused extends Error {
 	}
 }
 
+// In valid JSON each colon outside a string introduces exactly one member.
+// Duplicate keys (including escaped spellings) make JSON.parse discard at
+// least one member. Never trust a response that lost information this way.
+function podResponse(text: string) {
+	let members = 0;
+	const value = JSON.parse(text, (_, item) => {
+		if (item && typeof item === "object" && !Array.isArray(item))
+			members += Object.keys(item).length;
+		return item;
+	});
+	let quoted = false;
+	for (let i = 0; i < text.length; i++) {
+		if (quoted && text[i] === "\\") i++;
+		else if (text[i] === '"') quoted = !quoted;
+		else if (!quoted && text[i] === ":") members--;
+	}
+	if (members !== 0) throw new Error("ambiguous pod response");
+	return value;
+}
+
 function podFailure(status: number, text: string, name: string) {
 	let value: unknown;
 	try {
-		value = JSON.parse(text);
+		value = podResponse(text);
 	} catch {
 		return;
 	}
@@ -74,13 +95,18 @@ export function workerApi(config: RemoteConfig): WorkerApi {
 	}
 	return {
 		async create(body) {
-			return JSON.parse((await call(pods, "POST", body)) ?? "null");
+			return podResponse((await call(pods, "POST", body)) ?? "null");
 		},
 		async read() {
 			const text = await call(pod);
 			if (text === null) return null;
-			const value = JSON.parse(text);
-			if (value?.kind !== "Pod") throw new Error("invalid pod response");
+			const value = podResponse(text);
+			if (
+				value?.kind !== "Pod" ||
+				value.metadata?.name !== name ||
+				value.metadata?.namespace !== namespace
+			)
+				throw new Error("invalid pod response");
 			return value;
 		},
 		async remove(uid) {
