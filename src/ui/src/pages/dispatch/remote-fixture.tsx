@@ -45,8 +45,7 @@ export function RemoteFixture({ id }: { id: string | undefined }) {
 				) : null}
 				{run.isError ? (
 					<p role="alert">
-						Could not confirm submission for {run.variables}. Check the original run in history. Do
-						not resubmit.
+						Could not confirm submission for {run.variables}. Check run history. Do not resubmit.
 					</p>
 				) : null}
 			</section>

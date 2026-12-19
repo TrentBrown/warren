@@ -33,7 +33,7 @@ export function useDispatchFacts() {
 		queryFn: ({ signal }) => instanceApi.facts(signal),
 		// Recover if a restart interrupted the refresh during reconnect.
 		refetchInterval: (query) =>
-			query.state.data?.relay?.mode === "relay"
+			query.state.data?.relay && query.state.data.relay.mode !== "disabled"
 				? 15000
 				: query.state.status === "error"
 					? 45000

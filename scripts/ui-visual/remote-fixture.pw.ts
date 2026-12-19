@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { basicReport } from "../../src/runtime/remote/relay/evidence.ts";
 import { harnessCases, openCase } from "./harness.ts";
 
 const { fixture, cases } = harnessCases();
@@ -13,7 +14,11 @@ for (const c of cases.filter((x) => x.page.id === "dispatch")) {
 				const response = await route.fetch();
 				await route.fulfill({
 					response,
-					json: { ...(await response.json()), remoteFixture: runId },
+					json: {
+						...(await response.json()),
+						remoteFixture: runId,
+						relay: basicReport("direct", false, true),
+					},
 				});
 			});
 			let sent: unknown;

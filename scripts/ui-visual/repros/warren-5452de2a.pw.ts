@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { basicReport } from "../../../src/runtime/remote/relay/evidence.ts";
 import { harnessCases, openCase } from "../harness.ts";
 
 // warren-5452de2a identifies the revision where losing the grant hid the attempted run.
@@ -18,7 +19,11 @@ for (const c of cases.filter((c) => c.page.id === "dispatch" && c.theme === "lig
 				const response = await route.fetch();
 				await route.fulfill({
 					response,
-					json: { ...(await response.json()), remoteFixture: grant },
+					json: {
+						...(await response.json()),
+						remoteFixture: grant,
+						relay: basicReport("direct", false, !!grant),
+					},
 				});
 			});
 			await page.route("**/runs", async (route) => {
