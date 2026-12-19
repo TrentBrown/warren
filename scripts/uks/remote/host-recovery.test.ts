@@ -1,0 +1,190 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { createRepos } from "../../../src/db/repos/index.ts";
+import { withDb } from "../../../src/db/testing.ts";
+import { RunEventBroker } from "../../../src/runs/events.ts";
+import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
+import { descriptor } from "../../../src/runtime/remote/identity.ts";
+import { relayConfig } from "../../../src/runtime/remote/profile.ts";
+import { isolatedApi, operations } from "../../../src/runtime/remote/relay/api.ts";
+import { callbackProxy, receiveCallback } from "../../../src/runtime/remote/relay/callback.ts";
+import { channel, exchange, listen } from "../../../src/runtime/remote/relay/channel.ts";
+import { RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
+import { ExternalApi, values } from "../../synthetic-worker/test/external.ts";
+import { hostFixture } from "./host-fixture.ts";
+
+async function setup(
+	f: ReturnType<typeof hostFixture>,
+	api: ExternalApi,
+	repos: ReturnType<typeof createRepos>,
+	link = f.link,
+) {
+	const config = relayConfig({ ...f.profile, link }, f.profilePath);
+	const gate = new RelayGate(config);
+	const a = channel("api", link, config.apiKey, join(f.root, "api"));
+	const c = channel("callback", link, config.callbackKey, join(f.root, "cb"));
+	const local = isolatedApi(
+		a,
+		() => gate.deadline(),
+		() => gate.lost(),
+	);
+	const worker = new RemoteWorker(config, repos, new RunEventBroker(), local, undefined, gate);
+	const apiService = await listen(a, operations(link, api));
+	const receiver = await listen(c, (input) => receiveCallback(worker, input));
+	const proxy = callbackProxy(worker.id, c);
+	const request = (token: string, route: string, body?: unknown) =>
+		proxy(
+			new Request(`https://fixture.invalid/runs/${worker.id}/${route}`, {
+				headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+				...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+			}),
+		);
+	return {
+		worker,
+		request,
+		c,
+		gate,
+		async [Symbol.asyncDispose]() {
+			await receiver.stop();
+			await apiService.stop();
+		},
+	};
+}
+
+test("authorizes each callback in Warren and rejects malformed, replayed and terminal results", async () => {
+	using f = hostFixture();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	await using service = await setup(f, api, repos);
+	const { worker, request, c } = service;
+	f.issue(f.good());
+	const row = await worker.dispatch(worker.id);
+	expect(row.state).toBe("running");
+	const token = values(api.current?.spec?.containers[0]).WARREN_API_TOKEN ?? "";
+	expect((await request(token, "inbox")).status).toBe(200);
+	for (const route of [
+		"inbox?extra=yes",
+		"finalize-intent?agent_exit=256",
+		"git-credential",
+		"admin",
+	])
+		expect((await request(token, route)).status).toBe(403);
+	expect((await request(`wrs1.${worker.id}.${"0".repeat(64)}`, "inbox")).status).toBe(403);
+	await expect(exchange(c, { route: "finalize-intent", token, exit: 256 })).rejects.toThrow();
+	await expect(exchange(c, { route: "remove", token, uid: "original" })).rejects.toThrow();
+	const before = await request(token, "finalize-intent?agent_exit=0");
+	expect(before.status).toBe(200);
+	const { intent } = await before.json();
+	expect(intent.attemptId).toBe(descriptor(row).attempt);
+	expect((await request(token, "finalize-intent?agent_exit=1")).status).toBe(403);
+	const result = {
+		version: 1,
+		attemptId: intent.attemptId,
+		result: {
+			pushed: true,
+			prBranch: row.branch,
+			emptyPush: false,
+			dirty: false,
+			commitsAhead: 1,
+			commitsAheadBase: "main",
+			artifacts: {},
+			events: [],
+			stages: [
+				{ stage: "branch_push", status: "ok" },
+				{ stage: "commits_ahead", status: "ok" },
+			],
+		},
+	};
+	expect((await request(token, "finalize-result", { ...result, attemptId: "wrong" })).status).toBe(
+		403,
+	);
+	expect((await request(token, "finalize-result", result)).status).toBe(200);
+	expect((await request(token, "finalize-result", result)).status).toBe(403);
+	await worker.tick();
+	await worker.tick();
+	const finished = await repos.runs.require(worker.id);
+	expect(finished.state).toBe("succeeded");
+	expect(finished.reapedAt).toBeTruthy();
+	expect((await worker.status()).dispatch.reason).toContain("already used");
+	await expect(worker.dispatch(worker.id)).rejects.toThrow("consumed");
+	expect(api.created).toBe(1);
+	expect(api.removed).toBe(1);
+});
+
+test("requalifies transport after uncertain submission and reconciles only the original identity", async () => {
+	using f = hostFixture();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	api.lostResponse = true;
+	const id = f.link.contract.runId;
+	const first = async () => {
+		await using old = await setup(f, api, repos);
+		f.issue(f.good());
+		const row = await old.worker.dispatch(id);
+		expect(row.state).toBe("queued");
+		expect((await old.worker.status()).dispatch.reason).toContain("reconciliation");
+		expect((await old.worker.status()).paths.find((p) => p.id === "api")?.state).toBe("failed");
+		return descriptor(row);
+	};
+	const original = await first();
+	const rotated = {
+		...f.link,
+		peer: "100.64.0.3",
+		session: crypto.randomUUID(),
+		backend: crypto.randomUUID(),
+	};
+	{
+		const wrong = { ...rotated, apiIp: "10.0.1.7" };
+		await using changed = await setup(f, api, repos, wrong);
+		f.issue(f.good(), wrong);
+		await changed.worker.tick();
+		expect((await repos.runs.require(id)).state).toBe("queued");
+	}
+	await using fresh = await setup(f, api, repos, rotated);
+	await fresh.worker.tick();
+	expect((await repos.runs.require(id)).state).toBe("queued");
+	f.issue(f.good(), rotated);
+	await fresh.worker.tick();
+	const live = await repos.runs.require(id);
+	expect(live.state).toBe("running");
+	expect(descriptor(live)).toEqual({ ...original, uid: "original" });
+	api.outage = true;
+	await fresh.worker.cancel(id);
+	expect(api.removed).toBe(0);
+	expect((await repos.runs.require(id)).reapedAt).toBeNull();
+	api.outage = false;
+	await fresh.worker.tick();
+	expect(api.removed).toBe(0);
+	await Bun.sleep(2);
+	f.issue(f.good(), rotated);
+	await fresh.worker.tick();
+	await fresh.worker.tick();
+	expect(api.created).toBe(1);
+	expect(api.removed).toBe(1);
+	expect((await repos.runs.require(id)).reapedAt).toBeTruthy();
+});
+
+test("withdrawn proof after insertion consumes the grant without creating a worker", async () => {
+	using f = hostFixture();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	const insert = repos.runs.create.bind(repos.runs);
+	repos.runs.create = async (input) => {
+		const row = await insert(input);
+		f.issue({});
+		return row;
+	};
+	await using service = await setup(f, api, repos);
+	f.issue(f.good());
+	const { worker } = service;
+	expect((await worker.status()).dispatch.allowed).toBe(true);
+	expect((await worker.dispatch(worker.id)).state).toBe("queued");
+	f.issue(f.good());
+	await expect(worker.dispatch(worker.id)).rejects.toThrow("consumed");
+	await worker.tick();
+	expect(api.created).toBe(0);
+	expect((await repos.runs.pendingWorker())?.id).toBe(worker.id);
+});

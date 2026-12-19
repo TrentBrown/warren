@@ -96,7 +96,9 @@ export interface WorkerApi {
 	logs(): Promise<string>;
 	metrics(): Promise<unknown>;
 }
-export function workerApi(config: RemoteConfig): WorkerApi {
+export function workerApi(
+	config: Pick<RemoteConfig, "contract" | "apiIp" | "apiPort" | "apiCa" | "apiToken">,
+): WorkerApi {
 	const name = podNameForRun(config.contract.runId);
 	const path = `/namespaces/${namespace}/pods`;
 	const pods = `/api/v1${path}`;

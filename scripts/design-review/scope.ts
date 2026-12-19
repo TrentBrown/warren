@@ -43,6 +43,7 @@ export const PAGE_SOURCES: readonly (readonly [stem: string, pages: readonly str
 	["question-detail", ["question-detail"]],
 	["questions", ["questions", "question-detail"]],
 	["instance", ["instance"]],
+	["worker-health", ["instance", "dispatch"]],
 	["setup", ["setup"]],
 	["login", ["login"]],
 ];

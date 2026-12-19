@@ -11,8 +11,9 @@ import { WorkerFinalization } from "./finalization.ts";
 import { WorkerHistory } from "./history.ts";
 import { descriptor, WorkerIdentity } from "./identity.ts";
 import { branchFor, workerPod } from "./pod.ts";
-import type { RemoteConfig } from "./profile.ts";
+import type { ControllerConfig } from "./profile.ts";
 import { WorkerRefusal } from "./refusal.ts";
+import { basicReport, RelayGate } from "./relay/evidence.ts";
 
 export class RemoteWorker {
 	readonly id: string;
@@ -22,11 +23,12 @@ export class RemoteWorker {
 	private readonly finalization: WorkerFinalization;
 	private tail: Promise<unknown> = Promise.resolve();
 	constructor(
-		private readonly config: RemoteConfig,
+		private readonly config: ControllerConfig,
 		private readonly repos: Repos,
 		broker: RunEventBroker,
 		private readonly api: WorkerApi,
 		stream?: LifecycleStreamBroker,
+		private readonly gate = "mode" in config ? new RelayGate(config) : undefined,
 	) {
 		this.identity = new WorkerIdentity(config);
 		this.id = this.identity.id;
@@ -36,7 +38,19 @@ export class RemoteWorker {
 		this.refusal = new WorkerRefusal(api, this.history, change);
 	}
 	availableId() {
-		return this.identity.availableId(this.repos.runs);
+		if (!this.gate) return this.identity.availableId(this.repos.runs);
+		return this.status().then((v) => (v.dispatch.allowed ? this.id : undefined));
+	}
+	async status() {
+		const runs = this.repos.runs;
+		const pending = await runs.pendingWorker();
+		if (!this.gate)
+			return basicReport(
+				"direct",
+				!!pending,
+				!(await runs.get(this.id)) && !!(await this.identity.availableId(runs)),
+			);
+		return this.gate.report(!!pending, !!(await runs.get(this.id)));
 	}
 	// One server writer. Serialize observations and callbacks for this grant,
 	// with a DB compare-and-set as the final arbiter of every transition.
@@ -52,6 +66,10 @@ export class RemoteWorker {
 		return this.queue(async () => {
 			const { runs } = this.repos;
 			const prior = await this.identity.admission(runs, id);
+			if (this.gate) {
+				if (prior) throw new ValidationError("Remote grant already consumed");
+				this.gate.deadline();
+			}
 			if (prior) return prior;
 			const row = await runs.create({
 				id: this.id,
@@ -67,6 +85,7 @@ export class RemoteWorker {
 			this.history.notify(row);
 			// Only the successful inserter submits. Even a lost response consumes the grant.
 			try {
+				this.gate?.deadline();
 				const pod = await this.api.create(
 					workerPod(this.config.contract, this.identity.token(row)),
 				);
@@ -134,6 +153,7 @@ export class RemoteWorker {
 		if (row.reapedAt) return;
 		try {
 			this.identity.check(row);
+			this.gate?.requireRecovery();
 			if (descriptor(row).refusal) return await this.refusal.observe(row);
 			const pod = await this.api.read();
 			if (!pod) {
@@ -187,6 +207,7 @@ export class RemoteWorker {
 		const row = this.identity.check(await this.repos.runs.require(this.id));
 		if (isTerminalRunState(row.state) || !this.identity.authenticated(row, token))
 			throw new ValidationError("Invalid worker");
+		this.gate?.requireRecovery();
 		const pod = await this.api.read();
 		if (
 			!pod ||

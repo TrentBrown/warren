@@ -84,14 +84,15 @@ export interface RouteContext {
 	 */
 	readonly clientIp?: string;
 	/**
-	 * The authorized caller and its capability set (warren-1ff0), from the
-	 * `AuthProvider` that admitted the request. Undefined on auth-exempt
-	 * paths (`isAuthExempt`: `/healthz` plus every non-API path, where the
-	 * gate never runs) and in tests that build a context by hand — every
+	 * The caller and capabilities from the admitting provider (warren-1ff0).
+	 * Absent on exempt paths, including `/healthz` and non-API paths,
+	 * and in hand-built test contexts. Every
 	 * gated API route has one. Handlers should branch on
 	 * `actor.capabilities.*`, never on `actor.kind`.
 	 */
 	readonly actor?: Actor;
+	/** Trusted operator authentication, excluding the development bypass. */
+	readonly authenticatedOperator?: boolean;
 }
 
 export type RouteHandler = (ctx: RouteContext) => Response | Promise<Response>;

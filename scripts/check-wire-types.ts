@@ -104,6 +104,8 @@ export function canonicalSources(homeText: string): string[] {
  * generically-named helper to the kernel can never fail an unrelated file.
  */
 export const DOMAIN_STEMS = [
+	"relay",
+	"dispatch",
 	"run",
 	"inbox",
 	"clone",

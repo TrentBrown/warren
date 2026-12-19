@@ -1,0 +1,103 @@
+import type { Command } from "commander";
+import { type RelayReport, safeRelayReport } from "../../core/wire.ts";
+import { resolveClientConfig } from "../client.ts";
+import { errorRecord } from "../json-contract.ts";
+import { type CliContext, isJsonMode, usageFailure, writeRecord, writeResult } from "../output.ts";
+
+function when(value: number | null) {
+	return value === null ? "none" : new Date(value).toISOString();
+}
+export function formatRelay(report: RelayReport) {
+	const { dispatch } = report;
+	return [
+		`External workers · ${report.mode} · ${when(report.asOf)}`,
+		`Dispatch ${dispatch.allowed ? "allowed" : "locked"} — ${dispatch.reason} ${dispatch.action}`,
+		...report.paths.map((p) =>
+			[
+				`${p.name} · ${p.state} · ${p.check} · ${p.scope}`,
+				`  Checked ${when(p.checkedAt)} · Last success ${when(p.lastSuccess)} · Fresh until ${when(p.freshUntil)}`,
+				`  ${p.reason} ${p.action}`,
+			].join("\n"),
+		),
+	].join("\n");
+}
+
+function unavailable(context: CliContext, code: number) {
+	const message =
+		code === 4
+			? "Operator authentication required. Dispatch permission unknown."
+			: "Worker status unavailable. Dispatch permission unknown.";
+	context.stdio.stderr.write(`${message}\n`);
+	if (isJsonMode(context))
+		writeRecord(context, errorRecord("doctor relay", code, { code: "relay_unavailable", message }));
+	return code;
+}
+
+export async function doctorRelay(context: CliContext) {
+	try {
+		const { baseUrl, token } = resolveClientConfig(context.env);
+		if (!token) return unavailable(context, 4);
+		const url = new URL(baseUrl);
+		if (
+			url.username ||
+			url.password ||
+			url.search ||
+			url.hash ||
+			!(
+				url.protocol === "https:" ||
+				(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+			)
+		)
+			return unavailable(context, 3);
+		url.pathname = `${url.pathname.replace(/\/$/, "")}/instance`;
+		const response = await fetch(url, {
+			headers: { authorization: `Bearer ${token}` },
+			redirect: "error",
+			signal: AbortSignal.timeout(5000),
+		});
+		if (response.status === 401 || response.status === 403) return unavailable(context, 4);
+		if (!response.ok) return unavailable(context, 3);
+		const report = safeRelayReport((await instance(response))?.relay);
+		if (!report) return unavailable(context, 1);
+		if (isJsonMode(context)) writeResult(context, report);
+		else context.stdio.stdout.write(`${formatRelay(report)}\n`);
+		return report.dispatch.allowed ? 0 : 1;
+	} catch {
+		return unavailable(context, 3);
+	}
+}
+
+export function registerRelayDoctor(parent: Command, context: CliContext) {
+	parent
+		.command("relay")
+		.description("read recorded external worker health and dispatch permission from Warren")
+		.action(async () => {
+			if (parent.options.some((o) => parent.getOptionValueSource(o.attributeName()) === "cli")) {
+				process.exitCode = usageFailure(
+					context,
+					"doctor relay uses the configured Warren connection only",
+				);
+				return;
+			}
+			process.exitCode = await doctorRelay(context);
+		});
+}
+
+async function instance(response: Response) {
+	const reader = response.body?.getReader();
+	if (!reader) return;
+	let size = 0;
+	const bytes: Uint8Array[] = [];
+	try {
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			size += value.byteLength;
+			if (size > 65536) throw new Error("Oversize response");
+			bytes.push(value);
+		}
+		return JSON.parse(Buffer.concat(bytes).toString());
+	} finally {
+		await reader.cancel();
+	}
+}

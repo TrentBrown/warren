@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { agentsApi, instanceApi, projectsApi, runsApi } from "@/api/client.ts";
 import type { InstanceFactsResponse } from "@/api/instance-types.ts";
 import type { AgentRow, CreateRunInput, ProjectRow } from "@/api/types.ts";
+import { useWorkerHealth } from "../worker-health.tsx";
 import {
 	buildCreateRunInput,
 	type DispatchDraft,
@@ -97,8 +98,15 @@ export function useDispatchState(): useDispatchStateResult {
 		queryKey: ["instance", "facts"],
 		queryFn: ({ signal }) => instanceApi.facts(signal),
 		// Recover if a restart interrupted the refresh during reconnect.
-		refetchInterval: (query) => (query.state.status === "error" ? 45_000 : false),
+		refetchInterval: (query) =>
+			query.state.data?.relay?.mode === "relay"
+				? 15000
+				: query.state.status === "error"
+					? 45000
+					: false,
+		retry: false,
 	});
+	const health = useWorkerHealth(facts.data?.relay, facts.dataUpdatedAt);
 	const warrenConfig = useQuery({
 		queryKey: ["projects", draft.project, "warren-config"],
 		queryFn: ({ signal }) => projectsApi.warrenConfig(draft.project, signal),
@@ -161,7 +169,10 @@ export function useDispatchState(): useDispatchStateResult {
 		projectRows,
 		selectedProject,
 		facts: facts.data,
-		fixtureId: facts.isSuccess ? facts.data.remoteFixture : undefined,
+		fixtureId:
+			facts.isSuccess && (facts.data.relay?.mode !== "relay" || health?.dispatch.allowed)
+				? facts.data.remoteFixture
+				: undefined,
 		defaults,
 		agentDefaultFrom,
 		providerDefaultKind: resolveDefaultKind(

@@ -8,7 +8,7 @@ import type { RunRow } from "../../db/schema.ts";
 import { createHmacRunTokenMinter, verifyRunScopedToken } from "../../runs/spawn/run-token.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import { branchFor, namespace } from "./pod.ts";
-import { binding, type RemoteConfig } from "./profile.ts";
+import { binding, type ControllerConfig } from "./profile.ts";
 
 export interface Descriptor {
 	profile: string;
@@ -25,7 +25,7 @@ export function descriptor(row: RunRow) {
 
 export class WorkerIdentity {
 	readonly id: string;
-	constructor(private readonly config: RemoteConfig) {
+	constructor(private readonly config: ControllerConfig) {
 		this.id = config.contract.runId;
 	}
 	newDescriptor(): Descriptor {

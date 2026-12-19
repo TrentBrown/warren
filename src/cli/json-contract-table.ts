@@ -58,6 +58,13 @@ export const JSON_CONTRACT: readonly JsonContractEntry[] = [
 	},
 	{ command: "doctor", ...ONE_SHOT, result: "{ok, checks: [{name, ok, message, hint?}]}" },
 	{
+		command: "doctor relay",
+		...ONE_SHOT,
+		result: "{mode, asOf, paths, dispatch}",
+		notes:
+			"Recorded operator evidence only. Exit 0 when dispatch is permitted, 1 when locked or unavailable, 3 on connection failure and 4 on authentication failure.",
+	},
+	{
 		command: "doctor k8s",
 		...ONE_SHOT,
 		result: "{ok, checks: [{name, ok, message, hint?}]}",

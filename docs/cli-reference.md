@@ -7,7 +7,7 @@ This page enumerates every `warren` command with its arguments, flags, and the s
 
 To refresh: `bun run gen:cli-ref`. To check (CI mode): `bun run gen:cli-ref:check`.
 
-Total commands: **31**.
+Total commands: **32**.
 
 ## Global options
 
@@ -164,6 +164,16 @@ warren doctor k8s [options]
 | `--policies <file>` | yes |  | fresh JSON list of the two Warren NetworkPolicies |
 | `--agent-process <name>` |  |  | Linux process name under PID 1 (default claude) |
 | `--runtime-class <name>` |  |  | require this RuntimeClass on the running pod |
+
+### `warren doctor relay`
+
+read recorded external worker health and dispatch permission from Warren
+
+**`--json`:** one `result` record; `data`: `{mode, asOf, paths, dispatch}`. Failures end with an `error` record. Recorded operator evidence only. Exit 0 when dispatch is permitted, 1 when locked or unavailable, 3 on connection failure and 4 on authentication failure.
+
+```bash
+warren doctor relay [options]
+```
 
 ### `warren db`
 

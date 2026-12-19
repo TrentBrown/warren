@@ -6,46 +6,16 @@ import { RemoteWorker } from "../../runtime/remote/controller.ts";
 import { WorkerHistory } from "../../runtime/remote/history.ts";
 import { WorkerIdentity } from "../../runtime/remote/identity.ts";
 import { callbackPort } from "../../runtime/remote/pod.ts";
-import type { RemoteConfig } from "../../runtime/remote/profile.ts";
+import type { ControllerConfig } from "../../runtime/remote/profile.ts";
 
-// This listener has no route table, operator auth, CORS, cookies or UI fallback.
-export function callbacks(worker: RemoteWorker) {
-	return async (request: Request) => {
-		const denied = () => Response.json({ error: "Worker callback refused" }, { status: 403 });
-		try {
-			const url = new URL(request.url);
-			const prefix = `/runs/${worker.id}/`;
-			const auth = request.headers.get("authorization");
-			if (!auth?.startsWith("Bearer ") || !url.pathname.startsWith(prefix)) return denied();
-			const token = auth.slice(7);
-			const route = url.pathname.slice(prefix.length);
-			if (request.method === "GET" && route === "inbox" && !url.search)
-				return Response.json(await worker.callback(token, route));
-			if (
-				request.method === "GET" &&
-				route === "finalize-intent" &&
-				/^\?agent_exit=\d{1,3}$/.test(url.search)
-			) {
-				const exit = Number(url.searchParams.get("agent_exit"));
-				return Response.json(await worker.callback(token, route, exit));
-			}
-			if (
-				request.method === "POST" &&
-				route === "finalize-result" &&
-				!url.search &&
-				request.headers.get("content-type") === "application/json"
-			) {
-				return Response.json(await worker.callback(token, route, undefined, await request.json()));
-			}
-			return denied();
-		} catch {
-			return denied();
-		}
-	};
-}
+import { isolatedApi } from "../../runtime/remote/relay/api.ts";
+import { callbacks, receiveCallback } from "../../runtime/remote/relay/callback.ts";
+import { channel, listen } from "../../runtime/remote/relay/channel.ts";
+import { RelayGate } from "../../runtime/remote/relay/evidence.ts";
 
+export { callbacks };
 export async function startRemote(
-	config: RemoteConfig | undefined,
+	config: ControllerConfig | undefined,
 	repos: Repos,
 	broker: RunEventBroker,
 	logger: { warn: (obj: object, msg: string) => void },
@@ -64,16 +34,32 @@ export async function startRemote(
 		}
 	}
 	if (!config) return;
-	const worker = new RemoteWorker(config, repos, broker, workerApi(config), stream);
-	const listener = Bun.serve({
-		hostname: config.contract.callbackIp,
-		port: callbackPort,
-		tls: { cert: config.cert, key: config.key },
-		maxRequestBodySize: 32768,
-		idleTimeout: 25,
-		development: false,
-		fetch: callbacks(worker),
-	});
+	let gate: RelayGate | undefined;
+	function viaRelay(link: Extract<ControllerConfig, { mode: "relay" }>) {
+		const policy = new RelayGate(link);
+		gate = policy;
+		return isolatedApi(
+			channel("api", link.link, link.apiKey),
+			() => policy.deadline(),
+			() => policy.lost(),
+		);
+	}
+	const api = "mode" in config ? viaRelay(config) : workerApi(config);
+	const worker = new RemoteWorker(config, repos, broker, api, stream, gate);
+	const listener =
+		"mode" in config
+			? await listen(channel("callback", config.link, config.callbackKey), (input) =>
+					receiveCallback(worker, input),
+				)
+			: Bun.serve({
+					hostname: config.contract.callbackIp,
+					port: callbackPort,
+					tls: { cert: config.cert, key: config.key },
+					maxRequestBodySize: 32768,
+					idleTimeout: 25,
+					development: false,
+					fetch: callbacks(worker),
+				});
 	let pending = false;
 	function poll() {
 		if (pending) return;
