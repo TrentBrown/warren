@@ -16,7 +16,7 @@ const failure = z.strictObject({
 	apiVersion: z.literal("v1"),
 	kind: z.literal("Status"),
 	status: z.literal("Failure"),
-	code: z.number(),
+	code: z.int32(),
 	reason: z.string(),
 	message: z.string().optional(),
 	// A failure Status identifies the resource in details. Only absent or
@@ -24,7 +24,7 @@ const failure = z.strictObject({
 	metadata: z.strictObject({}).optional(),
 	details: z.strictObject({
 		causes: z.array(cause).optional(),
-		retryAfterSeconds: z.number().int().nonnegative().optional(),
+		retryAfterSeconds: z.int32().nonnegative().optional(),
 		group: z.literal("").optional(),
 		kind: z.enum(["pods", "Pod"]),
 		name: z.string().optional(),
@@ -41,13 +41,17 @@ export class PodCreateRefused extends Error {
 // In valid JSON each colon outside a string introduces exactly one member.
 // Duplicate keys (including escaped spellings) make JSON.parse discard at
 // least one member. Never trust a response that lost information this way.
-function podResponse(text: string, httpStatus?: number) {
+function podResponse(text: string, responseKind: "Pod" | "Status") {
 	let members = 0;
-	const value = JSON.parse(text, (key: string, item: unknown, context?: { source?: string }) => {
-		// A fractional code can round to the HTTP status. Require the original
-		// integer token. If the runtime cannot supply it, keep ownership unresolved.
-		if (httpStatus !== undefined && key === "code" && context?.source !== String(httpStatus))
-			throw new Error("invalid status code");
+	const value = JSON.parse(text, (_key: string, item: unknown, context?: { source?: string }) => {
+		// Every number in a supported Status is an integer. Check the original
+		// token before trusting any converted value, even an apparent zero.
+		if (
+			responseKind === "Status" &&
+			typeof item === "number" &&
+			(!Number.isSafeInteger(item) || context?.source !== String(item))
+		)
+			throw new Error("invalid status integer");
 		if (item && typeof item === "object" && !Array.isArray(item))
 			members += Object.keys(item).length;
 		return item;
@@ -65,7 +69,7 @@ function podResponse(text: string, httpStatus?: number) {
 function podFailure(status: number, text: string, name: string) {
 	let value: unknown;
 	try {
-		value = podResponse(text, status);
+		value = podResponse(text, "Status");
 	} catch {
 		return;
 	}
@@ -111,7 +115,7 @@ export function workerApi(config: RemoteConfig): WorkerApi {
 		return r.text;
 	}
 	function requirePod(text: string | null): V1Pod {
-		const value = text === null ? null : podResponse(text);
+		const value = text === null ? null : podResponse(text, "Pod");
 		if (
 			value?.apiVersion !== "v1" ||
 			value.kind !== "Pod" ||

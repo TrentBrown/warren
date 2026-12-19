@@ -285,3 +285,25 @@ for (const step of ["create", "read"] as const) {
 		});
 	}
 }
+
+for (const step of ["create", "read"] as const) {
+	for (const token of ["1.00000000000000001", "1e-400", "2147483648", "0", "2147483647"]) {
+		test(`${step} Status checks retryAfterSeconds token ${token}`, async () => {
+			await using f = await fixture();
+			const status = step === "create" ? 422 : 404;
+			const failureBody = failure(status, step === "create" ? "Invalid" : "NotFound", f.name);
+			const text = JSON.stringify(failureBody).replace(
+				'"details":{',
+				`"details":{"retryAfterSeconds":${token},`,
+			);
+			f.replies[step] = new Response(text, { status });
+			const worker = f.owner();
+			const row = await worker.dispatch(worker.id);
+			await f.owner().tick();
+			const valid = token === "0" || token === "2147483647";
+			expect(row.state).toBe(valid || step === "read" ? "failed" : "queued");
+			expect(Boolean(row.reapedAt)).toBe(valid);
+			expect(await f.next.availableId()).toBe(valid ? f.next.id : undefined);
+		});
+	}
+}
