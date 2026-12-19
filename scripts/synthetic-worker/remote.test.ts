@@ -160,11 +160,13 @@ async function run(mode: keyof typeof states) {
 		// A short worker may finish before the first timer tick. Its progress must
 		// already be available when terminal readers observe EOF.
 		const detail = await get(`/runs/${id}`);
+		const failureReason = mode === "failure" ? "crashed" : null;
 		expect(detail).toMatchObject({
 			run: {
 				remoteFixture: true,
 				runtimeBackend: "k8s",
 				state: states[mode],
+				failureReason,
 				workerUsage: { memory: "43Mi" },
 				workerPhase: "Running",
 			},
@@ -177,9 +179,10 @@ async function run(mode: keyof typeof states) {
 		await remoteWorker.tick();
 		const row = await repos.runs.require(id);
 		expect(row.state).toBe(states[mode]);
+		expect(row.failureReason).toBe(failureReason);
 		expect(row.reapedAt).toBeTruthy();
 		expect(await get(`/runs/${id}`)).toMatchObject({
-			run: { workerPhase: "removed", reapedAt: row.reapedAt },
+			run: { workerPhase: "removed", reapedAt: row.reapedAt, failureReason },
 		});
 		expect(api.removed).toBe(1);
 		expect(statuses.filter((s) => s === 200)).toHaveLength(mode === "wait" ? 0 : 1);

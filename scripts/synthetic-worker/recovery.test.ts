@@ -232,7 +232,10 @@ for (const commitsAheadBase of [undefined, "other"]) {
 			attemptId,
 			result: { ...result, commitsAheadBase, prBranch: row.branch },
 		});
-		expect((await f.repos.runs.require(row.id)).state).toBe("failed");
+		expect(await f.repos.runs.require(row.id)).toMatchObject({
+			state: "failed",
+			failureReason: "finalize_failed",
+		});
 	});
 }
 
@@ -251,7 +254,10 @@ for (const [reason, patch] of Object.entries({
 			attemptId,
 			result: { ...result, ...patch, prBranch: row.branch },
 		});
-		expect((await f.repos.runs.require(row.id)).state).toBe("failed");
+		expect(await f.repos.runs.require(row.id)).toMatchObject({
+			state: "failed",
+			failureReason: "finalize_failed",
+		});
 	});
 }
 

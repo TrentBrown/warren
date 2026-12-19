@@ -60,11 +60,13 @@ export class WorkerFinalization {
 		const envelope = parseFinalizeResultEnvelope(body);
 		if (envelope.attemptId !== d.attempt) throw new ValidationError("Stale result");
 		const ok = d.exit === 0 && success(envelope.result, row.branch);
+		// A nonzero worker exit deliberately skips the push. Only an authorized push can fail.
+		const failure = d.exit === 0 ? "finalize_failed" : "crashed";
 		await this.change(row, {
 			renderedAgentJson: { ...d, accepted: true },
 			state: ok ? "succeeded" : "failed",
 			endedAt: new Date().toISOString(),
-			failureReason: ok ? null : "finalize_failed",
+			failureReason: ok ? null : failure,
 			commitsAhead: ok ? 1 : null,
 		});
 		await this.history.record("worker.result", { accepted: true, success: ok }, true);
