@@ -307,3 +307,37 @@ test("refuses contradictory reasons on optional return paths even with a qualifi
 		}
 	}
 });
+
+test("ages diagnostic checks independently and rejects impossible histories", () => {
+	using f = hostFixture();
+	const now = Date.now();
+	const config = relayConfig({ ...f.profile, link: { ...f.link, cloud: true } }, f.profilePath);
+	const gate = new RelayGate(config, () => now);
+	const pass = f.good(now);
+	f.issue(
+		{ ...pass, fixture: pass.api, cloud: { result: "failed", at: now, lastSuccess: now - 1 } },
+		config.link,
+	);
+	const report = gate.report(false, false);
+	expect(safeRelayReport(report, now)?.dispatch.allowed).toBe(true);
+	for (const id of ["cloud", "fixture"]) {
+		for (const lastSuccess of [now + 1, now + freshness]) {
+			const paths = report.paths.map((row) => (row.id === id ? { ...row, lastSuccess } : row));
+			expect(safeRelayReport({ ...report, paths }, now)).toBeUndefined();
+		}
+	}
+	const paths = report.paths.map((row) =>
+		row.id === "fixture"
+			? {
+					...row,
+					checkedAt: now - freshness + 1,
+					lastSuccess: now - freshness + 1,
+					freshUntil: now + 1,
+				}
+			: row,
+	);
+	const next = safeRelayReport({ ...report, paths }, now + 2);
+	expect(next?.dispatch.allowed).toBe(true);
+	expect(next?.paths.find((row) => row.id === "fixture")?.state).toBe("stale");
+	expect(paths.find((row) => row.id === "fixture")?.state).toBe("healthy");
+});

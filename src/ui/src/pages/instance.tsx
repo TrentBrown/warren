@@ -352,7 +352,11 @@ export function InstancePage() {
 					.warren/config.yaml.
 				</p>
 			</header>
-			<InstancePageBody facts={facts.data} updated={facts.dataUpdatedAt} error={facts.isError} />
+			<InstancePageBody
+				facts={facts.data}
+				updated={facts.dataUpdatedAt}
+				error={facts.isError || (facts.isSuccess && !facts.data)}
+			/>
 		</div>
 	);
 }

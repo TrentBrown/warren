@@ -10,23 +10,24 @@ function when(value: number | null) {
 // A failed poll or expired snapshot must retire the old positive indication,
 // including while the browser has lost its connection to Warren.
 export function useWorkerHealth(input: unknown, updated: number) {
-	const [now, setNow] = useState(Date.now);
-	const report = safeRelayReport(input);
-	const until = Math.min(
-		...(report?.paths.map((p) =>
-			p.freshUntil && p.freshUntil > report.asOf ? p.freshUntil : Infinity,
-		) ?? []),
-		report?.dispatch.validUntil ?? Infinity,
-	);
+	const [tick, setTick] = useState(Date.now);
+	const now = Math.max(tick, Date.now());
+	const report = safeRelayReport(input, now);
+	const until = report?.dispatch.validUntil ?? Infinity;
 	const expires = report
 		? Math.min(until, updated + Math.min(30000, until - report.asOf))
 		: Infinity;
+	const next = Math.min(
+		expires,
+		...(report?.paths.map((p) => (p.freshUntil && p.freshUntil > now ? p.freshUntil : Infinity)) ??
+			[]),
+	);
 	useEffect(() => {
-		if (!Number.isFinite(expires)) return;
-		const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expires - Date.now()));
+		if (!Number.isFinite(next) || now >= expires) return;
+		const timer = setTimeout(() => setTick(Date.now()), Math.max(0, next - Date.now()));
 		return () => clearTimeout(timer);
-	}, [expires]);
-	return Math.max(now, Date.now()) >= expires ? undefined : report;
+	}, [next, now, expires]);
+	return now >= expires ? undefined : report;
 }
 
 export function useDispatchFacts() {

@@ -79,7 +79,22 @@ export function healthSamples(now: number) {
 	const contradictory = sample("relay", "allowed", { ...qualified, fixture: "healthy" });
 	for (const row of contradictory.paths)
 		if (row.id === "fixture") row.reason = RELAY_REASONS.identity;
+	const future = sample("relay", "allowed", { ...qualified, fixture: "stale" });
+	for (const row of future.paths) if (row.id === "fixture") row.lastSuccess = now + 5000;
+	const optional = sample("relay", "allowed", {
+		...qualified,
+		cloud: "healthy",
+		callback: "healthy",
+	});
+	for (const row of optional.paths)
+		if (row.id === "cloud" || row.id === "callback") {
+			row.checkedAt = now - 299000;
+			row.lastSuccess = row.checkedAt;
+			row.freshUntil = now + 1000;
+		}
 	return {
+		optional,
+		future,
 		expired,
 		contradictory,
 		scenarios,

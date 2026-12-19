@@ -121,7 +121,7 @@ export class WorkerIdentity {
 			);
 		if (d.exit === 0)
 			throw new StateTransitionError(
-				"Fixture push authorized. Reconcile finalization before cleanup.",
+				"Fixture push intent recorded. Reconcile finalization before cleanup.",
 			);
 	}
 	observation(row: RunRow, pod: V1Pod) {

@@ -158,7 +158,7 @@ test("refuses to cancel after granting a fixture push", async () => {
 	await using f = await setup();
 	const { worker, token, row } = await f.start();
 	const { attemptId } = await intent(worker, token);
-	await expect(worker.cancel(row.id)).rejects.toThrow("push authorized");
+	await expect(worker.cancel(row.id)).rejects.toThrow("push intent recorded");
 	expect(attemptId).toBeTruthy();
 });
 test("cancels before intent and rejects a late result", async () => {

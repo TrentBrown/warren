@@ -79,6 +79,7 @@ export class RemoteWorker {
 		});
 	}
 	private async change(row: RunRow, patch: Parameters<Repos["runs"]["remoteChange"]>[1]) {
+		if (patch.reapedAt) this.gate?.requireRecovery();
 		const next = await this.repos.runs.remoteChange(row, patch);
 		if (!next) throw new StateTransitionError("Worker state changed");
 		if (next.state !== row.state || next.reapedAt !== row.reapedAt) this.history.notify(next);
@@ -167,6 +168,7 @@ export class RemoteWorker {
 	callback(token: string, route: string, exit?: number, body?: unknown) {
 		return this.operations.run(async () => {
 			const row = await this.liveWorker(token, route === "inbox");
+			this.gate?.requireRecovery();
 			if (route === "inbox") return { messages: [] };
 			const d = descriptor(row);
 			if (route === "finalize-intent" && exit !== undefined)

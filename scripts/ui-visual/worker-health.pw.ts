@@ -14,7 +14,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 			page,
 		}) => {
 			const now = Date.now();
-			const { scenarios, badScope, rejected, expired, contradictory } = healthSamples(now);
+			const { scenarios, badScope, rejected, expired, contradictory, future } = healthSamples(now);
 			let relay: RelayReport | undefined = scenarios[0];
 			let requests = 0;
 			let partial = false;
@@ -85,7 +85,15 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 				});
 				await expect(dispatch).toBeVisible();
 				await expect(page.getByText(/Submit once/)).toBeVisible();
-				const invalid = [rejected, badScope, scenarios.at(-1), undefined, expired, contradictory];
+				const invalid = [
+					rejected,
+					badScope,
+					scenarios.at(-1),
+					undefined,
+					expired,
+					contradictory,
+					future,
+				];
 				for (const [index, report] of invalid.entries()) {
 					relay = report;
 					partial = index === 2;
@@ -130,6 +138,7 @@ test("worker status discards oversized, private failure and stalled responses", 
 	await page.route("**/instance", async (route) => {
 		if (route.request().isNavigationRequest()) return route.continue();
 		if (mode === "stall") return;
+		if (mode === "null") return route.fulfill({ contentType: "application/json", body: "null" });
 		if (mode === "error") return route.fulfill({ status: 503, body: "private-marker" });
 		const response = await route.fetch();
 		await route.fulfill({
@@ -144,9 +153,37 @@ test("worker status discards oversized, private failure and stalled responses", 
 	await page.reload();
 	await expect(unknown).toBeVisible();
 	await expect(page.getByText(/private-marker/)).toHaveCount(0);
+	mode = "null";
+	await page.reload();
+	await expect(unknown).toBeVisible();
 	mode = "stall";
 	await page.reload();
 	await expect(page.getByText(/Loading worker status/)).toBeVisible();
 	await expect(unknown).toBeVisible({ timeout: 8000 });
 	await expect(page.getByText("Dispatch allowed")).toHaveCount(0);
+});
+
+test("worker status expires advisory checks without withdrawing a valid grant", async ({
+	page,
+}) => {
+	const c = cases.find((c) => c.page.id === "instance");
+	if (!c) throw Error("Missing instance case");
+	const { optional } = healthSamples(fixture.frozenNowMs);
+	await page.route("**/instance", async (route) => {
+		if (route.request().isNavigationRequest()) return route.continue();
+		const response = await route.fetch();
+		await route.fulfill({
+			response,
+			json: { ...(await response.json()), relay: optional, remoteFixture: "run_0123456789ab" },
+		});
+	});
+	await openCase(page, c, fixture);
+	await expect(page.getByText("UpCloud account · healthy")).toBeVisible();
+	await page.clock.setFixedTime(fixture.frozenNowMs + 1500);
+	await expect(page.getByText("UpCloud account · stale")).toBeVisible();
+	await expect(page.getByText("Dispatch allowed")).toBeVisible();
+	await page.evaluate(() => {
+		location.hash = "#/dispatch";
+	});
+	await expect(page.getByRole("button", { name: "Run Kubernetes fixture" })).toBeVisible();
 });

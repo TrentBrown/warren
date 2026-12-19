@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createRepos } from "../../../src/db/repos/index.ts";
 import { withDb } from "../../../src/db/testing.ts";
 import { RunEventBroker } from "../../../src/runs/events.ts";
+import { PodCreateRefused } from "../../../src/runtime/remote/client.ts";
 import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
 import { descriptor } from "../../../src/runtime/remote/identity.ts";
 import { relayConfig } from "../../../src/runtime/remote/profile.ts";
@@ -308,6 +309,64 @@ test("finalization rechecks recovery proof after pod reads and before releasing 
 	expect((await intent()).status).toBe(403);
 	expect(descriptor(await repos.runs.require(worker.id)).exit).toBe(0);
 	repos.runs.remoteChange = change;
+	await expect(worker.cancel(worker.id)).rejects.toThrow("push intent recorded");
 	f.issue(f.good());
 	expect(await (await intent()).json()).toMatchObject({ intent: { push: true } });
 });
+
+test("inbox approval requires proof through the completed pod inspection", async () => {
+	using f = hostFixture();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	await using service = await setup(f, api, repos);
+	const { worker, request } = service;
+	f.issue(f.good());
+	await worker.dispatch(worker.id);
+	const token = values(api.current?.spec?.containers[0]).WARREN_API_TOKEN ?? "";
+	const read = api.read.bind(api);
+	api.read = async () => {
+		const pod = await read();
+		f.issue({});
+		return pod;
+	};
+	expect((await request(token, "inbox")).status).toBe(403);
+	api.read = read;
+	f.issue(f.good());
+	expect((await request(token, "inbox")).status).toBe(200);
+});
+
+for (const refusal of [true, false]) {
+	test(`pending ownership survives withdrawal during named absence verification, refusal=${refusal}`, async () => {
+		using f = hostFixture();
+		await using db = await withDb();
+		const repos = createRepos(db.db);
+		const api = new ExternalApi();
+		await using service = await setup(f, api, repos);
+		const { worker } = service;
+		f.issue(f.good());
+		if (refusal)
+			api.create = async () => {
+				throw new PodCreateRefused("Forbidden");
+			};
+		const read = api.read.bind(api);
+		api.read = async () => {
+			const pod = await read();
+			if (!pod) f.issue({});
+			return pod;
+		};
+		await worker.dispatch(worker.id);
+		if (!refusal) await worker.cancel(worker.id);
+		await worker.tick();
+		expect(await repos.runs.pendingWorker()).toMatchObject({
+			id: worker.id,
+			reapedAt: null,
+			state: refusal ? "failed" : "cancelled",
+		});
+		api.read = read;
+		f.issue(f.good());
+		await worker.tick();
+		expect((await repos.runs.require(worker.id)).reapedAt).toBeTruthy();
+		expect(await repos.runs.pendingWorker()).toBeUndefined();
+	});
+}

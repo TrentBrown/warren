@@ -28,7 +28,15 @@ export const OPS_WINDOW_MS: Readonly<Record<OpsWindow, number>> = {
 
 // Reject unexpected text even in a response from a misconfigured Warren endpoint.
 // Only the status subset can reach the CLI export or the console.
-export function safeRelayReport(input: unknown): RelayReport | undefined {
+export function safeRelayReport(input: unknown, now?: number): RelayReport | undefined {
+	const clean = sanitize(input);
+	if (!clean || now === undefined) return clean;
+	if (clean.dispatch.allowed && (clean.dispatch.validUntil ?? 0) <= now) return;
+	for (const row of clean.paths) expireObservation(row, now);
+	return clean;
+}
+
+function sanitize(input: unknown): RelayReport | undefined {
 	const report = input as RelayReport;
 	const timestamp = (n: number | null) =>
 		n === null || (Number.isSafeInteger(n) && n > 0 && n < 8640000000000000);
@@ -129,24 +137,39 @@ function supportsGrant(row: RelayPath, asOf: number, until: number) {
 	);
 }
 
+// A diagnostic can expire between polls without changing an independent grant.
+// Never elevate a locked decision locally. Only Warren can issue a new one.
+function expireObservation(row: RelayPath, now: number) {
+	if (row.freshUntil === null || now < row.freshUntil) return;
+	if (
+		row.id === "api" &&
+		(row.reason === RELAY_REASONS.expired || row.reason === RELAY_REASONS.lost)
+	)
+		return;
+	row.state = "stale";
+	row.reason = RELAY_REASONS.stale;
+}
+
+function validHistory({ checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {
+	if (checkedAt === null)
+		return lastSuccess === null && freshUntil === null && state !== "healthy" && state !== "stale";
+	if (checkedAt > asOf || freshUntil !== checkedAt + RELAY_FRESHNESS_MS) return false;
+	if (lastSuccess !== null && lastSuccess > checkedAt) return false;
+	if (state === "healthy") return lastSuccess === checkedAt && freshUntil > asOf;
+	return state === "stale" || state === "failed";
+}
+
 function validObservation(row: RelayPath, asOf: number) {
-	if (row.state === "failed") {
-		return [
-			RELAY_REASONS.failed,
-			RELAY_REASONS.expired,
-			RELAY_REASONS.inconsistent,
-			RELAY_REASONS.identity,
-			RELAY_REASONS.lost,
-		].some((reason) => reason === row.reason);
-	}
-	if (row.reason !== RELAY_REASONS[row.state]) return false;
-	if (row.state === "healthy" || row.state === "stale") {
-		return (
-			row.checkedAt !== null &&
-			row.checkedAt <= asOf &&
-			row.freshUntil === row.checkedAt + RELAY_FRESHNESS_MS &&
-			(row.state === "stale" || (row.lastSuccess === row.checkedAt && row.freshUntil > asOf))
-		);
-	}
-	return row.checkedAt === null && row.lastSuccess === null && row.freshUntil === null;
+	if (!validHistory(row, asOf)) return false;
+	if (row.state !== "failed") return row.reason === RELAY_REASONS[row.state];
+	if (row.reason === RELAY_REASONS.expired) return row.id === "api";
+	if (row.reason === RELAY_REASONS.inconsistent) return row.checkedAt === null;
+	if (row.reason === RELAY_REASONS.lost && row.id === "api") return true;
+	return (
+		row.checkedAt !== null &&
+		row.lastSuccess !== row.checkedAt &&
+		[RELAY_REASONS.failed, RELAY_REASONS.identity, RELAY_REASONS.lost].some(
+			(reason) => reason === row.reason,
+		)
+	);
 }
