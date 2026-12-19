@@ -5,7 +5,7 @@ import { isId } from "../../core/ids.ts";
 import { privateIp } from "./https.ts";
 
 const ip = z.string().refine(privateIp);
-function image(role: string) {
+export function imageReference(role: string) {
 	return z
 		.string()
 		.max(255)
@@ -31,8 +31,8 @@ export const contractSchema = z
 	.object({
 		runId: z.string().refine((v) => isId("run", v)),
 		base: z.string().regex(/^[a-f0-9]{40}$/),
-		init: image("warren-workspace-init"),
-		worker: image("warren-synthetic"),
+		init: imageReference("warren-workspace-init"),
+		worker: imageReference("warren-synthetic"),
 		callbackIp: ip,
 		callbackCa: certificate,
 	})
