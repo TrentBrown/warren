@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { V1Pod } from "@kubernetes/client-node";
 import { StateTransitionError, ValidationError } from "../../core/errors.ts";
-import { isId } from "../../core/ids.ts";
+import { generateId, isId } from "../../core/ids.ts";
 import type { Repos } from "../../db/repos/index.ts";
 import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
@@ -27,6 +27,9 @@ export class WorkerIdentity {
 	readonly id: string;
 	constructor(private readonly config: RemoteConfig) {
 		this.id = config.contract.runId;
+	}
+	newDescriptor(): Descriptor {
+		return { profile: binding(this.config), attempt: generateId("finalizeAttempt") };
 	}
 	check(row: RunRow) {
 		if (
