@@ -4,11 +4,11 @@ import { runsApi } from "@/api/client.ts";
 import { OperatorOnly } from "@/components/operator-only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 
-export function RemoteFixture({ id }: { id: string }) {
+export function RemoteFixture({ id }: { id: string | undefined }) {
 	const navigate = useNavigate();
 	const client = useQueryClient();
 	const run = useMutation({
-		mutationFn: () => runsApi.createFixture(id),
+		mutationFn: runsApi.createFixture,
 		retry: false,
 		onError() {
 			void client.invalidateQueries({ queryKey: ["instance", "facts"] });
@@ -18,24 +18,34 @@ export function RemoteFixture({ id }: { id: string }) {
 			navigate(`/runs/${encodeURIComponent(data.run.id)}`);
 		},
 	});
+	// Admission can change independently of a submitted request. Keep the
+	// mutation and its attempted ID alive even when the action disappears.
+	const actionId = run.isPending ? run.variables : id;
+	if (!actionId && !run.isError) return null;
 	return (
 		<OperatorOnly>
 			<section className="mb-4 flex flex-col items-start gap-2 rounded-md border border-(--color-border) p-3 text-sm">
 				<h2 className="font-semibold">Kubernetes test run</h2>
-				<p>
-					Use a disposable workspace for {id}. The project and prompt below stay local. Repeating
-					this request opens the same run.
-				</p>
-				<Button
-					type="button"
-					variant="outline"
-					disabled={run.isPending}
-					onClick={() => run.mutate()}
-				>
-					{run.isPending ? "Submitting…" : "Run Kubernetes fixture"}
-				</Button>
+				{actionId ? (
+					<>
+						<p>
+							Use a disposable workspace for {actionId}. The project and prompt below stay local.
+							Repeating this request opens the same run.
+						</p>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={run.isPending}
+							onClick={() => run.mutate(actionId)}
+						>
+							{run.isPending ? "Submitting…" : "Run Kubernetes fixture"}
+						</Button>
+					</>
+				) : null}
 				{run.isError ? (
-					<p role="alert">Could not confirm submission. Check run history before trying again.</p>
+					<p role="alert">
+						Could not confirm submission for {run.variables}. Check run history before trying again.
+					</p>
 				) : null}
 			</section>
 		</OperatorOnly>

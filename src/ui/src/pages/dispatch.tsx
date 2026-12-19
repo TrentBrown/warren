@@ -41,8 +41,8 @@ export function DispatchPage() {
 				) : null}
 			</div>
 
-			{s.fixtureId && !s.initialState.cloneFromRunId && !s.initialState.continueFromRunId ? (
-				<RemoteFixture key={s.fixtureId} id={s.fixtureId} />
+			{!s.initialState.cloneFromRunId && !s.initialState.continueFromRunId ? (
+				<RemoteFixture id={s.fixtureId} />
 			) : null}
 			{s.noProjects ? (
 				<p className="max-w-[760px] rounded-(--radius-sm) border border-(--color-border) bg-(--color-surface) p-3 text-(--color-danger) text-[11px] leading-4">

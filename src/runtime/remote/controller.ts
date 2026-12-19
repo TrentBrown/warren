@@ -27,15 +27,15 @@ export class RemoteWorker {
 		private readonly api: WorkerApi,
 		stream?: LifecycleStreamBroker,
 	) {
-		this.id = config.contract.runId;
 		this.identity = new WorkerIdentity(config);
+		this.id = this.identity.id;
 		this.history = new WorkerHistory(this.id, repos, broker, stream);
 		this.finalization = new WorkerFinalization(this.history, (row, patch) =>
 			this.change(row, patch),
 		);
 	}
-	get available() {
-		return this.config.admit === true;
+	availableId() {
+		return this.identity.availableId(this.repos.runs);
 	}
 	// One server writer. Serialize observations and callbacks for this grant,
 	// with a DB compare-and-set as the final arbiter of every transition.
@@ -49,13 +49,9 @@ export class RemoteWorker {
 	}
 	dispatch(id: unknown) {
 		return this.queue(async () => {
-			if (!this.available || id !== this.id)
-				throw new ValidationError("Remote dispatch is locked or the grant changed");
 			const { runs } = this.repos;
-			const prior = await runs.get(this.id);
-			if (prior) return this.identity.check(prior);
-			if (await runs.pendingWorker())
-				throw new StateTransitionError("Reconcile the previous remote run first");
+			const prior = await this.identity.admission(runs, id);
+			if (prior) return prior;
 			const row = await runs.create({
 				id: this.id,
 				agentName: "warren-synthetic",

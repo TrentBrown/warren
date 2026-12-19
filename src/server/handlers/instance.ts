@@ -29,7 +29,7 @@ export function instanceFactsHandler(
 	deps: ServerDeps,
 	env: AuthEnv & InstanceEnv = process.env,
 ): RouteHandler {
-	return (ctx) => {
+	return async (ctx) => {
 		const facts = buildInstanceFacts({
 			env,
 			authMode: resolveAuthKind(env),
@@ -42,19 +42,12 @@ export function instanceFactsHandler(
 			questions: deps.repos?.questions !== undefined,
 			coordinators: deps.repos?.coordinators !== undefined,
 		});
+		const spectator = isPublicOnly(ctx.actor);
+		const remoteFixture = spectator ? undefined : await deps.remoteWorker?.availableId();
 		// Body varies with Authorization; Vary keeps a shared cache from
 		// serving the operator body to an anonymous visitor.
-		return jsonResponse(
-			200,
-			isPublicOnly(ctx.actor)
-				? publicInstanceFacts(facts)
-				: {
-						...facts,
-						...(deps.remoteWorker?.available ? { remoteFixture: deps.remoteWorker.id } : {}),
-					},
-			{
-				headers: { vary: "Authorization" },
-			},
-		);
+		return jsonResponse(200, spectator ? publicInstanceFacts(facts) : { ...facts, remoteFixture }, {
+			headers: { vary: "Authorization" },
+		});
 	};
 }
