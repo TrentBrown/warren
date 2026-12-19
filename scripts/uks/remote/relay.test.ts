@@ -287,3 +287,21 @@ test("forwarder restricts sessions and fails before reading keys on bad endpoint
 		expect(result.stderr.toString().trim()).toBe("Invalid relay addresses or arguments");
 	}
 });
+
+test("the documented raw input rejects stale concatenated contracts and duplicate nested members", () => {
+	const first = input();
+	const next = input();
+	const raw = JSON.stringify(first);
+	const docs = readFileSync(join(import.meta.dir, "../../../docs/external-relay.md"), "utf8");
+	expect(docs).toContain('bun --no-env-file scripts/uks/remote/relay.ts < "$PUBLIC_RELAY"');
+	expect(docs).not.toContain("--slurpfile");
+	for (const conflicting of [
+		`${raw}\n${JSON.stringify(next)}`,
+		raw.replace('"runId":', `"runId":"${next.contract.runId}","runId":`),
+	]) {
+		const result = cli("relay.ts", conflicting);
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout.length).toBe(0);
+		expect(result.stderr.toString().trim()).toBe("Invalid public relay input or arguments");
+	}
+});

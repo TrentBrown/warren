@@ -22,9 +22,12 @@ Build the forwarding image from a clean copy of the recipe directory. Review the
 
 ```sh
 docker build -t warren-forwarder:local deploy/upcloud/relay
-jq -n --slurpfile worker "$CONTRACT" --arg ssh "$SSH_IMAGE" --arg tail "$TAIL_IMAGE" \
-  '{contract:$worker[0],apiIp:"10.128.0.1",sshImage:$ssh,tailImage:$tail}' |
-  bun --no-env-file scripts/uks/remote/relay.ts
+```
+
+Write one public JSON object to a private input file. Set `apiIp` to the verified Kubernetes Service address, `contract` to the original public worker object, and `sshImage` and `tailImage` to the verified digest references above. Pass the original bytes directly. Do not preprocess with a JSON tool that may discard duplicate members or additional documents. The command rejects both. Confirm the rendered run ID and addresses against the approved inputs.
+
+```sh
+bun --no-env-file scripts/uks/remote/relay.ts < "$PUBLIC_RELAY"
 ```
 
 Inspect the JSON List offline. Neither relay command takes flags. Do not layer the direct worker policy over this list. Start in fresh namespaces, with protected writers and role bindings. The worker's only egress peer combines the relay namespace and run-specific pod labels. The relay's matching ingress requires the worker namespace and run label together. The only permitted callback port is TCP 8443. Confirm that the Service, Deployment, labels and EndpointSlices are managed solely by trusted identities. Do not reuse a Deployment selector for another run.

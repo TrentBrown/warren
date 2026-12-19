@@ -132,3 +132,6 @@ jobs:
           cat "$RUNNER_TEMP/worker-startup.log"
           test "$status" = 1
           grep -F 'missing required env WARREN_RUN_ID' "$RUNNER_TEMP/worker-startup.log"
+
+      - name: Build the private fixture forwarder without publishing
+        run: docker build --load --tag warren-forwarder:ci deploy/upcloud/relay
