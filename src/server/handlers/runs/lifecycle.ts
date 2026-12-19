@@ -1,5 +1,6 @@
 import { ValidationError } from "../../../core/errors.ts";
 import type { DispatchFacts } from "../../../db/repos/dispatch-context.ts";
+import { REMOTE_WORKER } from "../../../db/repos/runs-remote.ts";
 import { readProviderFrontmatter } from "../../../registry/index.ts";
 import type { RunRow } from "../../../runs/index.ts";
 import {
@@ -8,6 +9,7 @@ import {
 	hydrateRunsUsage,
 	hydrateRunUsage,
 } from "../../../runs/index.ts";
+import { workerStatus } from "../../../runtime/remote/history.ts";
 import { isPublicOnly, pickFields } from "../../projection.ts";
 import { jsonResponse } from "../../response.ts";
 import type { Actor, RouteHandler, ServerDeps } from "../../types.ts";
@@ -230,7 +232,9 @@ async function projectRunsWithCaps(
 		return {
 			...projected,
 			maxCostUsd: fact?.maxCostUsd ?? null,
-			runtimeBackend: fact?.runtimeBackend ?? null,
+			...(run.workerId === REMOTE_WORKER
+				? { remoteFixture: true, runtimeBackend: "k8s" }
+				: { runtimeBackend: fact?.runtimeBackend ?? null }),
 		};
 	});
 }
@@ -292,7 +296,11 @@ export function getRunHandler(deps: ServerDeps): RouteHandler {
 		if (!isPublicOnly(ctx.actor)) {
 			const fact = await deps.repos.dispatchContext.getByRunId(id);
 			return jsonResponse(200, {
-				run: { ...projectRun(run, ctx.actor), maxCostUsd: fact?.maxCostUsd ?? null },
+				run: {
+					...projectRun(run, ctx.actor),
+					...(run.workerId === REMOTE_WORKER ? await workerStatus(id, deps.repos) : {}),
+					maxCostUsd: fact?.maxCostUsd ?? null,
+				},
 			});
 		}
 		// warren-7d84: detail GETs wrap the resource, matching POST /runs

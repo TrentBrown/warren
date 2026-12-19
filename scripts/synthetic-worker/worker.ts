@@ -9,6 +9,7 @@ import {
 	runAgentEntrypoint,
 } from "../../src/runtime/k8s/agent-entrypoint.ts";
 import type { FinalizeHttp } from "../../src/runtime/k8s/finalize-entrypoint.ts";
+import { privateIp, secureRequest } from "../../src/runtime/remote/https.ts";
 import { runGitOrThrow } from "../../src/workspace/git/exec.ts";
 
 async function git(cwd: string, ...args: string[]) {
@@ -34,6 +35,19 @@ async function claim(cwd: string, runId: string) {
 
 // Keep the test HTTP boundary local even if an endpoint redirects.
 async function callback(url: string, token: string, body?: unknown) {
+	const ca = process.env.WARREN_CALLBACK_CA;
+	if (ca) {
+		// A callback can queue behind a pod read and a telemetry sample, then verify its UID.
+		const response = await secureRequest(
+			url,
+			ca,
+			token,
+			body === undefined ? "GET" : "POST",
+			body,
+			20000,
+		);
+		return { status: response.status, body: JSON.parse(response.text) };
+	}
 	const response = await fetch(url, {
 		method: body === undefined ? "GET" : "POST",
 		headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -61,6 +75,21 @@ function configuration() {
 	if (!isRunScopedToken(env.apiToken)) throw new Error("expected a run-scoped callback token");
 	const url = new URL(env.apiUrl);
 	if (
+		process.env.WARREN_CALLBACK_CA !== undefined ||
+		process.env.WARREN_FIXTURE_BASE !== undefined
+	) {
+		if (
+			!process.env.WARREN_CALLBACK_CA ||
+			!/^[a-f0-9]{40}$/.test(process.env.WARREN_FIXTURE_BASE ?? "") ||
+			url.protocol !== "https:" ||
+			(url.hostname !== "127.0.0.1" && url.port !== "8443") ||
+			url.origin !== env.apiUrl ||
+			(!privateIp(url.hostname) && url.hostname !== "127.0.0.1")
+		)
+			throw new Error("expected private TLS callback and pinned fixture");
+		return env;
+	}
+	if (
 		url.protocol !== "http:" ||
 		url.origin !== env.apiUrl ||
 		!(url.hostname === "127.0.0.1" || url.hostname.endsWith(".svc.cluster.local"))
@@ -75,6 +104,11 @@ async function main() {
 	process.env.GIT_TERMINAL_PROMPT = "0";
 	const env = configuration();
 	const cwd = env.workspacePath;
+	if (
+		process.env.WARREN_FIXTURE_BASE &&
+		(await git(cwd, "rev-parse", "HEAD")) !== process.env.WARREN_FIXTURE_BASE
+	)
+		throw new Error("unexpected fixture base");
 	const mode = (await readFile(join(cwd, "synthetic-mode"), "utf8")).trim();
 	if (mode !== "success" && mode !== "failure" && mode !== "wait") {
 		throw new Error("unknown synthetic mode");

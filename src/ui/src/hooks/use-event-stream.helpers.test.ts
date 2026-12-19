@@ -52,6 +52,13 @@ function eventLine(seq: number, kind = "stdout"): string {
 	return `${JSON.stringify({ id: seq, runId: "run_abc", seq, ts: "2026-01-01T00:00:00Z", kind, stream: null, payload: {} })}\n`;
 }
 
+// Match GET /runs/:id/events, which excludes the cursor itself.
+function replay(seqs: number[]): Response {
+	const url = new URL(captured.at(-1)?.url ?? "", "http://localhost");
+	const since = Number(url.searchParams.get("since"));
+	return ndjsonResponse(seqs.filter((seq) => seq > since).map((seq) => eventLine(seq)));
+}
+
 function runStateResponse(state: string): Response {
 	// warren-7d84: `GET /runs/:id` wraps the row in `{run}`.
 	return new Response(JSON.stringify({ run: { id: "run_abc", state } }), {
@@ -134,10 +141,10 @@ describe("runEventStreamLoop", () => {
 	test("resumes with sinceSeq after a clean close while the run is still active", async () => {
 		// Lifetime-capped server: first connection delivers seq 1-2 then
 		// closes cleanly; the run is still running; the reconnect resumes
-		// at since=3 and the second close happens once the run is terminal.
+		// after seq 2 and the second close happens once the run is terminal.
 		enqueue(() => ndjsonResponse([eventLine(1), eventLine(2)]));
 		enqueue(() => runStateResponse("running"));
-		enqueue(() => ndjsonResponse([eventLine(3)]));
+		enqueue(() => replay([1, 2, 3]));
 		enqueue(() => runStateResponse("succeeded"));
 
 		const outcome = await driveLoop(true);
@@ -145,7 +152,7 @@ describe("runEventStreamLoop", () => {
 		expect(captured.map((c) => c.url)).toEqual([
 			"/runs/run_abc/events?follow=1",
 			"/runs/run_abc",
-			"/runs/run_abc/events?follow=1&since=3",
+			"/runs/run_abc/events?follow=1&since=2",
 			"/runs/run_abc",
 		]);
 		expect(outcome.events.map((e) => e.seq)).toEqual([1, 2, 3]);
@@ -177,7 +184,7 @@ describe("runEventStreamLoop", () => {
 		enqueue(() => {
 			throw new Error("socket reset");
 		});
-		enqueue(() => ndjsonResponse([eventLine(2)]));
+		enqueue(() => replay([1, 2]));
 		enqueue(() => runStateResponse("succeeded"));
 
 		const outcome = await driveLoop(true);
@@ -185,8 +192,8 @@ describe("runEventStreamLoop", () => {
 		expect(captured.map((c) => c.url)).toEqual([
 			"/runs/run_abc/events?follow=1",
 			"/runs/run_abc",
-			"/runs/run_abc/events?follow=1&since=2",
-			"/runs/run_abc/events?follow=1&since=2",
+			"/runs/run_abc/events?follow=1&since=1",
+			"/runs/run_abc/events?follow=1&since=1",
 			"/runs/run_abc",
 		]);
 		expect(outcome.events.map((e) => e.seq)).toEqual([1, 2]);
@@ -206,7 +213,7 @@ describe("runEventStreamLoop", () => {
 	test("a failed run-state read is treated as still-active and the reconnect proceeds", async () => {
 		enqueue(() => ndjsonResponse([eventLine(1)]));
 		enqueue(() => new Response("boom", { status: 500 }));
-		enqueue(() => ndjsonResponse([eventLine(2)]));
+		enqueue(() => replay([1, 2]));
 		enqueue(() => runStateResponse("succeeded"));
 
 		const outcome = await driveLoop(true);
@@ -214,7 +221,7 @@ describe("runEventStreamLoop", () => {
 		expect(captured.map((c) => c.url)).toEqual([
 			"/runs/run_abc/events?follow=1",
 			"/runs/run_abc",
-			"/runs/run_abc/events?follow=1&since=2",
+			"/runs/run_abc/events?follow=1&since=1",
 			"/runs/run_abc",
 		]);
 		expect(outcome.events.map((e) => e.seq)).toEqual([1, 2]);

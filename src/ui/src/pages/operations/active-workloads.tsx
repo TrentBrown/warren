@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/inventory-card.tsx";
 import { formatCostUsd } from "@/pages/run-detail-format.ts";
 import { costNoteToneOf } from "@/pages/runs/runs-card.helpers.ts";
+import { inventoryProject } from "@/pages/runs/runs-format.ts";
 import {
 	activeWorkloads,
 	activityLine,
@@ -34,6 +35,10 @@ import { StatePill } from "./state-tone.tsx";
  */
 
 const MAX_ROWS = 8;
+
+function awaitingAdmission(run: RunRow) {
+	return !run.remoteFixture && run.state === "queued";
+}
 
 export function ActiveWorkloads({
 	runs,
@@ -100,11 +105,7 @@ export function ActiveWorkloads({
 							<ActiveWorkloadCard
 								key={run.id}
 								run={run}
-								projectLabel={
-									run.projectId === null
-										? "orphaned"
-										: (projectIndex.get(run.projectId) ?? run.projectId)
-								}
+								projectLabel={inventoryProject(run, projectIndex, "orphaned")}
 								now={now}
 							/>
 						))}
@@ -162,12 +163,10 @@ export function ActiveWorkloads({
 								{run.agentName}
 							</span>
 							<span className="w-[96px] shrink-0 truncate text-(--color-text-3) text-[11px] leading-3.5">
-								{run.projectId === null
-									? "orphaned"
-									: (projectIndex.get(run.projectId) ?? run.projectId)}
+								{inventoryProject(run, projectIndex, "orphaned")}
 							</span>
 							<span className="min-w-0 flex-1 truncate text-(--color-text-2) text-[11px] leading-3.5">
-								{run.state === "queued" ? "awaiting admission" : activityLine(run.prompt)}
+								{awaitingAdmission(run) ? "awaiting admission" : activityLine(run.prompt)}
 							</span>
 							<span className="w-[48px] shrink-0 text-right font-mono text-(--color-text-2) text-[10px] leading-3">
 								{formatDurationMs(phaseElapsedMs(run, now))}
@@ -214,7 +213,7 @@ function ActiveWorkloadCard({
 			title={run.id}
 			titleTo={`/runs/${run.id}`}
 			subline={
-				run.state === "queued"
+				awaitingAdmission(run)
 					? `${run.agentName} · ${projectLabel} · awaiting admission`
 					: `${run.agentName} · ${projectLabel}`
 			}

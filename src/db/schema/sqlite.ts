@@ -124,8 +124,8 @@ export const runs = sqliteTable(
 		// cancel / steer / status against the sandbox). Nullable, same reason.
 		sandboxRunId: text("sandbox_run_id"),
 		// Retired multi-worker placement copy (warren-135b / pl-9ba1 step 2); the
-		// placement tables were dropped in warren-3743 and new runs write NULL.
-		// Retained (nullable, unwritten) for historical rows; reads tolerate NULL.
+		// placement tables were dropped in warren-3743. The external fixture
+		// owner uses a reserved value independent of local sandbox handles.
 		workerId: text("worker_id"),
 		// Optional back-link to the seeds issue this run was dispatched against
 		// (pl-bb70 step 3, warren-805a). Threaded through POST /runs → spawnRun →

@@ -1,14 +1,5 @@
 /**
  * Boot entry for `warren serve` (docs/design/runtime-and-supervisor.md).
- *
- * Wires together every layer the server depends on (env config, db,
- * BurrowClient + RunEventBroker, BridgeRegistry, projects, auth) and calls
- * `startServer`. Returns a `WarrenServerHandle` whose `stop()` tears
- * everything down in reverse order; the supervisor owns SIGTERM/SIGINT
- * plumbing. `bootServer` is async.
- *
- * Split into a `main/` subdirectory (warren-8d3d / pl-9088 step 10) — one
- * `*-wiring.ts` module per boot concern; this file is the composition root.
  */
 
 import { join } from "node:path";
@@ -36,6 +27,7 @@ import {
 import { loadWorkspaceGcConfigFromEnv } from "../../runs/reap/gc.ts";
 import { resolveLocalBootBackend } from "../../runtime/local/boot-backend.ts";
 import { resolveRuntimeKind } from "../../runtime/registry.ts";
+import { loadProfile } from "../../runtime/remote/profile.ts";
 import { loadWarrenServerConfigFromFile } from "../../server-config/index.ts";
 import { SeedsTracker } from "../../tracker/seeds-tracker.ts";
 import { loadTriggerSchedulerConfigFromEnv } from "../../triggers/index.ts";
@@ -63,6 +55,7 @@ import {
 import { bootObservability, captureBootFailure } from "./observability-wiring.ts";
 import { bootPlanRunCoordinatorWiring } from "./plan-run-wiring.ts";
 import { bootPreviewSurface } from "./preview-wiring.ts";
+import { startRemote } from "./remote-worker.ts";
 import { wireInfraLostRetry } from "./retry-wiring.ts";
 import { bootK8sRuntime, resolveBootRuntimeProvider } from "./runtime-wiring.ts";
 import { bootstrapOperatorToken } from "./token-bootstrap.ts";
@@ -110,11 +103,12 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 	});
 	const projectsConfig = loadProjectsConfigFromEnv(env);
 
-	// Resolve the auth backend's IDENTITY here (warren-851b), before the db
-	// opens: an unrecognized `WARREN_AUTH` throws rather than degrading to a
-	// provider nobody asked for. warren-ce9b: `public` also demands a non-empty
-	// org allowlist; `undefined` in every other mode ⇒ no org restriction.
+	// Reject incompatible auth and runtime settings before opening the database.
 	const authKind = resolveAuthKind(env);
+	const profile = loadProfile(
+		env.WARREN_REMOTE_WORKER_PROFILE,
+		authKind === "token" && !!serverConfig.token && resolveRuntimeKind(env) === "local",
+	);
 	const publicAllowlist = resolvePublicAllowlist(authKind === "public", env);
 
 	// warren-48f8: one-time setup handoff (warren up only; never public/no-auth).
@@ -188,6 +182,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 	// warren-df3e seed-close). Installed BEFORE bridges resume in-flight runs so no emit
 	// is dropped (see lifecycle-bus-wiring.ts). warren-3bc6: `forge` is the boot-resolved instance.
 	const lifecycleBusHandle = bootLifecycleBus({ logger, repos, issueTracker, broker, forge });
+	const { lifecycleStream } = lifecycleBusHandle;
 
 	// K8s runtime background loops (pl-829f step 25 / warren-7c30); undefined under the
 	// default `local` backend; booted HERE (before `bootBridges`, warren-c531).
@@ -391,7 +386,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 		...(gitHubAppActivation !== undefined ? { gitHubAppActivation } : {}),
 		broker,
 		// warren-f566: the global lifecycle stream broker the bus wiring owns.
-		lifecycleStream: lifecycleBusHandle.lifecycleStream,
+		lifecycleStream,
 		bridges: bridgesBoot.registry,
 		projectsConfig,
 		logger,
@@ -420,8 +415,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 		...(opts.now !== undefined ? { now: opts.now } : {}),
 	});
 
-	// Build the provider from the backend resolved at the top of the boot
-	// (warren-851b). `--no-auth` (token null) wins: the loopback dev hatch.
+	// A null token is the loopback dev hatch.
 	const auth: AuthProvider =
 		serverConfig.token !== null
 			? resolveAuth({ token: serverConfig.token, kind: authKind })
@@ -439,15 +433,19 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 		return row !== null && !isTerminalRunState(row.state);
 	};
 
-	const mainPreamble = previewSurface.mainPreamble;
-	const handle = startServer(deps, {
-		transport: serverConfig.transport,
-		auth,
-		logger,
-		runActivityCheck,
-		trustForwardedProto: serverConfig.trustForwardedProto,
-		...(mainPreamble !== undefined ? { previewProxy: mainPreamble } : {}),
-	});
+	const { mainPreamble } = previewSurface;
+	const remote = await startRemote(profile, repos, broker, logger, lifecycleStream);
+	const handle = startServer(
+		{ ...deps, remoteWorker: remote?.worker },
+		{
+			transport: serverConfig.transport,
+			auth,
+			logger,
+			runActivityCheck,
+			trustForwardedProto: serverConfig.trustForwardedProto,
+			...(mainPreamble !== undefined ? { previewProxy: mainPreamble } : {}),
+		},
+	);
 
 	logger.info({ url: handle.url }, "warren server listening");
 
@@ -463,6 +461,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 			// Stop the HTTP listener first, then drain the scheduler so any in-flight
 			// tick finishes calling spawnRun before bridges/burrow/db disappear.
 			await handle.stop();
+			await remote?.stop();
 			await previewSurface.previewListener?.stop();
 			await planRunCoordinator.stop();
 			await watchdog.stop();

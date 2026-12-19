@@ -5,7 +5,7 @@ import { cn, relativeTime } from "../../lib/utils.ts";
 import {
 	branchLabelOf,
 	formatDuration,
-	projectLabel,
+	inventoryProject,
 	runCostLabel,
 	shortSha,
 	startedAtOf,
@@ -317,11 +317,7 @@ export function RunsTable({
 							key={row.id}
 							now={now}
 							row={row}
-							projectName={
-								row.projectId === null
-									? "deleted project"
-									: projectLabel(projectIndex.get(row.projectId), row.projectId)
-							}
+							projectName={inventoryProject(row, projectIndex)}
 							isOperator={isOperator}
 						/>
 					))}

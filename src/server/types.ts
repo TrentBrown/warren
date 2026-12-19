@@ -161,9 +161,8 @@ export interface ServerDeps {
 	 * `createRunPreviewsRepo(deps.db)` on every request.
 	 */
 	readonly runPreviews?: RunPreviewsRepo;
-	/** Boot-resolved runtime provider (`resolveRuntimeProvider`, honoring
-	 * `WARREN_RUNTIME`). REQUIRED (warren-f796) — handlers route through it, no
-	 * burrow-client fallback (`local` ⇒ LocalProvider, `k8s` ⇒ K8sProvider). */
+	readonly remoteWorker?: import("../runtime/remote/controller.ts").RemoteWorker;
+	/** Boot-resolved default runtime. */
 	readonly runtimeProvider: RuntimeProvider;
 	/**
 	 * Boot-resolved forge (`resolveForge` in `src/forge/registry.ts`, honoring

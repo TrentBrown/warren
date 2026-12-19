@@ -107,7 +107,9 @@ function RescueRows({ run }: { run: RunRow }) {
 }
 
 export function RuntimePanel({ run }: { run: RunRow }) {
-	const handle = run.sandboxRunId ?? run.sandboxId ?? null;
+	const handle = run.remoteFixture
+		? "Kubernetes fixture"
+		: (run.sandboxRunId ?? run.sandboxId ?? null);
 	const workspaceBranch = run.branch ?? run.targetBranch ?? run.ref;
 	const showTarget = run.targetBranch !== null && run.targetBranch !== workspaceBranch;
 	return (

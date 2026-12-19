@@ -8,10 +8,11 @@ import type { CloneKind, RunCostBasis, RunDeliveryMode, RunMode, RunRow } from "
 export interface CreateRunInput {
 	id?: string;
 	agentName: string;
-	projectId: string;
+	projectId: string | null;
 	prompt: string;
 	renderedAgentJson: unknown;
 	trigger: string;
+	branch?: string;
 	sandboxId?: string | null;
 	sandboxRunId?: string | null;
 	workerId?: string | null; // burrow host (warren-135b), denormalized for routing

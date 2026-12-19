@@ -4,6 +4,7 @@
 // router can redirect back to login on the next render pass.
 
 import { readNdjsonStream } from "../../../client/ndjson.ts";
+import { RUN_PLACEMENT } from "../../../core/wire.ts";
 import type { InstanceFactsResponse } from "./instance-types.ts";
 import type { OpsOverviewResponse } from "./ops-types.ts";
 import type {
@@ -339,6 +340,11 @@ export const runsApi = {
 				...(signal ? { signal } : {}),
 			})
 		).run,
+	createFixture: (runId: string) =>
+		request<SpawnRunResponse>("/runs", {
+			method: "POST",
+			body: { placement: RUN_PLACEMENT.kubernetes, runId },
+		}),
 	create: (input: CreateRunInput) =>
 		request<SpawnRunResponse>("/runs", { method: "POST", body: input }),
 	steer: (id: string, input: { body: string }) =>

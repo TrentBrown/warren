@@ -46,3 +46,12 @@ export function isKnownRuntimeId(value: unknown): value is RuntimeId {
  * literals themselves may not be written outside the adapter registry.
  */
 export type AcceptedRuntimeId = RuntimeId | string;
+
+/** Explicit placement on POST /runs. An omitted choice keeps the boot provider. */
+export const RUN_PLACEMENT = { local: "local", kubernetes: "kubernetes" } as const;
+
+// Invalidation hints for projectless fixtures, separate from local lifecycle hooks.
+export const RUN_WORKER_NOTIFICATION = {
+	state: "worker_state",
+	removed: "worker_removed",
+} as const;

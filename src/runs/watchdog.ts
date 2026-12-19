@@ -47,6 +47,7 @@
 
 import { formatError } from "../core/errors.ts";
 import type { Repos } from "../db/repos/index.ts";
+import { REMOTE_WORKER } from "../db/repos/runs-remote.ts";
 import type { RunRow, RunTerminalState } from "../db/schema.ts";
 import type { RunHandle, RuntimeProvider } from "../runtime/contract.ts";
 import { RuntimeRunNotFoundError } from "../runtime/errors.ts";
@@ -199,6 +200,7 @@ export async function tickWatchdog(deps: WatchdogTickDeps): Promise<WatchdogTick
 	}
 
 	for (const run of running) {
+		if (run.workerId === REMOTE_WORKER) continue;
 		try {
 			const action = await evaluateRun(deps, run, now(), graceMs);
 			if (action.kind === "timedOut") timedOut.push({ runId: run.id, idleMs: action.idleMs });

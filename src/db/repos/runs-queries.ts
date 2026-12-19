@@ -23,6 +23,7 @@ import {
 import type { SqliteDrizzleDb } from "../client.ts";
 import type { RunRow, RunState } from "../schema.ts";
 import type { DrizzleAdapter } from "./drizzle-adapter.ts";
+import { REMOTE_WORKER } from "./runs-remote.ts";
 
 type RunsTable = DrizzleAdapter["schema"]["runs"];
 
@@ -39,13 +40,23 @@ function orderByClause(
 	runs: RunsTable,
 	sort: "started" | "cost" = "started",
 	dir: "asc" | "desc" = "desc",
+	dialect?: DrizzleAdapter["dialect"],
 ): SQL[] {
 	if (sort === "cost") {
 		const col = runs.costUsd;
 		const primary = dir === "asc" ? sql`${col} ASC NULLS LAST` : sql`${col} DESC NULLS LAST`;
 		return [primary, asc(runs.id)];
 	}
-	const col = runs.startedAt;
+	// Pending and init-failed fixtures have no start time. Sort them by the
+	// grant timestamp before pagination. Preserve local NULL ordering and the
+	// project-specific indexed query (a fixture never has a project).
+	const queuedAt =
+		dialect === "postgres"
+			? sql`to_char(to_timestamp(${runs.createdAt} / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+			: sql`strftime('%Y-%m-%dT%H:%M:%fZ', ${runs.createdAt} / 1000.0, 'unixepoch')`;
+	const col = dialect
+		? sql`CASE WHEN ${runs.workerId} = ${REMOTE_WORKER} AND ${runs.startedAt} IS NULL THEN ${queuedAt} ELSE ${runs.startedAt} END`
+		: runs.startedAt;
 	return [dir === "asc" ? asc(col) : desc(col), asc(runs.id)];
 }
 
@@ -65,7 +76,7 @@ export async function listAll(
 		db
 			.select()
 			.from(runs)
-			.orderBy(...orderByClause(runs, sort, dir))
+			.orderBy(...orderByClause(runs, sort, dir, adapter.dialect))
 			.limit(limit)
 			.offset(offset),
 	);
@@ -113,7 +124,7 @@ export async function listByAgent(
 			.select()
 			.from(runs)
 			.where(eq(runs.agentName, agentName))
-			.orderBy(...orderByClause(runs, sort, dir))
+			.orderBy(...orderByClause(runs, sort, dir, adapter.dialect))
 			.limit(limit)
 			.offset(offset),
 	);

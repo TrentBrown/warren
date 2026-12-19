@@ -1,4 +1,5 @@
 import { DispatchForm } from "./dispatch/dispatch-form.tsx";
+import { RemoteFixture } from "./dispatch/remote-fixture.tsx";
 import { ResolvedManifest } from "./dispatch/resolved-manifest.tsx";
 import { useDispatchState } from "./dispatch/use-dispatch-state.ts";
 
@@ -40,6 +41,9 @@ export function DispatchPage() {
 				) : null}
 			</div>
 
+			{!s.initialState.cloneFromRunId && !s.initialState.continueFromRunId ? (
+				<RemoteFixture id={s.fixtureId} />
+			) : null}
 			{s.noProjects ? (
 				<p className="max-w-[760px] rounded-(--radius-sm) border border-(--color-border) bg-(--color-surface) p-3 text-(--color-danger) text-[11px] leading-4">
 					No projects added. Visit Projects to clone one from GitHub.
