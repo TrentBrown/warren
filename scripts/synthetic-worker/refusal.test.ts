@@ -109,6 +109,7 @@ test("a refusal survives restart and relock, but a pod or unverified lookup keep
 	await using f = await fixture();
 	const worker = f.owner();
 	f.replies.read = Response.json({
+		apiVersion: "v1",
 		kind: "Pod",
 		metadata: { namespace, name: f.name, uid: "other" },
 	});
@@ -175,6 +176,34 @@ for (const [label, code, body] of [
 }
 
 for (const step of ["create", "read"] as const) {
+	for (const metadata of [{ name: "other" }, { namespace: "other" }, { uid: "other" }]) {
+		test(`conflicting ${step} Status metadata ${JSON.stringify(metadata)} stays blocked`, async () => {
+			await using f = await fixture();
+			const status = step === "create" ? 422 : 404;
+			const body = failure(status, step === "create" ? "Invalid" : "NotFound", f.name);
+			f.replies[step] = Response.json({ ...body, metadata }, { status });
+			const worker = f.owner();
+			const row = await worker.dispatch(worker.id);
+			expect(row.state).toBe(step === "create" ? "queued" : "failed");
+			expect(row.reapedAt).toBeNull();
+			await f.owner().tick();
+			expect(await f.next.availableId()).toBeUndefined();
+		});
+	}
+}
+
+test("a successful create must also identify a core v1 pod", async () => {
+	await using f = await fixture();
+	const wrong = {
+		apiVersion: "other.example/v1",
+		kind: "Pod",
+		metadata: { namespace, name: f.name },
+	};
+	f.replies.create = Response.json(wrong, { status: 201 });
+	await expect(workerApi(f.config).create(wrong)).rejects.toThrow("invalid pod response");
+});
+
+for (const step of ["create", "read"] as const) {
 	for (const conflict of ['"name":"other",', '"n\\u0061me":"other",', '"namespace":"other",']) {
 		test(`conflicting ${step} identity ${conflict} cannot release a grant`, async () => {
 			await using f = await fixture();
@@ -195,12 +224,16 @@ for (const step of ["create", "read"] as const) {
 test("only the requested pod can be reported present after refusal", async () => {
 	await using f = await fixture();
 	const worker = f.owner();
-	for (const metadata of [
-		{ namespace, name: "other" },
-		{ namespace: "other", name: f.name },
-		{ name: f.name },
+	const pod = { apiVersion: "v1", kind: "Pod", metadata: { namespace, name: f.name } };
+	for (const value of [
+		{ ...pod, apiVersion: "other.example/v1" },
+		{ ...pod, apiVersion: undefined },
+		{ ...pod, kind: "Service" },
+		{ ...pod, metadata: { namespace, name: "other" } },
+		{ ...pod, metadata: { namespace: "other", name: f.name } },
+		{ ...pod, metadata: { name: f.name } },
 	]) {
-		f.replies.read = Response.json({ kind: "Pod", metadata });
+		f.replies.read = Response.json(value);
 		await worker.dispatch(worker.id);
 		await worker.tick();
 		expect((await workerStatus(worker.id, f.repos)).workerPhase).toBe(

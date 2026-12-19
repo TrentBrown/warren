@@ -7,18 +7,28 @@ import type { RemoteConfig } from "./profile.ts";
 
 // Trust only a matching Kubernetes failure on the pinned API connection.
 // A generic 403 from an intermediary or a conflicting name proves nothing.
-const failure = z.object({
+const cause = z.strictObject({
+	field: z.string().optional(),
+	message: z.string().optional(),
+	reason: z.string().optional(),
+});
+const failure = z.strictObject({
 	apiVersion: z.literal("v1"),
 	kind: z.literal("Status"),
 	status: z.literal("Failure"),
 	code: z.number(),
 	reason: z.string(),
-	details: z.object({
+	message: z.string().optional(),
+	// A failure Status identifies the resource in details. Only absent or
+	// empty list metadata is expected here, never a second object identity.
+	metadata: z.strictObject({}).optional(),
+	details: z.strictObject({
+		causes: z.array(cause).optional(),
+		retryAfterSeconds: z.number().int().nonnegative().optional(),
 		group: z.literal("").optional(),
 		kind: z.enum(["pods", "Pod"]),
 		name: z.string().optional(),
 		namespace: z.literal(namespace).optional(),
-		uid: z.never().optional(),
 	}),
 });
 
@@ -93,21 +103,24 @@ export function workerApi(config: RemoteConfig): WorkerApi {
 		if (r.status < 200 || r.status >= 300) throw new Error("worker API request failed");
 		return r.text;
 	}
+	function requirePod(text: string | null): V1Pod {
+		const value = text === null ? null : podResponse(text);
+		if (
+			value?.apiVersion !== "v1" ||
+			value.kind !== "Pod" ||
+			value.metadata?.name !== name ||
+			value.metadata?.namespace !== namespace
+		)
+			throw new Error("invalid pod response");
+		return value;
+	}
 	return {
 		async create(body) {
-			return podResponse((await call(pods, "POST", body)) ?? "null");
+			return requirePod(await call(pods, "POST", body));
 		},
 		async read() {
 			const text = await call(pod);
-			if (text === null) return null;
-			const value = podResponse(text);
-			if (
-				value?.kind !== "Pod" ||
-				value.metadata?.name !== name ||
-				value.metadata?.namespace !== namespace
-			)
-				throw new Error("invalid pod response");
-			return value;
+			return text === null ? null : requirePod(text);
 		},
 		async remove(uid) {
 			await call(pod, "DELETE", {
