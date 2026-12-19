@@ -7,13 +7,14 @@ import { harnessCases, openCase } from "./harness.ts";
 import { healthSamples } from "./worker-health-fixture.ts";
 
 const { fixture, cases } = harnessCases();
-const { scenarios, badScope, rejected } = healthSamples(fixture.frozenNowMs);
 for (const c of cases.filter((x) => x.page.id === "instance")) {
 	test.describe(c.name, () => {
 		test.use({ viewport: c.size, colorScheme: c.theme });
 		test("worker health agrees with read-only doctor and retires permission on failure", async ({
 			page,
 		}) => {
+			const now = Date.now();
+			const { scenarios, badScope, rejected, expired, contradictory } = healthSamples(now);
 			let relay: RelayReport | undefined = scenarios[0];
 			let requests = 0;
 			let partial = false;
@@ -59,7 +60,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 						},
 					});
 				});
-				await openCase(page, c, fixture);
+				await openCase(page, c, { ...fixture, frozenNowMs: now });
 				for (const current of scenarios) {
 					relay = current;
 					if (current.mode === "disabled")
@@ -84,7 +85,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 				});
 				await expect(dispatch).toBeVisible();
 				await expect(page.getByText(/Submit once/)).toBeVisible();
-				const invalid = [rejected, badScope, scenarios.at(-1), undefined];
+				const invalid = [rejected, badScope, scenarios.at(-1), undefined, expired, contradictory];
 				for (const [index, report] of invalid.entries()) {
 					relay = report;
 					partial = index === 2;
@@ -118,3 +119,34 @@ function checkText(visible: string | null, current: RelayReport) {
 			expect(visible).toContain(field);
 	expect(visible).not.toContain("private-marker");
 }
+
+test("worker status discards oversized, private failure and stalled responses", async ({
+	page,
+}) => {
+	const c = cases.find((c) => c.page.id === "instance");
+	if (!c) throw Error("Missing instance case");
+	const relay = healthSamples(fixture.frozenNowMs).scenarios.at(-1);
+	let mode = "oversize";
+	await page.route("**/instance", async (route) => {
+		if (route.request().isNavigationRequest()) return route.continue();
+		if (mode === "stall") return;
+		if (mode === "error") return route.fulfill({ status: 503, body: "private-marker" });
+		const response = await route.fetch();
+		await route.fulfill({
+			response,
+			json: { ...(await response.json()), relay, private: "private-marker".repeat(6000) },
+		});
+	});
+	await openCase(page, c, fixture);
+	const unknown = page.getByText(/permission unknown/);
+	await expect(unknown).toBeVisible();
+	mode = "error";
+	await page.reload();
+	await expect(unknown).toBeVisible();
+	await expect(page.getByText(/private-marker/)).toHaveCount(0);
+	mode = "stall";
+	await page.reload();
+	await expect(page.getByText(/Loading worker status/)).toBeVisible();
+	await expect(unknown).toBeVisible({ timeout: 8000 });
+	await expect(page.getByText("Dispatch allowed")).toHaveCount(0);
+});

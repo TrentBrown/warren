@@ -3,6 +3,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	RELAY_FRESHNESS_MS as freshness,
+	RELAY_REASONS,
 	type RelayReport,
 	safeRelayReport,
 } from "../../../src/core/wire.ts";
@@ -287,4 +288,22 @@ test("only the selected node can qualify the worker return path", () => {
 			const paths = report.paths.map((row) => (row.id === id ? { ...row, scope } : row));
 			expect(safeRelayReport({ ...report, paths })).toBeUndefined();
 		}
+});
+
+test("refuses contradictory reasons on optional return paths even with a qualified preflight", () => {
+	using f = hostFixture();
+	const now = Date.now();
+	const gate = new RelayGate(f.config, () => now);
+	const pass = f.good(now);
+	for (const observation of [undefined, pass.api]) {
+		f.issue({ ...pass, fixture: observation, callback: observation });
+		const report = gate.report(false, false);
+		expect(safeRelayReport(report)?.dispatch.allowed).toBe(true);
+		for (const id of ["fixture", "callback"]) {
+			const paths = report.paths.map((row) =>
+				row.id === id ? { ...row, reason: RELAY_REASONS.identity } : row,
+			);
+			expect(safeRelayReport({ ...report, paths })).toBeUndefined();
+		}
+	}
 });

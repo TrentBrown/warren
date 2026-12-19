@@ -277,3 +277,37 @@ test("cancellation preserves an observed exit across an interrupted sample, retr
 	expect(await repos.runs.require(id)).toMatchObject({ failureReason: "finalize_unposted" });
 	expect(api.removed).toBe(1);
 });
+
+test("finalization rechecks recovery proof after pod reads and before releasing a durable intent", async () => {
+	using f = hostFixture();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	await using service = await setup(f, api, repos);
+	const { worker, request } = service;
+	f.issue(f.good());
+	await worker.dispatch(worker.id);
+	const token = values(api.current?.spec?.containers[0]).WARREN_API_TOKEN ?? "";
+	const intent = () => request(token, "finalize-intent?agent_exit=0");
+	const read = api.read.bind(api);
+	api.read = async () => {
+		const pod = await read();
+		f.issue({});
+		return pod;
+	};
+	expect((await intent()).status).toBe(403);
+	expect(descriptor(await repos.runs.require(worker.id)).exit).toBeUndefined();
+	api.read = read;
+	f.issue(f.good());
+	const change = repos.runs.remoteChange.bind(repos.runs);
+	repos.runs.remoteChange = async (row, patch) => {
+		const next = await change(row, patch);
+		f.issue({});
+		return next;
+	};
+	expect((await intent()).status).toBe(403);
+	expect(descriptor(await repos.runs.require(worker.id)).exit).toBe(0);
+	repos.runs.remoteChange = change;
+	f.issue(f.good());
+	expect(await (await intent()).json()).toMatchObject({ intent: { push: true } });
+});

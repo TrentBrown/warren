@@ -1,10 +1,9 @@
-// Thin fetch wrapper around the warren HTTP API (docs/http-api.md). Bearer
-// token comes from localStorage; mutated via `setApiToken` after the
-// login screen accepts it. A 401 clears the cached token so the
-// router can redirect back to login on the next render pass.
+// Shared HTTP client. A 401 clears only the rejected localStorage token.
+// The router redirects to login on the next render.
 
 import { readNdjsonStream } from "../../../client/ndjson.ts";
 import { RUN_PLACEMENT } from "../../../core/wire.ts";
+import { fetchInstance } from "./instance-read.ts";
 import type { InstanceFactsResponse } from "./instance-types.ts";
 import type { OpsOverviewResponse } from "./ops-types.ts";
 import type {
@@ -127,7 +126,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 	if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
 	if (opts.signal !== undefined) init.signal = opts.signal;
 
-	const res = await fetch(path, init);
+	const res = path === "/instance" ? await fetchInstance(init) : await fetch(path, init);
 	if (res.status === 401) {
 		clearRejectedToken(token);
 		throw new UnauthorizedError("API token rejected; please re-authenticate");

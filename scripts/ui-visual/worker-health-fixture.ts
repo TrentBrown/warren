@@ -73,7 +73,15 @@ export function healthSamples(now: number) {
 
 	const badScope = sample("relay", "allowed", qualified);
 	for (const row of badScope.paths) if (row.id === "preflight") row.scope = "Node 8";
+	const expired = sample("relay", "allowed", qualified);
+	expired.asOf = now - 2000;
+	expired.dispatch.validUntil = now - 1000;
+	const contradictory = sample("relay", "allowed", { ...qualified, fixture: "healthy" });
+	for (const row of contradictory.paths)
+		if (row.id === "fixture") row.reason = RELAY_REASONS.identity;
 	return {
+		expired,
+		contradictory,
 		scenarios,
 		badScope,
 		rejected: sample("relay", "allowed", { ...qualified, api: "failed" }),

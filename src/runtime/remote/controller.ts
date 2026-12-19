@@ -36,7 +36,9 @@ export class RemoteWorker {
 		this.id = this.identity.id;
 		this.history = new WorkerHistory(this.id, repos, broker, stream);
 		const change = this.change.bind(this);
-		this.finalization = new WorkerFinalization(this.history, change);
+		this.finalization = new WorkerFinalization(this.history, change, () =>
+			this.gate?.requireRecovery(),
+		);
 		this.refusal = new WorkerRefusal(api, this.history, change);
 	}
 	availableId() {

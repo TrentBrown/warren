@@ -18,7 +18,9 @@ export function useWorkerHealth(input: unknown, updated: number) {
 		) ?? []),
 		report?.dispatch.validUntil ?? Infinity,
 	);
-	const expires = report ? updated + Math.min(30000, until - report.asOf) : Infinity;
+	const expires = report
+		? Math.min(until, updated + Math.min(30000, until - report.asOf))
+		: Infinity;
 	useEffect(() => {
 		if (!Number.isFinite(expires)) return;
 		const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expires - Date.now()));

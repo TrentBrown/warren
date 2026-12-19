@@ -56,7 +56,7 @@ export function safeRelayReport(input: unknown): RelayReport | undefined {
 			row.check !== check ||
 			row.action !== action ||
 			!RELAY_STATES.includes(row.state) ||
-			!Object.values(RELAY_REASONS).includes(row.reason) ||
+			!validObservation(row, report.asOf) ||
 			typeof row.scope !== "string" ||
 			!/^(?:Account|Direct profile|Relay profile|Not configured|Node [1-9][0-9]{0,3})$/.test(
 				row.scope,
@@ -115,7 +115,9 @@ function scoped(row: RelayPath, node: string) {
 }
 
 function supportsGrant(row: RelayPath, asOf: number, until: number) {
-	if (!RELAY_ADMISSION_CHECKS.includes(row.id)) return row.id === "cloud" || row.state !== "failed";
+	if (row.id === "cloud") return true;
+	if (!RELAY_ADMISSION_CHECKS.includes(row.id))
+		return ["unverified", "stale", "healthy"].includes(row.state);
 	return (
 		row.state === "healthy" &&
 		row.reason === RELAY_REASONS.healthy &&
@@ -125,4 +127,26 @@ function supportsGrant(row: RelayPath, asOf: number, until: number) {
 		row.freshUntil === row.checkedAt + RELAY_FRESHNESS_MS &&
 		row.freshUntil >= until
 	);
+}
+
+function validObservation(row: RelayPath, asOf: number) {
+	if (row.state === "failed") {
+		return [
+			RELAY_REASONS.failed,
+			RELAY_REASONS.expired,
+			RELAY_REASONS.inconsistent,
+			RELAY_REASONS.identity,
+			RELAY_REASONS.lost,
+		].some((reason) => reason === row.reason);
+	}
+	if (row.reason !== RELAY_REASONS[row.state]) return false;
+	if (row.state === "healthy" || row.state === "stale") {
+		return (
+			row.checkedAt !== null &&
+			row.checkedAt <= asOf &&
+			row.freshUntil === row.checkedAt + RELAY_FRESHNESS_MS &&
+			(row.state === "stale" || (row.lastSuccess === row.checkedAt && row.freshUntil > asOf))
+		);
+	}
+	return row.checkedAt === null && row.lastSuccess === null && row.freshUntil === null;
 }

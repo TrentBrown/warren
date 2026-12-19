@@ -58,7 +58,8 @@ async function doctorRelay(context: CliContext) {
 		if (response.status === 401 || response.status === 403) return unavailable(context, 4);
 		if (!response.ok) return unavailable(context, 3);
 		const report = safeRelayReport((await instance(response))?.relay);
-		if (!report) return unavailable(context, 1);
+		if (!report || (report.dispatch.allowed && (report.dispatch.validUntil ?? 0) <= Date.now()))
+			return unavailable(context, 1);
 		writeResult(context, report, formatRelay(report));
 		return report.dispatch.allowed ? 0 : 1;
 	} catch {
