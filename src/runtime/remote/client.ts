@@ -41,9 +41,13 @@ export class PodCreateRefused extends Error {
 // In valid JSON each colon outside a string introduces exactly one member.
 // Duplicate keys (including escaped spellings) make JSON.parse discard at
 // least one member. Never trust a response that lost information this way.
-function podResponse(text: string) {
+function podResponse(text: string, httpStatus?: number) {
 	let members = 0;
-	const value = JSON.parse(text, (_, item) => {
+	const value = JSON.parse(text, (key: string, item: unknown, context?: { source?: string }) => {
+		// A fractional code can round to the HTTP status. Require the original
+		// integer token. If the runtime cannot supply it, keep ownership unresolved.
+		if (httpStatus !== undefined && key === "code" && context?.source !== String(httpStatus))
+			throw new Error("invalid status code");
 		if (item && typeof item === "object" && !Array.isArray(item))
 			members += Object.keys(item).length;
 		return item;
@@ -61,7 +65,7 @@ function podResponse(text: string) {
 function podFailure(status: number, text: string, name: string) {
 	let value: unknown;
 	try {
-		value = podResponse(text);
+		value = podResponse(text, status);
 	} catch {
 		return;
 	}
@@ -96,6 +100,9 @@ export function workerApi(config: RemoteConfig): WorkerApi {
 	const origin = `https://${config.apiIp}:${config.apiPort}`;
 	async function call(resource: string, method = "GET", body?: unknown) {
 		const r = await secureRequest(origin + resource, config.apiCa, config.apiToken, method, body);
+		// Log tails can start mid-character. Only pod API responses establish ownership.
+		if (!r.validUtf8 && [pods, pod].includes(resource))
+			throw new Error("invalid pod response encoding");
 		if (r.status === 404 && resource === pod && method === "GET") {
 			if (podFailure(r.status, r.text, name) === "NotFound") return null;
 		}

@@ -261,3 +261,27 @@ test("escaped quotes, colons and repeated names in distinct fields are unambiguo
 	expect(row.state).toBe("failed");
 	expect(row.reapedAt).toBeTruthy();
 });
+
+for (const step of ["create", "read"] as const) {
+	for (const corruption of ["rounded number", "invalid UTF-8"] as const) {
+		test(`${step} Status with ${corruption} cannot resolve ownership`, async () => {
+			await using f = await fixture();
+			const status = step === "create" ? 422 : 404;
+			const text = JSON.stringify(
+				failure(status, step === "create" ? "Invalid" : "NotFound", f.name),
+			);
+			const code = `"code":${status}`;
+			const bytes = Buffer.from(
+				corruption === "rounded number" ? text.replace(code, `${code}.00000000000001`) : text,
+			);
+			if (corruption === "invalid UTF-8") bytes[bytes.indexOf("private")] = 0xff;
+			f.replies[step] = new Response(bytes, { status });
+			const worker = f.owner();
+			const row = await worker.dispatch(worker.id);
+			expect(row.state).toBe(step === "create" ? "queued" : "failed");
+			expect(row.reapedAt).toBeNull();
+			await f.owner().tick();
+			expect(await f.next.availableId()).toBeUndefined();
+		});
+	}
+}
