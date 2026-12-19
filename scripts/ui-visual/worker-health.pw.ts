@@ -9,7 +9,7 @@ import {
 	type RelayCheck,
 	type RelayReport,
 	type RelayState,
-} from "../../src/core/wire-relay.ts";
+} from "../../src/core/wire.ts";
 import { harnessCases, openCase } from "./harness.ts";
 
 const { fixture, cases } = harnessCases();
