@@ -113,7 +113,8 @@ async function attachOnce<T>(
 	const seqOf = deps.seqOf ?? ((evt: T) => (evt as unknown as RunEvent).seq);
 	deps.onStatus("connecting", null);
 	try {
-		const iter = deps.openStream(lastSeq === null ? undefined : lastSeq + 1);
+		// The server returns seq > since for both replay and live delivery.
+		const iter = deps.openStream(lastSeq ?? undefined);
 		deps.onStatus("live", null);
 		for await (const evt of iter) {
 			if (deps.isCancelled()) return { action: "stop", lastSeq };
