@@ -115,7 +115,7 @@ export function useLifecycleStreamInvalidation(): void {
 				if (reconnecting) {
 					invalidateLists();
 					// A restart can change fixture admission without any run changing.
-					void queryClient.invalidateQueries({ queryKey: ["instance", "facts"] });
+					void queryClient.resetQueries({ queryKey: ["instance", "facts"], exact: true });
 				}
 				reconnecting = true;
 			},

@@ -99,7 +99,7 @@ function sanitize(input: unknown): RelayReport | undefined {
 	};
 }
 
-function consistentMode({ mode, dispatch: { reason }, paths }: RelayReport) {
+function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport) {
 	const { pending, directOpen, rehearsal } = DISPATCH_REASONS;
 	if (mode !== "relay") {
 		const scope = mode === "direct" ? "Direct profile" : "Not configured";
@@ -116,8 +116,7 @@ function consistentMode({ mode, dispatch: { reason }, paths }: RelayReport) {
 	if (reason !== rehearsal[0]) return false;
 	const worker = paths.find((row) => row.id === "callback");
 	if (!worker?.scope.startsWith("Node ") || worker.state !== "unverified") return false;
-	const session = paths.find((row) => row.id === "relay");
-	const loss = session?.reason === RELAY_REASONS.lost ? session.checkedAt : null;
+	if (!consistentTimeline(paths, asOf)) return false;
 	return paths.every((row) => {
 		const scope =
 			row.id === "cloud"
@@ -125,17 +124,42 @@ function consistentMode({ mode, dispatch: { reason }, paths }: RelayReport) {
 				: row.id === "fixture" || row.id === "callback"
 					? worker.scope
 					: "Relay profile";
-		if (row.state === "disabled" || row.scope !== scope) return false;
-		if (
-			loss &&
-			row.id !== "cloud" &&
-			row.id !== "relay" &&
-			row.checkedAt &&
-			row.checkedAt <= loss &&
-			row.state === "healthy"
-		)
-			return false;
-		return true;
+		return row.state !== "disabled" && row.scope === scope;
+	});
+}
+
+function connectionHistory(paths: RelayPath[]) {
+	let interruption = 0;
+	let expiredApi = 0;
+	for (const row of paths) {
+		if (!row.checkedAt) continue;
+		if (row.id !== "cloud" && row.reason === RELAY_REASONS.lost)
+			interruption = Math.max(interruption, row.checkedAt);
+		if (row.reason === RELAY_REASONS.expired) expiredApi = row.checkedAt;
+	}
+	return { interruption, expiredApi };
+}
+
+// A still-young stale row proves a restart or connection change at least
+// that recent. An earlier check cannot still be current across that boundary.
+function consistentTimeline(paths: RelayPath[], asOf: number) {
+	let { interruption, expiredApi } = connectionHistory(paths);
+	let restart = 0;
+	// An expired credential hides the last API result, which could itself
+	// have been a loss. A transport loss leaves the account independent.
+	const possibleLoss = Math.max(interruption, expiredApi);
+	for (const row of paths) {
+		if (!row.checkedAt || row.state !== "stale" || (row.freshUntil ?? 0) <= asOf) continue;
+		if (row.id === "cloud" || row.checkedAt > possibleLoss)
+			restart = Math.max(restart, row.checkedAt);
+		else interruption = Math.max(interruption, row.checkedAt);
+	}
+	return paths.every((row) => {
+		if (!row.checkedAt || row.state === "stale" || row.reason === RELAY_REASONS.expired)
+			return true;
+		if (row.checkedAt <= restart) return false;
+		if (row.id === "cloud" || row.checkedAt > interruption) return true;
+		return row.checkedAt === interruption && row.reason === RELAY_REASONS.lost;
 	});
 }
 
@@ -189,12 +213,12 @@ function validObservation(row: RelayPath, asOf: number) {
 	);
 }
 
-// Consumers must check the enclosing runtime before displaying rehearsal data.
+// Consumers must check the enclosing runtime before displaying either configured profile.
 export function instanceRelay(
 	facts: { runtime?: unknown; relay?: unknown } | null | undefined,
 	now: number,
 ) {
 	const report = safeRelayReport(facts?.relay, now);
-	if (report?.mode === "relay" && facts?.runtime !== "local") return;
+	if (report?.mode !== "disabled" && facts?.runtime !== "local") return;
 	return report;
 }

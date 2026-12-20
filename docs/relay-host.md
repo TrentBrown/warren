@@ -111,7 +111,7 @@ Record each check as `at` in Unix milliseconds and `result` of `healthy`, `faile
 - **fixture** — Record only an independently verified disposable return on the scoped node. A worker callback remains unverified. Never supply `callback`, `preflight` or a grant.
 - **cloud** — Record an independent optional account check only when configured. Do not add cloud credentials to the controller or relay services.
 
-Observations expire at age 300,000 ms. A restart invalidates older evidence. API success also expires at the configured credential deadline. A recorded session loss invalidates earlier path checks. A failed or stalled refresh discards current status. Obtain a new read after expiry. Do not redate old observations. Warren cannot detect a change the independent issuer has not reported.
+Observations expire at age 300,000 ms. A restart invalidates older evidence. API success also expires at the configured credential deadline. A recorded connection loss on any relay path invalidates other checks at or before that time. Optional cloud account evidence is independent. The console discards the previous read when the event stream reconnects. A failed or stalled refresh discards current status. Obtain a new read after expiry. Do not redate old observations. Warren cannot detect a change the independent issuer has not reported.
 
 ## Loss and rollback
 

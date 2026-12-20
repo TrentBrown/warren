@@ -83,6 +83,14 @@ export function rehearsalStatus(config: RelayConfig, now = Date.now) {
 		const asOf = now();
 		const rows = Object.values(record?.checks ?? {});
 		if (rows.some((row) => row.at > asOf)) record = undefined;
+		// A confirmed loss invalidates earlier checks across the relay. The
+		// independent cloud account does not participate in that connection.
+		const cutoff = Math.max(
+			0,
+			...Object.entries(record?.checks ?? {}).map(([id, row]) => {
+				return id !== "cloud" && row.result === "lost" ? row.at : 0;
+			}),
+		);
 		const paths = checks.map((id) => {
 			const node = observationNode(id, config.node);
 			if (id === "callback") return path(id, "unverified", "unverified", undefined, node);
@@ -92,7 +100,7 @@ export function rehearsalStatus(config: RelayConfig, now = Date.now) {
 					? path(id, "unconfigured", "unconfigured", undefined, node)
 					: path(id, "failed", "inconsistent", undefined, node);
 			}
-			return observed(id, node, record, config.expiresAt, started, asOf);
+			return observed(id, node, record.checks[id], config.expiresAt, started, asOf, cutoff);
 		});
 		return { mode: "relay", asOf, paths, dispatch: permission("rehearsal") };
 	};
@@ -101,20 +109,18 @@ export function rehearsalStatus(config: RelayConfig, now = Date.now) {
 function observed(
 	id: Exclude<RelayCheck, "callback">,
 	node: number | undefined,
-	record: Evidence,
+	row: Observation | undefined,
 	expiresAt: number,
 	started: number,
 	asOf: number,
+	cutoff: number,
 ) {
-	const session = record.checks.relay;
-	const cutoff = session?.result === "lost" ? session.at : 0;
-	const row = record.checks[id];
 	if (id === "api" && expiresAt <= asOf) return path(id, "failed", "expired", row);
 	if (!row) return path(id, "unverified", "unverified", undefined, node);
 	if (
 		row.at < started ||
 		asOf >= row.at + freshness ||
-		(id !== "relay" && id !== "cloud" && row.at <= cutoff)
+		(id !== "cloud" && (row.at < cutoff || (row.at === cutoff && row.result !== "lost")))
 	)
 		return path(id, "stale", "stale", row, node);
 	if (row.result !== "healthy") return path(id, "failed", row.result, row, node);

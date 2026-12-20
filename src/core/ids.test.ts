@@ -39,3 +39,24 @@ describe("isId", () => {
 		expect(isId("project", 123 as unknown)).toBe(false);
 	});
 });
+
+test.each([
+	"project",
+	"run",
+	"planRun",
+	"conversation",
+	"message",
+	"finalizeAttempt",
+	"question",
+	"coordinator",
+	"steer",
+] as const)(
+	"the shared alphabet round-trips %s IDs and rejects other kinds and lengths",
+	(kind) => {
+		const id = generateId(kind);
+		expect(isId(kind, id)).toBe(true);
+		expect(isId(kind === "run" ? "project" : "run", id)).toBe(false);
+		for (const malformed of [id.slice(0, -1), `${id}0`, `${id.slice(0, -1)}I`])
+			expect(isId(kind, malformed)).toBe(false);
+	},
+);
