@@ -3,7 +3,7 @@
 
 import { readNdjsonStream } from "../../../client/ndjson.ts";
 import { RUN_PLACEMENT } from "../../../core/wire.ts";
-import { parseRelayJson } from "../../../core/wire-ops.ts";
+import { parseRelayJson } from "../../../core/wire-runtime.ts";
 import { fetchInstance } from "./instance-read.ts";
 import type { InstanceFactsResponse } from "./instance-types.ts";
 import type { OpsOverviewResponse } from "./ops-types.ts";

@@ -1,28 +1,7 @@
 /**
- * The runtime and external worker wire vocabulary (warren-c4be, warren-c80e phase 1 item 4).
- *
- * Split out of `./wire.ts` for the same reason as the actor, inbox and
- * insight modules: the home sits at its file-size budget, and this seam
- * needed one more name. `wire.ts` re-exports the whole module, so the
- * canonical import path stays `src/core/wire.ts` and `check:wire-types`
- * still derives these names (it follows `export *` chains, warren-3754).
- */
-
-/**
- * The burrow/pod runtime ids warren can dispatch an agent onto
- * (warren-c4be). Canonical here because two independent surfaces need the
- * same vocabulary: the per-project `.warren/config.yaml` runtime override
- * (`src/warren-config/schema.ts`, which zod-enforces it) and the agent
- * registry (`src/registry/schema.ts`, which resolves an agent's
- * `frontmatter.runtime` at registration and at dispatch).
- *
- * Before this lived here, only the config half validated. An agent row
- * carrying an unknown runtime id sailed through registration and died
- * sandbox-side at dispatch, past every 4xx boundary: the warren-ebca
- * incident class (the planner agent pinned no runtime, burrow looked up
- * "planner" in its built-in runtime table, and the run died before agent
- * boot). Validating the id where agents enter the system turns that into a
- * typed 422 that names the known ids.
+ * Runtime and worker wire vocabulary, re-exported by wire.ts (warren-c4be, warren-c80e).
+ * Keep built-in runtime IDs shared between project config and the agent registry.
+ * Both must reject unknown IDs before dispatch (warren-ebca).
  */
 export const KNOWN_RUNTIME_IDS = ["claude-code", "pi"] as const;
 export type RuntimeId = (typeof KNOWN_RUNTIME_IDS)[number];
@@ -33,17 +12,9 @@ export function isKnownRuntimeId(value: unknown): value is RuntimeId {
 }
 
 /**
- * A runtime id that has passed validation: either a {@link KNOWN_RUNTIME_IDS}
- * member or an operator-declared extension from `WARREN_EXTRA_RUNTIME_IDS`
- * (`src/registry/schema.ts`). Widens to `string` because the extension list
- * is only known at run time.
- *
- * The widening is why this alias exists instead of `RuntimeId` at the
- * dispatch seam: `RunSpec.runtimeId` and the two k8s entrypoints must still
- * carry `stub-shell` and whatever else an operator declares. What the alias
- * buys is a name the reader can follow back to this file, and a target for
- * `check:runtime-ids`, which is where the actual enforcement lives: the
- * literals themselves may not be written outside the adapter registry.
+ * The registry also accepts operator extensions from WARREN_EXTRA_RUNTIME_IDS.
+ * RunSpec and both Kubernetes entrypoints support these at runtime. Keep
+ * built-in literals in the adapter registry as enforced by check:runtime-ids.
  */
 export type AcceptedRuntimeId = RuntimeId | string;
 
@@ -200,4 +171,28 @@ const runIdPattern = new RegExp(
 );
 export function isRunId(value: unknown): value is string {
 	return typeof value === "string" && runIdPattern.test(value);
+}
+
+// In valid JSON each colon outside a string introduces exactly one member.
+// Duplicate keys (including escaped spellings) make JSON.parse discard at
+// least one member. Never trust a response that lost information this way.
+export function parseRelayJson(
+	text: string,
+	checkNumber?: (value: number, source?: string) => void,
+): unknown {
+	let members = 0;
+	const value = JSON.parse(text, (_key: string, item: unknown, context?: { source?: string }) => {
+		if (typeof item === "number") checkNumber?.(item, context?.source);
+		if (item && typeof item === "object" && !Array.isArray(item))
+			members += Object.keys(item).length;
+		return item;
+	});
+	let quoted = false;
+	for (let i = 0; i < text.length; i++) {
+		if (quoted && text[i] === "\\") i++;
+		else if (text[i] === '"') quoted = !quoted;
+		else if (!quoted && text[i] === ":") members--;
+	}
+	if (members !== 0) throw new Error("ambiguous JSON");
+	return value;
 }

@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { type RelayReport, safeRelayReport } from "../../core/wire.ts";
-import { parseRelayJson } from "../../core/wire-ops.ts";
+import { parseRelayJson } from "../../core/wire-runtime.ts";
 import { type ClientConfigSource, resolveClientConfigWithSources } from "../client.ts";
 import { errorRecord } from "../json-contract.ts";
 import { type CliContext, isJsonMode, usageFailure, writeRecord, writeResult } from "../output.ts";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseRelayJson } from "./wire-ops.ts";
+import { parseRelayJson } from "./wire-runtime.ts";
 
 test("JSON members are unique within each object, including escaped names", () => {
 	for (const body of [

@@ -1,6 +1,6 @@
 import type { V1Pod } from "@kubernetes/client-node";
 import { z } from "zod";
-import { parseRelayJson } from "../../core/wire-ops.ts";
+import { parseRelayJson } from "../../core/wire-runtime.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import { secureRequest } from "./https.ts";
 import { namespace } from "./pod.ts";
