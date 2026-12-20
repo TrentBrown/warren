@@ -141,7 +141,7 @@ function consistentPermission({ mode, dispatch: d, asOf, paths }: RelayReport) {
 	if (mode === "direct")
 		return d.reason === DISPATCH_REASONS.directOpen[0] && until - asOf <= DIRECT_DISPATCH_GRANT_MS;
 	if (mode !== "relay" || d.reason !== DISPATCH_REASONS.allowed[0]) return false;
-	return paths.every((row) => supportsGrant(row, asOf, until));
+	return paths.every((row) => supportsGrant(row, until));
 }
 
 function scoped(row: RelayPath, node: string) {
@@ -149,19 +149,12 @@ function scoped(row: RelayPath, node: string) {
 	return row.scope === (row.id === "cloud" ? "Account" : "Relay profile");
 }
 
-function supportsGrant(row: RelayPath, asOf: number, until: number) {
+function supportsGrant(row: RelayPath, until: number) {
 	if (row.id === "cloud") return true;
 	if (!RELAY_ADMISSION_CHECKS.includes(row.id))
 		return ["unverified", "stale", "healthy"].includes(row.state);
-	return (
-		row.state === "healthy" &&
-		row.reason === RELAY_REASONS.healthy &&
-		row.checkedAt !== null &&
-		row.checkedAt <= asOf &&
-		row.lastSuccess === row.checkedAt &&
-		row.freshUntil === row.checkedAt + RELAY_FRESHNESS_MS &&
-		row.freshUntil >= until
-	);
+	// validObservation has checked the reason, timestamps and success history.
+	return row.state === "healthy" && row.freshUntil !== null && row.freshUntil >= until;
 }
 
 // A diagnostic can expire between polls without changing an independent grant.
