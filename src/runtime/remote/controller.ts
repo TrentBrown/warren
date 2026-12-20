@@ -40,12 +40,14 @@ export class RemoteWorker {
 		this.finalization = new WorkerFinalization(this.history, change, check);
 		this.refusal = new WorkerRefusal(api, this.history, change);
 	}
-	availableId() {
-		if (!this.gate) return this.identity.availableId(this.repos.runs);
-		return this.status().then((v) => (v.dispatch.allowed ? this.id : undefined));
+	snapshot() {
+		return this.identity.snapshot(this.repos.runs, this.gate);
 	}
-	status() {
-		return this.identity.status(this.repos.runs, this.gate);
+	async availableId() {
+		return (await this.snapshot()).remoteFixture;
+	}
+	async status() {
+		return (await this.snapshot()).relay;
 	}
 	drain() {
 		return this.operations.drain();

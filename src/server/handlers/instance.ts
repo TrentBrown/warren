@@ -45,8 +45,10 @@ export function instanceFactsHandler(
 		});
 		const spectator = isPublicOnly(ctx.actor);
 		const operator = !spectator && ctx.authenticatedOperator;
+		const snapshot = operator ? await deps.remoteWorker?.snapshot() : undefined;
+		const remoteFixture = snapshot?.remoteFixture;
 		const relay = operator
-			? ((await deps.remoteWorker?.status()) ??
+			? (snapshot?.relay ??
 				basicReport(
 					"disabled",
 					!!(await deps.repos.runs.pendingWorker()),
@@ -54,13 +56,6 @@ export function instanceFactsHandler(
 					deps.now?.().getTime(),
 				))
 			: undefined;
-		// Direct requests may also retrieve the existing record idempotently.
-		const remoteFixture =
-			relay?.mode === "direct"
-				? await deps.remoteWorker?.availableId()
-				: relay?.dispatch.allowed
-					? deps.remoteWorker?.id
-					: undefined;
 		// Body varies with Authorization; Vary keeps a shared cache from
 		// serving the operator body to an anonymous visitor.
 		return jsonResponse(

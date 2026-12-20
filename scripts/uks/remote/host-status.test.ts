@@ -479,3 +479,22 @@ test("doctor refuses a direct grant with a healthy relay session", async () => {
 		server.stop(true);
 	}
 });
+
+test("doctor refuses conflicting dispatch fields before validating permission", async () => {
+	using f = hostFixture();
+	const open = basicReport("direct", false, true);
+	const locked = basicReport("direct", false, false);
+	const body = JSON.stringify({ relay: open }).replace(
+		'"dispatch":',
+		`"dispatch":${JSON.stringify(locked.dispatch)},"dispatch":`,
+	);
+	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(body) });
+	try {
+		const result = await doctor(f.root, server.url.origin, "test-only");
+		expect(result.code).toBe(1);
+		expect(result.out).toContain("permission unknown");
+		expect(result.out).not.toContain("direct profile permits");
+	} finally {
+		server.stop(true);
+	}
+});

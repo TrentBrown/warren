@@ -66,37 +66,42 @@ export class WorkerIdentity {
 		});
 		return { row, inserted: true };
 	}
-	async status(runs: Repos["runs"], gate?: RelayGate) {
+	// Project permission and the optional replay link from the same decision.
+	// A matching row can appear between the first lookup and admission.
+	async snapshot(runs: Repos["runs"], gate?: RelayGate) {
+		if (gate) {
+			const pending = await runs.pendingWorker();
+			const relay = gate.report(!!pending, !!(await runs.get(this.id)));
+			return { relay, remoteFixture: relay.dispatch.allowed ? this.id : undefined };
+		}
+		const existing = await runs.get(this.id);
 		const pending = await runs.pendingWorker();
-		if (!gate)
-			return basicReport(
-				"direct",
-				!!pending,
-				!(await runs.get(this.id)) && !!(await this.availableId(runs)),
-			);
-		return gate.report(!!pending, !!(await runs.get(this.id)));
-	}
-	async availableId(runs: Repos["runs"]) {
 		try {
-			await this.admission(runs, this.id);
-			return this.id;
+			// Recheck a miss in case the worker was both created and reaped.
+			const replay = await this.admission(runs, this.id, { pending, existing });
+			const relay = basicReport("direct", !!pending, !replay);
+			return { relay, remoteFixture: this.id };
 		} catch (error) {
-			if (error instanceof StateTransitionError || error instanceof ValidationError)
-				return undefined;
-			throw error;
+			if (!(error instanceof StateTransitionError || error instanceof ValidationError)) throw error;
+			return { relay: basicReport("direct", !!pending), remoteFixture: undefined };
 		}
 	}
 	// A matching replay does not start a second pod. A new grant must wait
 	// for confirmed removal or a verified refusal, even if the old row is terminal.
-	async admission(runs: Repos["runs"], requested: unknown) {
+	private async admission(
+		runs: Repos["runs"],
+		requested: unknown,
+		observed?: { pending: RunRow | undefined; existing: RunRow | null },
+	) {
 		if (
 			this.config.admit !== true ||
 			requested !== this.id ||
 			this.config.contract.runId !== this.id
 		)
 			throw new ValidationError("Remote dispatch is locked or the grant changed");
-		const pending = await runs.pendingWorker();
-		const prior = pending?.id === this.id ? pending : await runs.get(this.id);
+		const pending = observed ? observed.pending : await runs.pendingWorker();
+		const prior =
+			pending?.id === this.id ? pending : (observed?.existing ?? (await runs.get(this.id)));
 		if (prior) return this.check(prior);
 		if (pending) throw new StateTransitionError("Reconcile the previous remote run first");
 		return undefined;

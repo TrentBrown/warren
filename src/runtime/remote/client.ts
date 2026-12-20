@@ -1,5 +1,6 @@
 import type { V1Pod } from "@kubernetes/client-node";
 import { z } from "zod";
+import { parseUniqueJson } from "../../core/unique-json.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import { secureRequest } from "./https.ts";
 import { namespace } from "./pod.ts";
@@ -38,38 +39,14 @@ export class PodCreateRefused extends Error {
 	}
 }
 
-// In valid JSON each colon outside a string introduces exactly one member.
-// Duplicate keys (including escaped spellings) make JSON.parse discard at
-// least one member. Never trust a response that lost information this way.
-function podResponse(text: string, responseKind: "Pod" | "Status") {
-	let members = 0;
-	const value = JSON.parse(text, (_key: string, item: unknown, context?: { source?: string }) => {
-		// Every number in a supported Status is an integer. Check the original
-		// token before trusting any converted value, even an apparent zero.
-		if (
-			responseKind === "Status" &&
-			typeof item === "number" &&
-			(!Number.isSafeInteger(item) || context?.source !== String(item))
-		)
-			throw new Error("invalid status integer");
-		if (item && typeof item === "object" && !Array.isArray(item))
-			members += Object.keys(item).length;
-		return item;
-	});
-	let quoted = false;
-	for (let i = 0; i < text.length; i++) {
-		if (quoted && text[i] === "\\") i++;
-		else if (text[i] === '"') quoted = !quoted;
-		else if (!quoted && text[i] === ":") members--;
-	}
-	if (members !== 0) throw new Error("ambiguous pod response");
-	return value;
-}
-
 function podFailure(status: number, text: string, name: string) {
 	let value: unknown;
 	try {
-		value = podResponse(text, "Status");
+		value = parseUniqueJson(text, (item, source) => {
+			// Check the original integer token, even for an apparent zero.
+			if (!Number.isSafeInteger(item) || source !== String(item))
+				throw new Error("invalid status integer");
+		});
 	} catch {
 		return;
 	}
@@ -117,7 +94,7 @@ export function workerApi(
 		return r.text;
 	}
 	function requirePod(text: string | null): V1Pod {
-		const value = text === null ? null : podResponse(text, "Pod");
+		const value = text === null ? null : (parseUniqueJson(text) as V1Pod | null);
 		if (
 			value?.apiVersion !== "v1" ||
 			value.kind !== "Pod" ||

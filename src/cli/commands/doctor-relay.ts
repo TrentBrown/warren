@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { parseUniqueJson } from "../../core/unique-json.ts";
 import { type RelayReport, safeRelayReport } from "../../core/wire.ts";
 import { type ClientConfigSource, resolveClientConfigWithSources } from "../client.ts";
 import { errorRecord } from "../json-contract.ts";
@@ -108,7 +109,11 @@ async function instance(response: Response) {
 			if (size > 65536) throw new Error("Oversize response");
 			bytes.push(value);
 		}
-		return JSON.parse(Buffer.concat(bytes).toString());
+		try {
+			return parseUniqueJson(Buffer.concat(bytes).toString()) as { relay?: unknown } | null;
+		} catch {
+			return undefined;
+		}
 	} finally {
 		await reader.cancel();
 	}

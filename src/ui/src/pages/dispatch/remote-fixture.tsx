@@ -21,7 +21,12 @@ export function RemoteFixture({ fixture }: { fixture?: { id: string; canSubmit: 
 	});
 	// Admission can change independently of a submitted request. Keep the
 	// mutation and its attempted ID alive even when the action disappears.
-	const actionId = run.isPending ? run.variables : fixture?.canSubmit ? fixture.id : undefined;
+	const uncertain = run.isError && run.variables === fixture?.id;
+	const actionId = run.isPending
+		? run.variables
+		: fixture?.canSubmit && !uncertain
+			? fixture.id
+			: undefined;
 	if (!fixture && !run.isPending && !run.isError) return null;
 	return (
 		<OperatorOnly>
