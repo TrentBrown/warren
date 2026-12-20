@@ -131,6 +131,31 @@ export function basicRelayPathState(mode: "direct" | "disabled", id: RelayCheck)
 
 export const DIRECT_DISPATCH_GRANT_MS = 30000;
 export const RELAY_FRESHNESS_MS = 300000;
+
+function validHistory({ id, checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {
+	if (checkedAt === null)
+		return lastSuccess === null && freshUntil === null && state !== "healthy" && state !== "stale";
+	const deadline = checkedAt + RELAY_FRESHNESS_MS;
+	if (checkedAt > asOf || !freshUntil || freshUntil <= checkedAt || freshUntil > deadline)
+		return false;
+	if (freshUntil !== deadline && !(id === "api" && state === "healthy")) return false;
+	if (lastSuccess !== null && lastSuccess > checkedAt) return false;
+	if (state === "healthy") return lastSuccess === checkedAt && freshUntil > asOf;
+	return state === "stale" || state === "failed";
+}
+
+// Validate a single observation before comparing it with other paths.
+export function validRelayObservation(row: RelayPath, asOf: number) {
+	if (!validHistory(row, asOf)) return false;
+	if (row.state !== "failed") return row.reason === RELAY_REASONS[row.state];
+	if (row.reason === RELAY_REASONS.expired) return row.id === "api";
+	if (row.reason === RELAY_REASONS.inconsistent) return row.checkedAt === null;
+	if (row.freshUntil === null || row.freshUntil <= asOf) return false;
+	if (row.checkedAt === null || row.lastSuccess === row.checkedAt) return false;
+	const { failed, identity, lost } = RELAY_REASONS;
+	return row.reason === failed || row.reason === identity || row.reason === lost;
+}
+
 // Run IDs share Warren's standard base32 suffix. Keep the wire format
 // independent of the generator so the console can validate an external ID.
 export const RUN_ID_FORMAT = {

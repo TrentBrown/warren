@@ -3,11 +3,11 @@ import {
 	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
 	RELAY_CHECKS,
-	RELAY_FRESHNESS_MS,
 	RELAY_REASONS,
 	RELAY_STATES,
 	type RelayPath,
 	type RelayReport,
+	validRelayObservation,
 } from "./wire-runtime.ts";
 
 /** Trailing-window options for the `GET /ops/overview` snapshot. */
@@ -60,7 +60,7 @@ function sanitize(input: unknown): RelayReport | undefined {
 			row.action !== action ||
 			!RELAY_STATES.includes(row.state) ||
 			![row.checkedAt, row.lastSuccess, row.freshUntil].every(timestamp) ||
-			!validObservation(row, report.asOf) ||
+			!validRelayObservation(row, report.asOf) ||
 			typeof row.scope !== "string" ||
 			!/^(?:Account|Direct profile|Relay profile|Not configured|Node [1-9][0-9]{0,3})$/.test(
 				row.scope,
@@ -179,38 +179,6 @@ function expireObservation(row: RelayPath, now: number) {
 		return;
 	row.state = "stale";
 	row.reason = RELAY_REASONS.stale;
-}
-
-function validHistory({ id, checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {
-	if (checkedAt === null)
-		return lastSuccess === null && freshUntil === null && state !== "healthy" && state !== "stale";
-	if (
-		checkedAt > asOf ||
-		!freshUntil ||
-		freshUntil <= checkedAt ||
-		freshUntil > checkedAt + RELAY_FRESHNESS_MS
-	)
-		return false;
-	if ((id !== "api" || state !== "healthy") && freshUntil !== checkedAt + RELAY_FRESHNESS_MS)
-		return false;
-	if (lastSuccess !== null && lastSuccess > checkedAt) return false;
-	if (state === "healthy") return lastSuccess === checkedAt && freshUntil > asOf;
-	return state === "stale" || state === "failed";
-}
-
-function validObservation(row: RelayPath, asOf: number) {
-	if (!validHistory(row, asOf)) return false;
-	if (row.state !== "failed") return row.reason === RELAY_REASONS[row.state];
-	if (row.reason === RELAY_REASONS.expired) return row.id === "api";
-	if (row.reason === RELAY_REASONS.inconsistent) return row.checkedAt === null;
-	if (row.freshUntil === null || row.freshUntil <= asOf) return false;
-	return (
-		row.checkedAt !== null &&
-		row.lastSuccess !== row.checkedAt &&
-		[RELAY_REASONS.failed, RELAY_REASONS.identity, RELAY_REASONS.lost].some(
-			(reason) => reason === row.reason,
-		)
-	);
 }
 
 // Consumers must check the enclosing runtime before displaying either configured profile.
