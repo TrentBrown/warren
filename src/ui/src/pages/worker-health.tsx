@@ -11,8 +11,10 @@ function when(value: number | null) {
 // including while the browser has lost its connection to Warren.
 export function useWorkerHealth(input: unknown, updated: number) {
 	const [tick, setTick] = useState(Date.now);
-	const now = Math.max(tick, Date.now());
-	const report = safeRelayReport(input, now);
+	const now = Math.max(tick, Date.now(), updated);
+	const snapshot = safeRelayReport(input, now);
+	// A new render cannot qualify a report that was in the future when received.
+	const report = snapshot && snapshot.asOf <= updated ? snapshot : undefined;
 	const until = report?.dispatch.validUntil ?? Infinity;
 	const expires = report
 		? Math.min(until, updated + Math.min(30000, until - report.asOf))

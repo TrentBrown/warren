@@ -1,4 +1,5 @@
 import {
+	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
 	RELAY_ADMISSION_CHECKS,
 	RELAY_CHECKS,
@@ -110,7 +111,8 @@ function consistentPermission({ mode, dispatch: d, asOf, paths }: RelayReport) {
 	if (!open) return !d.allowed && d.validUntil === null;
 	const until = d.validUntil;
 	if (!d.allowed || !until || until <= asOf) return false;
-	if (mode === "direct") return d.reason === DISPATCH_REASONS.directOpen[0];
+	if (mode === "direct")
+		return d.reason === DISPATCH_REASONS.directOpen[0] && until - asOf <= DIRECT_DISPATCH_GRANT_MS;
 	if (mode !== "relay" || d.reason !== DISPATCH_REASONS.allowed[0]) return false;
 	const node = paths.find((row) => row.id === "preflight")?.scope;
 	if (!node?.startsWith("Node ")) return false;

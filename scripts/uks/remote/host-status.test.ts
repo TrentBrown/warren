@@ -12,7 +12,7 @@ import { withDb } from "../../../src/db/testing.ts";
 import { FakeProvider } from "../../../src/runtime/fake/fake-provider.ts";
 import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
 import { relayConfig } from "../../../src/runtime/remote/profile.ts";
-import { RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
+import { basicReport, RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
 import { bearerAuth, publicReadAuth } from "../../../src/server/auth.ts";
 import {
 	depsFor,
@@ -122,7 +122,13 @@ async function doctor(
 		],
 		{
 			cwd: root,
-			env: { PATH: process.env.PATH, HOME: root, WARREN_BASE_URL: url, WARREN_API_TOKEN: token },
+			env: {
+				PATH: process.env.PATH,
+				HOME: root,
+				WARREN_CLIENT_CONFIG: join(root, "private-client.json"),
+				WARREN_BASE_URL: url,
+				WARREN_API_TOKEN: token,
+			},
 			stdout: "pipe",
 			stderr: "pipe",
 		},
@@ -190,6 +196,16 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 	try {
 		expect(await (await fetch(`${url}/instance`)).json()).not.toHaveProperty("relay");
 		const outputs: string[] = [];
+		const initial: RelayReport = (await facts()).relay;
+		const firstRead = await doctor(f.root, url, token);
+		expect(firstRead.code).toBe(1);
+		expect(JSON.parse(firstRead.out).data).toEqual(initial);
+		for (const id of ["preflight", "fixture", "callback"])
+			expect(initial.paths.find((row) => row.id === id)).toMatchObject({
+				state: "unconfigured",
+				scope: "Node 7",
+			});
+		outputs.push(firstRead.out, firstRead.err);
 		for (const evidence of [
 			{},
 			{ ...f.good(now), preflight: undefined },
@@ -343,3 +359,99 @@ test("ages diagnostic checks independently and rejects impossible histories", ()
 	expect(next?.paths.find((row) => row.id === "fixture")?.state).toBe("stale");
 	expect(paths.find((row) => row.id === "fixture")?.state).toBe("healthy");
 });
+
+test("configured node remains visible before issuance and on rejected evidence", () => {
+	using f = hostFixture();
+	const now = Date.now();
+	const link = { ...f.link, node: 42 };
+	const gate = new RelayGate(relayConfig({ ...f.profile, link }, f.profilePath), () => now);
+	const check = (state: string) => {
+		const report = gate.report(false, false);
+		expect(safeRelayReport(report, now)).toEqual(report);
+		expect(report.dispatch.allowed).toBe(false);
+		for (const id of ["preflight", "fixture", "callback"])
+			expect(report.paths.find((row) => row.id === id)).toMatchObject({
+				scope: "Node 42",
+				state,
+				checkedAt: null,
+				lastSuccess: null,
+				freshUntil: null,
+			});
+		expect(report.paths.find((row) => row.id === "cloud")?.scope).toBe("Account");
+		expect(report.paths.find((row) => row.id === "relay")?.scope).toBe("Relay profile");
+	};
+	check("unconfigured");
+	f.issue(f.good(now)); // Evidence for node 7 cannot override the configured node.
+	check("failed");
+	writeFileSync(f.record, "{");
+	check("failed");
+	const future = { at: now + 1, result: "healthy" };
+	f.issue({ ...f.good(now), preflight: future, fixture: future, callback: future }, link);
+	check("failed");
+});
+
+test("direct permission must fit the original 30-second window in the console and doctor", async () => {
+	using f = hostFixture();
+	const now = Date.now();
+	const direct = basicReport("direct", false, true, now);
+	expect(direct.dispatch.validUntil).toBe(now + 30000);
+	expect(safeRelayReport(direct, now + 29999)).toEqual(direct);
+	expect(safeRelayReport(direct, now + 30000)).toBeUndefined();
+	direct.dispatch.validUntil = now + 30001;
+	expect(safeRelayReport(direct, now)).toBeUndefined();
+	direct.asOf = now - 60000;
+	direct.dispatch.validUntil = now + 60000;
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: () => Response.json({ relay: direct }),
+	});
+	try {
+		const result = await doctor(f.root, server.url.origin, "test-only");
+		expect(result.code).toBe(1);
+		expect(result.out).toContain("permission unknown");
+	} finally {
+		server.stop(true);
+	}
+});
+
+test("doctor reports only the rejected token source and distinguishes an absent token", async () => {
+	using f = hostFixture();
+	const config = join(f.root, "private-client.json");
+	const sent: (string | null)[] = [];
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch(req) {
+			sent.push(req.headers.get("authorization"));
+			return new Response("private-body", { status: sent.length === 1 ? 401 : 403 });
+		},
+	});
+	try {
+		const url = server.url.origin;
+		writeFileSync(config, JSON.stringify({ baseUrl: url, token: "private-saved" }), {
+			mode: 0o600,
+		});
+		const env = await doctor(f.root, url, "private-exported");
+		const file = await doctor(f.root, url, "");
+		writeFileSync(config, JSON.stringify({ baseUrl: url }));
+		const missing = await doctor(f.root, url, "");
+		expect(sent).toEqual(["Bearer private-exported", "Bearer private-saved"]);
+		for (const [result, hint] of [
+			[env, "WARREN_API_TOKEN"],
+			[file, "client config file"],
+			[missing, "No operator token"],
+		] as const) {
+			expect(result.code).toBe(4);
+			expect(result.err).toContain(hint);
+			expect(result.out).toContain(hint);
+			expect(result.out).toContain("permission unknown");
+			for (const marker of ["private-", url, f.root])
+				expect(result.out + result.err).not.toContain(marker);
+		}
+		expect(file.err).not.toContain("WARREN_API_TOKEN");
+		expect(missing.err).not.toContain("rejected");
+	} finally {
+		server.stop(true);
+	}
+}, 10000);

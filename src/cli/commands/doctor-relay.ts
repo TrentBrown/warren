@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { type RelayReport, safeRelayReport } from "../../core/wire.ts";
-import { resolveClientConfig } from "../client.ts";
+import { type ClientConfigSource, resolveClientConfigWithSources } from "../client.ts";
 import { errorRecord } from "../json-contract.ts";
 import { type CliContext, isJsonMode, usageFailure, writeRecord, writeResult } from "../output.ts";
 
@@ -22,10 +22,19 @@ function formatRelay(report: RelayReport) {
 	].join("\n");
 }
 
-function unavailable(context: CliContext, code: number) {
+// The generic CLI hint includes the local config path. Keep relay exports path-free.
+function credentialHint(source?: ClientConfigSource) {
+	if (source === "env")
+		return "Warren rejected the token from WARREN_API_TOKEN in the environment. Check it or unset it to use the saved login.";
+	if (source === "config-file")
+		return "Warren rejected the token from the client config file. Run warren login to replace it.";
+	return "No operator token is configured. Run warren login.";
+}
+
+function unavailable(context: CliContext, code: number, source?: ClientConfigSource) {
 	const message =
 		code === 4
-			? "Operator authentication required. Dispatch permission unknown."
+			? `${credentialHint(source)} Dispatch permission unknown.`
 			: "Worker status unavailable. Dispatch permission unknown.";
 	context.stdio.stderr.write(`${message}\n`);
 	if (isJsonMode(context))
@@ -35,7 +44,10 @@ function unavailable(context: CliContext, code: number) {
 
 async function doctorRelay(context: CliContext) {
 	try {
-		const { baseUrl, token } = resolveClientConfig(context.env);
+		const {
+			config: { baseUrl, token },
+			tokenSource,
+		} = resolveClientConfigWithSources(context.env);
 		if (!token) return unavailable(context, 4);
 		const url = new URL(baseUrl);
 		if (
@@ -55,7 +67,8 @@ async function doctorRelay(context: CliContext) {
 			redirect: "error",
 			signal: AbortSignal.timeout(5000),
 		});
-		if (response.status === 401 || response.status === 403) return unavailable(context, 4);
+		if (response.status === 401 || response.status === 403)
+			return unavailable(context, 4, tokenSource);
 		if (!response.ok) return unavailable(context, 3);
 		const report = safeRelayReport((await instance(response))?.relay, Date.now());
 		if (!report) return unavailable(context, 1);

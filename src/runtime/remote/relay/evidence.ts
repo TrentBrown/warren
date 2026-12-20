@@ -1,5 +1,6 @@
 import { ValidationError } from "../../../core/errors.ts";
 import {
+	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
 	type DispatchReason,
 	RELAY_FRESHNESS_MS as freshness,
@@ -65,7 +66,7 @@ export function basicReport(
 		dispatch: pending
 			? permission("pending")
 			: allowed
-				? permission("directOpen", asOf + 30000)
+				? permission("directOpen", asOf + DIRECT_DISPATCH_GRANT_MS)
 				: permission(mode),
 	};
 }
@@ -97,8 +98,9 @@ export class RelayGate {
 			const node = nodeFor(id, config.node);
 			const row = record?.checks[id];
 			if (id === "cloud" && !config.cloud) return path(id, "unconfigured");
-			if (!record) return unavailable(id, missing);
-			if (row && row.at > now) return path(id, "failed", "inconsistent");
+			if (!record && missing) return path(id, "unconfigured", "unconfigured", undefined, node);
+			if (!record || (row && row.at > now))
+				return path(id, "failed", "inconsistent", undefined, node);
 			return assess(id, row, node, now, started, lostAt, config.expiresAt);
 		});
 		const ok = (list: readonly RelayCheck[]) =>
@@ -153,9 +155,6 @@ export class RelayGate {
 
 function nodeFor(id: RelayCheck, node: number) {
 	return ["preflight", "fixture", "callback"].includes(id) ? node : undefined;
-}
-function unavailable(id: RelayCheck, missing: boolean) {
-	return missing ? path(id, "unconfigured") : path(id, "failed", "inconsistent");
 }
 
 function assess(
