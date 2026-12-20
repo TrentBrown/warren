@@ -75,16 +75,21 @@ export interface WorkerApi {
 }
 type ApiIdentity = Pick<RemoteConfig, "contract" | "apiIp" | "apiPort" | "apiCa" | "apiToken">;
 
+// A Pod and a Kubernetes Status are mutually exclusive envelopes.
+// Reject mixed results even when the metadata matches the configured name.
+const podEnvelope = z.strictObject({
+	apiVersion: z.literal("v1"),
+	kind: z.literal("Pod"),
+	metadata: z.looseObject({ name: z.string(), namespace: z.literal(namespace) }),
+	spec: z.looseObject({}).optional(),
+	status: z.looseObject({}).optional(),
+});
+
 function requirePod(text: string, name: string): V1Pod {
-	const value = parseRelayJson(text) as V1Pod | null;
-	if (
-		value?.apiVersion !== "v1" ||
-		value.kind !== "Pod" ||
-		value.metadata?.name !== name ||
-		value.metadata?.namespace !== namespace
-	)
-		throw new Error("invalid pod response");
-	return value;
+	const value = parseRelayJson(text);
+	const pod = podEnvelope.safeParse(value);
+	if (!pod.success || pod.data.metadata.name !== name) throw new Error("invalid pod response");
+	return value as V1Pod;
 }
 
 // The isolated service only imports this read capability. Never follow a

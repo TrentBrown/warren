@@ -36,6 +36,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 				res.end(
 					JSON.stringify({
 						runtime: "local",
+						authMode: "token",
 						relay: partial ? undefined : relay,
 						private: "private-marker",
 					}),

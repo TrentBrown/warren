@@ -19,7 +19,8 @@ async function read(root: string, relay: RelayReport, runtime: string | undefine
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
-		fetch: () => Response.json({ runtime, relay, remoteFixture: "run_0123456789ab" }),
+		fetch: () =>
+			Response.json({ runtime, authMode: "token", relay, remoteFixture: "run_0123456789ab" }),
 	});
 	try {
 		return await doctor(root, server.url.origin, "fixture");
@@ -32,10 +33,17 @@ test("only a local runtime can display a direct permission or produce a successf
 	using f = hostFixture();
 	const now = Date.now();
 	const relay = basicReport("direct", false, true, now);
-	expect(instanceRelay({ relay, runtime: "local" }, now)).toEqual(relay);
+	expect(
+		instanceRelay(
+			{ relay, authMode: "token", remoteFixture: "run_0123456789ab", runtime: "local" },
+			now,
+		),
+	).toEqual(relay);
 	expect((await read(f.root, relay)).code).toBe(0);
 	for (const runtime of ["docker", "k8s", "", undefined, null]) {
-		expect(instanceRelay({ relay, runtime }, now)).toBeUndefined();
+		expect(
+			instanceRelay({ relay, authMode: "token", remoteFixture: "run_0123456789ab", runtime }, now),
+		).toBeUndefined();
 	}
 	for (const runtime of ["docker", "k8s"]) {
 		const result = await read(f.root, relay, runtime);

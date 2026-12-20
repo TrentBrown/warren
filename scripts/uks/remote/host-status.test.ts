@@ -219,7 +219,15 @@ test("direct permission must fit the original 30-second window in the console an
 	expect(safeRelayReport(direct, now)).toBeUndefined();
 	direct.asOf = now - 60000;
 	direct.dispatch.validUntil = now + 60000;
-	await expectDoctorRefusal(f.root, JSON.stringify({ relay: direct }));
+	await expectDoctorRefusal(
+		f.root,
+		JSON.stringify({
+			runtime: "local",
+			authMode: "token",
+			remoteFixture: "run_0123456789ab",
+			relay: direct,
+		}),
+	);
 });
 
 test("doctor reports only the rejected token source and distinguishes an absent token", async () => {
@@ -272,17 +280,28 @@ test("doctor refuses a direct grant with a healthy relay session", async () => {
 	const session = gate().paths.find((p) => p.id === "relay");
 	if (session?.state !== "healthy") throw Error("Expected healthy relay session");
 	report.paths = report.paths.map((p) => (p.id === "relay" ? session : p));
-	await expectDoctorRefusal(f.root, JSON.stringify({ relay: report }), "healthy");
+	await expectDoctorRefusal(
+		f.root,
+		JSON.stringify({
+			runtime: "local",
+			authMode: "token",
+			remoteFixture: "run_0123456789ab",
+			relay: report,
+		}),
+		"healthy",
+	);
 });
 
 test("doctor refuses conflicting dispatch fields before validating permission", async () => {
 	using f = hostFixture();
 	const open = basicReport("direct", false, true);
 	const locked = basicReport("direct", false, false);
-	const body = JSON.stringify({ relay: open }).replace(
-		'"dispatch":',
-		`"dispatch":${JSON.stringify(locked.dispatch)},"dispatch":`,
-	);
+	const body = JSON.stringify({
+		runtime: "local",
+		authMode: "token",
+		remoteFixture: "run_0123456789ab",
+		relay: open,
+	}).replace('"dispatch":', `"dispatch":${JSON.stringify(locked.dispatch)},"dispatch":`);
 	await expectDoctorRefusal(f.root, body, "direct profile permits");
 });
 

@@ -111,10 +111,7 @@ async function instance(response: Response) {
 			bytes.push(value);
 		}
 		try {
-			return parseRelayJson(Buffer.concat(bytes).toString()) as {
-				runtime?: unknown;
-				relay?: unknown;
-			} | null;
+			return parseRelayJson(Buffer.concat(bytes).toString()) as Parameters<typeof instanceRelay>[0];
 		} catch {
 			return undefined;
 		}

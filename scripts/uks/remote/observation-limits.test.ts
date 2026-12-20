@@ -60,9 +60,11 @@ test("no stored or reported callback qualifies a worker, even after a healthy di
 	const good = f.good(now);
 	f.issue(good);
 	const report = status();
-	expect(instanceRelay({ runtime: "local", relay: report }, now)).toEqual(report);
+	expect(instanceRelay({ runtime: "local", authMode: "token", relay: report }, now)).toEqual(
+		report,
+	);
 	for (const runtime of [null, undefined, "k8s", "docker"])
-		expect(instanceRelay({ runtime, relay: report }, now)).toBeUndefined();
+		expect(instanceRelay({ runtime, authMode: "token", relay: report }, now)).toBeUndefined();
 	for (const patch of [
 		{ callback: good.api },
 		{ preflight: good.api },
@@ -85,7 +87,7 @@ test("no stored or reported callback qualifies a worker, even after a healthy di
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
-		fetch: () => Response.json({ runtime: "local", relay: report }),
+		fetch: () => Response.json({ runtime: "local", authMode: "token", relay: report }),
 	});
 	try {
 		const result = await doctor(f.root, server.url.origin, "fixture");

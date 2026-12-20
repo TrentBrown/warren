@@ -2,6 +2,7 @@ import {
 	basicRelayPathState,
 	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
+	isRunId,
 	RELAY_CHECKS,
 	RELAY_REASONS,
 	RELAY_STATES,
@@ -128,31 +129,26 @@ function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport
 	});
 }
 
-function connectionHistory(paths: RelayPath[]) {
-	let interruption = 0;
-	let expiredApi = 0;
+function consistentTimeline(paths: RelayPath[], asOf: number) {
+	let loss = 0;
+	let hidden = 0;
 	for (const row of paths) {
-		if (!row.checkedAt) continue;
-		if (row.id !== "cloud" && row.reason === RELAY_REASONS.lost)
-			interruption = Math.max(interruption, row.checkedAt);
-		if (row.reason === RELAY_REASONS.expired) expiredApi = row.checkedAt;
+		if (!row.checkedAt || row.id === "cloud") continue;
+		if (row.reason === RELAY_REASONS.lost) loss = Math.max(loss, row.checkedAt);
+		if (row.reason === RELAY_REASONS.expired && row.lastSuccess !== row.checkedAt)
+			hidden = row.checkedAt;
 	}
-	return { interruption, expiredApi };
+	// Credential expiry can mask a failed API read. If it was a loss,
+	// every participating path must respect that exact time together.
+	return ordered(paths, asOf, loss) || (hidden > loss && ordered(paths, asOf, hidden));
 }
 
-// A still-young stale row proves a restart or connection change at least
-// that recent. An earlier check cannot still be current across that boundary.
-function consistentTimeline(paths: RelayPath[], asOf: number) {
-	let { interruption, expiredApi } = connectionHistory(paths);
+function ordered(paths: RelayPath[], asOf: number, interruption: number) {
 	let restart = 0;
-	// An expired credential hides the last API result, which could itself
-	// have been a loss. A transport loss leaves the account independent.
-	const possibleLoss = Math.max(interruption, expiredApi);
 	for (const row of paths) {
 		if (!row.checkedAt || row.state !== "stale" || (row.freshUntil ?? 0) <= asOf) continue;
-		if (row.id === "cloud" || row.checkedAt > possibleLoss)
+		if (row.id === "cloud" || row.checkedAt > interruption)
 			restart = Math.max(restart, row.checkedAt);
-		else interruption = Math.max(interruption, row.checkedAt);
 	}
 	return paths.every((row) => {
 		if (!row.checkedAt || row.state === "stale" || row.reason === RELAY_REASONS.expired)
@@ -181,12 +177,19 @@ function expireObservation(row: RelayPath, now: number) {
 	row.reason = RELAY_REASONS.stale;
 }
 
-// Consumers must check the enclosing runtime before displaying either configured profile.
+// Both profiles require local token mode. Only a direct grant paired
+// with its run can be a submission target on either operator surface.
 export function instanceRelay(
-	facts: { runtime?: unknown; relay?: unknown } | null | undefined,
+	facts:
+		| { runtime?: unknown; authMode?: unknown; remoteFixture?: unknown; relay?: unknown }
+		| null
+		| undefined,
 	now: number,
 ) {
-	const report = safeRelayReport(facts?.relay, now);
-	if (report?.mode !== "disabled" && facts?.runtime !== "local") return;
+	if (!facts) return;
+	const report = safeRelayReport(facts.relay, now);
+	if (!report || report.mode === "disabled") return report;
+	if (facts.runtime !== "local" || facts.authMode !== "token") return;
+	if (report.dispatch.allowed && !isRunId(facts.remoteFixture)) return;
 	return report;
 }

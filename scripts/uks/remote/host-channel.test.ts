@@ -197,7 +197,13 @@ test("the named TLS read projects only matching presence and holds ambiguous rep
 			reason: "NotFound",
 			details: { kind: "pods", name },
 		};
-		for (const [code, text] of [
+		const invalid = [
+			[200, JSON.stringify({ ...missing, ...pod })],
+			[200, JSON.stringify({ ...pod, code: 404, reason: "NotFound" })],
+			[200, JSON.stringify({ ...pod, status: "Failure" })],
+			[200, JSON.stringify({ ...pod, status: [] })],
+			[200, JSON.stringify({ ...pod, spec: "invalid" })],
+			[404, JSON.stringify({ ...missing, metadata: pod.metadata })],
 			[201, JSON.stringify(pod)],
 			[302, ""],
 			[403, "denied"],
@@ -207,7 +213,8 @@ test("the named TLS read projects only matching presence and holds ambiguous rep
 			[200, JSON.stringify({ ...pod, metadata: { ...pod.metadata, uid: null } })],
 			[200, JSON.stringify(pod).replace('"kind"', '"kind":"invalid","kind"')],
 			[200, "x".repeat(262145)],
-		] as const) {
+		] as const;
+		for (const [code, text] of invalid) {
 			status = code;
 			body = text;
 			await expect(read({ op: "read" })).rejects.toThrow();
@@ -215,7 +222,7 @@ test("the named TLS read projects only matching presence and holds ambiguous rep
 		status = 404;
 		body = JSON.stringify(missing);
 		expect(await read({ op: "read" })).toEqual({ present: false });
-		expect(calls).toBe(11);
+		expect(calls).toBe(invalid.length + 2);
 	} finally {
 		await server.stop(true);
 	}
