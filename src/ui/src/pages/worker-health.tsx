@@ -47,13 +47,14 @@ export function useDispatchFacts() {
 		staleTime: 0,
 	});
 	const health = useWorkerHealth(facts.data?.relay, facts.dataUpdatedAt);
-	return {
-		facts: facts.data,
-		fixtureId:
-			facts.isSuccess && (health?.mode === "direct" || health?.dispatch.allowed)
-				? facts.data.remoteFixture
-				: undefined,
-	};
+	// Direct profiles also return an ID for an existing run. Only permission
+	// from the current report can make that ID a submission target.
+	const id = facts.isSuccess && health ? facts.data.remoteFixture : undefined;
+	const fixture =
+		id && health && (health.dispatch.allowed || health.mode === "direct")
+			? { id, canSubmit: health.dispatch.allowed }
+			: undefined;
+	return { facts: facts.data, fixture };
 }
 
 export function WorkerHealth({ report }: { report: RelayReport }) {

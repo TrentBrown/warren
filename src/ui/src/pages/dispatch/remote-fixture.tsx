@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { runsApi } from "@/api/client.ts";
 import { OperatorOnly } from "@/components/operator-only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 
-export function RemoteFixture({ id }: { id: string | undefined }) {
+export function RemoteFixture({ fixture }: { fixture?: { id: string; canSubmit: boolean } }) {
 	const navigate = useNavigate();
 	const client = useQueryClient();
 	const run = useMutation({
@@ -21,8 +21,8 @@ export function RemoteFixture({ id }: { id: string | undefined }) {
 	});
 	// Admission can change independently of a submitted request. Keep the
 	// mutation and its attempted ID alive even when the action disappears.
-	const actionId = run.isPending ? run.variables : id;
-	if (!actionId && !run.isError) return null;
+	const actionId = run.isPending ? run.variables : fixture?.canSubmit ? fixture.id : undefined;
+	if (!fixture && !run.isPending && !run.isError) return null;
 	return (
 		<OperatorOnly>
 			<section className="mb-4 flex flex-col items-start gap-2 rounded-md border border-(--color-border) p-3 text-sm">
@@ -42,6 +42,11 @@ export function RemoteFixture({ id }: { id: string | undefined }) {
 							{run.isPending ? "Submitting…" : "Run Kubernetes fixture"}
 						</Button>
 					</>
+				) : null}
+				{fixture && !fixture.canSubmit && !run.isPending ? (
+					<Link className="underline" to={`/runs/${encodeURIComponent(fixture.id)}`}>
+						View existing run
+					</Link>
 				) : null}
 				{run.isError ? (
 					<p role="alert">

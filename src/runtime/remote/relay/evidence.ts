@@ -1,5 +1,6 @@
 import { ValidationError } from "../../../core/errors.ts";
 import {
+	basicRelayPathState,
 	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
 	type DispatchReason,
@@ -59,8 +60,7 @@ export function basicReport(
 		mode,
 		asOf,
 		paths: checks.map((id) => {
-			const state =
-				mode === "direct" && (id === "api" || id === "callback") ? "unverified" : "disabled";
+			const state = basicRelayPathState(mode, id);
 			return { ...path(id, state), scope: mode === "direct" ? "Direct profile" : "Not configured" };
 		}),
 		dispatch: pending

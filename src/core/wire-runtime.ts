@@ -168,6 +168,11 @@ export interface RelayReport {
 	dispatch: { allowed: boolean; reason: string; action: string; validUntil: number | null };
 }
 
+// Direct and disabled status comes from configuration alone, without relay observations.
+export function basicRelayPathState(mode: "direct" | "disabled", id: RelayCheck) {
+	return mode === "direct" && (id === "api" || id === "callback") ? "unverified" : "disabled";
+}
+
 export const DIRECT_DISPATCH_GRANT_MS = 30000;
 export const RELAY_FRESHNESS_MS = 300000;
 export const RELAY_RECOVERY_CHECKS: readonly RelayCheck[] = [

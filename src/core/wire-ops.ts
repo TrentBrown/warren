@@ -1,4 +1,5 @@
 import {
+	basicRelayPathState,
 	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
 	RELAY_ADMISSION_CHECKS,
@@ -96,13 +97,33 @@ function sanitize(input: unknown): RelayReport | undefined {
 		)
 	)
 		return;
-	if (!consistentPermission(report)) return;
+	if (!consistentMode(report) || !consistentPermission(report)) return;
 	return {
 		mode: report.mode,
 		asOf: report.asOf,
 		paths,
 		dispatch: { allowed: d.allowed, reason: d.reason, action: d.action, validUntil: d.validUntil },
 	};
+}
+
+function consistentMode({ mode, dispatch: { reason }, paths }: RelayReport) {
+	const { pending, directOpen, direct, disabled } = DISPATCH_REASONS;
+	if (mode !== "relay") {
+		const scope = mode === "direct" ? "Direct profile" : "Not configured";
+		if (
+			reason !== pending[0] &&
+			reason !== DISPATCH_REASONS[mode][0] &&
+			!(mode === "direct" && reason === directOpen[0])
+		)
+			return false;
+		return paths.every(
+			(row) => row.scope === scope && row.state === basicRelayPathState(mode, row.id),
+		);
+	}
+	if (reason === direct[0] || reason === directOpen[0] || reason === disabled[0]) return false;
+	const node = paths.find((row) => row.id === "preflight")?.scope;
+	if (!node?.startsWith("Node ")) return false;
+	return paths.every((row) => row.state !== "disabled" && scoped(row, node));
 }
 
 function consistentPermission({ mode, dispatch: d, asOf, paths }: RelayReport) {
@@ -114,9 +135,7 @@ function consistentPermission({ mode, dispatch: d, asOf, paths }: RelayReport) {
 	if (mode === "direct")
 		return d.reason === DISPATCH_REASONS.directOpen[0] && until - asOf <= DIRECT_DISPATCH_GRANT_MS;
 	if (mode !== "relay" || d.reason !== DISPATCH_REASONS.allowed[0]) return false;
-	const node = paths.find((row) => row.id === "preflight")?.scope;
-	if (!node?.startsWith("Node ")) return false;
-	return paths.every((row) => scoped(row, node) && supportsGrant(row, asOf, until));
+	return paths.every((row) => supportsGrant(row, asOf, until));
 }
 
 function scoped(row: RelayPath, node: string) {

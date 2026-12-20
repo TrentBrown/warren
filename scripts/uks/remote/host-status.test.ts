@@ -455,3 +455,27 @@ test("doctor reports only the rejected token source and distinguishes an absent 
 		server.stop(true);
 	}
 }, 10000);
+
+test("doctor refuses a direct grant with a healthy relay session", async () => {
+	using f = hostFixture();
+	const now = Date.now();
+	const gate = new RelayGate(f.config, () => now);
+	f.issue(f.good(now));
+	const report = basicReport("direct", false, true, now);
+	const session = gate.report(false, false).paths.find((p) => p.id === "relay");
+	if (session?.state !== "healthy") throw Error("Expected healthy relay session");
+	report.paths = report.paths.map((p) => (p.id === "relay" ? session : p));
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: () => Response.json({ relay: report }),
+	});
+	try {
+		const result = await doctor(f.root, server.url.origin, "test-only");
+		expect(result.code).toBe(1);
+		expect(result.out).toContain("permission unknown");
+		expect(result.out).not.toContain("healthy");
+	} finally {
+		server.stop(true);
+	}
+});

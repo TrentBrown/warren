@@ -36,7 +36,7 @@ export function healthSamples(now: number) {
 					id,
 					name,
 					check,
-					scope: scopeFor(id),
+					scope: mode === "disabled" ? "Not configured" : scopeFor(id),
 					state,
 					reason: explanation(id, state),
 					action,

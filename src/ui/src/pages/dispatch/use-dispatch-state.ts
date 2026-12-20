@@ -32,7 +32,7 @@ export interface useDispatchStateResult {
 	readonly projectRows: readonly ProjectRow[];
 	readonly selectedProject: ProjectRow | undefined;
 	readonly facts: InstanceFactsResponse | undefined;
-	readonly fixtureId: string | undefined;
+	readonly fixture: ReturnType<typeof useDispatchFacts>["fixture"];
 	readonly defaults: ReturnType<typeof readDefaults>;
 	readonly agentDefaultFrom: { role: string; sourceFile: string } | null;
 	readonly providerDefaultKind: "project" | "agent" | null;
@@ -94,7 +94,7 @@ export function useDispatchState(): useDispatchStateResult {
 		queryKey: ["projects"],
 		queryFn: ({ signal }) => projectsApi.list(signal),
 	});
-	const { facts, fixtureId } = useDispatchFacts();
+	const { facts, fixture } = useDispatchFacts();
 	const warrenConfig = useQuery({
 		queryKey: ["projects", draft.project, "warren-config"],
 		queryFn: ({ signal }) => projectsApi.warrenConfig(draft.project, signal),
@@ -157,7 +157,7 @@ export function useDispatchState(): useDispatchStateResult {
 		projectRows,
 		selectedProject,
 		facts,
-		fixtureId,
+		fixture,
 		defaults,
 		agentDefaultFrom,
 		providerDefaultKind: resolveDefaultKind(
