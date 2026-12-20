@@ -71,6 +71,7 @@ export function transport(
 ) {
 	const spec: V1PodSpec = {
 		serviceAccountName: metadata.name,
+		...(config.pullSecret && { imagePullSecrets: [{ name: config.pullSecret }] }),
 		automountServiceAccountToken: false,
 		enableServiceLinks: false,
 		securityContext: {
