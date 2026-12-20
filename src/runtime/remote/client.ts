@@ -1,6 +1,6 @@
 import type { V1Pod } from "@kubernetes/client-node";
 import { z } from "zod";
-import { parseUniqueJson } from "../../core/unique-json.ts";
+import { parseRelayJson } from "../../core/wire-ops.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import { secureRequest } from "./https.ts";
 import { namespace } from "./pod.ts";
@@ -42,7 +42,7 @@ export class PodCreateRefused extends Error {
 function podFailure(status: number, text: string, name: string) {
 	let value: unknown;
 	try {
-		value = parseUniqueJson(text, (item, source) => {
+		value = parseRelayJson(text, (item, source) => {
 			// Check the original integer token, even for an apparent zero.
 			if (!Number.isSafeInteger(item) || source !== String(item))
 				throw new Error("invalid status integer");
@@ -94,7 +94,7 @@ export function workerApi(
 		return r.text;
 	}
 	function requirePod(text: string | null): V1Pod {
-		const value = text === null ? null : (parseUniqueJson(text) as V1Pod | null);
+		const value = text === null ? null : (parseRelayJson(text) as V1Pod | null);
 		if (
 			value?.apiVersion !== "v1" ||
 			value.kind !== "Pod" ||

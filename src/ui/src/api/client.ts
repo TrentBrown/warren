@@ -2,8 +2,8 @@
 // The router redirects to login on the next render.
 
 import { readNdjsonStream } from "../../../client/ndjson.ts";
-import { parseUniqueJson } from "../../../core/unique-json.ts";
 import { RUN_PLACEMENT } from "../../../core/wire.ts";
+import { parseRelayJson } from "../../../core/wire-ops.ts";
 import { fetchInstance } from "./instance-read.ts";
 import type { InstanceFactsResponse } from "./instance-types.ts";
 import type { OpsOverviewResponse } from "./ops-types.ts";
@@ -147,7 +147,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 		throw new ApiError(res.status, err);
 	}
 	if (text.length === 0) return undefined as T;
-	return (path === "/instance" ? parseUniqueJson(text) : JSON.parse(text)) as T;
+	return (path === "/instance" ? parseRelayJson(text) : JSON.parse(text)) as T;
 }
 
 /* ----------------------------------------------------------------------- */

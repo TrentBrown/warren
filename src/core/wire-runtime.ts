@@ -186,3 +186,18 @@ export const RELAY_ADMISSION_CHECKS: readonly RelayCheck[] = [
 	...RELAY_RECOVERY_CHECKS,
 	"preflight",
 ];
+
+// Run IDs share Warren's standard base32 suffix. Keep the wire format
+// independent of the generator so the console can validate an external ID.
+export const RUN_ID_FORMAT = {
+	prefix: "run",
+	alphabet: "0123456789abcdefghjkmnpqrstvwxyz",
+	suffixLength: 12,
+} as const;
+
+const runIdPattern = new RegExp(
+	`^${RUN_ID_FORMAT.prefix}_[${RUN_ID_FORMAT.alphabet}]{${RUN_ID_FORMAT.suffixLength}}$`,
+);
+export function isRunId(value: unknown): value is string {
+	return typeof value === "string" && runIdPattern.test(value);
+}

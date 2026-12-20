@@ -1,6 +1,6 @@
 import type { Command } from "commander";
-import { parseUniqueJson } from "../../core/unique-json.ts";
 import { type RelayReport, safeRelayReport } from "../../core/wire.ts";
+import { parseRelayJson } from "../../core/wire-ops.ts";
 import { type ClientConfigSource, resolveClientConfigWithSources } from "../client.ts";
 import { errorRecord } from "../json-contract.ts";
 import { type CliContext, isJsonMode, usageFailure, writeRecord, writeResult } from "../output.ts";
@@ -110,7 +110,7 @@ async function instance(response: Response) {
 			bytes.push(value);
 		}
 		try {
-			return parseUniqueJson(Buffer.concat(bytes).toString()) as { relay?: unknown } | null;
+			return parseRelayJson(Buffer.concat(bytes).toString()) as { relay?: unknown } | null;
 		} catch {
 			return undefined;
 		}

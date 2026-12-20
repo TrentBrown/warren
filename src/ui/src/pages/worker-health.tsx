@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { instanceApi } from "@/api/client.ts";
-import { isId } from "../../../core/ids.ts";
-import { type RelayReport, safeRelayReport } from "../../../core/wire.ts";
+import { isRunId, type RelayReport, safeRelayReport } from "../../../core/wire.ts";
 
 function when(value: number | null) {
 	return value === null ? "None" : new Date(value).toISOString();
@@ -52,7 +51,7 @@ export function useDispatchFacts() {
 	// from the current report can make that ID a submission target.
 	const id = facts.isSuccess && health ? facts.data.remoteFixture : undefined;
 	const fixture =
-		isId("run", id) && health && (health.dispatch.allowed || health.mode === "direct")
+		isRunId(id) && health && (health.dispatch.allowed || health.mode === "direct")
 			? { id, canSubmit: health.dispatch.allowed }
 			: undefined;
 	return { facts: facts.data, fixture };

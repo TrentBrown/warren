@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseUniqueJson } from "./unique-json.ts";
+import { parseRelayJson } from "./wire-ops.ts";
 
 test("JSON members are unique within each object, including escaped names", () => {
 	for (const body of [
@@ -8,7 +8,7 @@ test("JSON members are unique within each object, including escaped names", () =
 		'{"paths":[{"state":"failed","state":"healthy"}]}',
 		'{"":1,"":2}',
 	])
-		expect(() => parseUniqueJson(body)).toThrow("ambiguous JSON");
+		expect(() => parseRelayJson(body)).toThrow("ambiguous JSON");
 	const valid = [{ state: 'a:"b\\c' }, { state: "d:e" }];
-	expect(parseUniqueJson(JSON.stringify(valid))).toEqual(valid);
+	expect(parseRelayJson(JSON.stringify(valid))).toEqual(valid);
 });
