@@ -43,17 +43,12 @@ export const RELAY_CHECKS = {
 	callback: [
 		"Worker callback",
 		"Authenticated worker return",
-		"Check return traffic and the original worker identity.",
+		"A disposable return cannot verify a worker.",
 	],
 	fixture: [
 		"Disposable callback",
 		"Diagnostic return only",
 		"Verify the disposable return path on the selected node.",
-	],
-	preflight: [
-		"Worker path preflight",
-		"Equivalent worker return path",
-		"Independently qualify the worker path on this node.",
 	],
 	host: [
 		"Host isolation",
@@ -89,7 +84,7 @@ export const RELAY_REASONS = {
 	healthy: "The recorded check passed.",
 	failed: "The recorded check failed.",
 	identity: "The expected identity was refused.",
-	lost: "The connection was interrupted. The worker may still exist.",
+	lost: "The connection was interrupted. Verify the session before checking again.",
 	inconsistent: "The evidence is invalid or belongs to another configuration.",
 	expired: "The API identity has expired.",
 };
@@ -100,23 +95,13 @@ export const DISPATCH_REASONS = {
 		"An earlier run needs reconciliation. Its outcome may be uncertain.",
 		"Restore the original identity and verify cleanup before another grant.",
 	],
-	consumed: ["This grant was already used.", "Inspect the existing run. Do not resubmit it."],
-	locked: [
-		"No explicit dispatch grant is open.",
-		"Keep admission locked until separately approved.",
+	rehearsal: [
+		"Relay rehearsal is read-only. Worker dispatch is disabled.",
+		"Use local jobs. No connection check enables relay dispatch.",
 	],
-	evidence: [
-		"Required checks are incomplete or no longer current.",
-		"Review the affected checks and obtain fresh evidence.",
-	],
-	read: ["The API identity is read-only.", "Keep admission locked during a read-only rehearsal."],
 	directOpen: [
 		"The direct profile permits this fixture.",
 		"Confirm the direct grant before submitting once.",
-	],
-	allowed: [
-		"The unused grant and required checks are current.",
-		"Confirm the approved fixture before submitting once.",
 	],
 } as const;
 export type DispatchReason = keyof typeof DISPATCH_REASONS;
@@ -146,18 +131,6 @@ export function basicRelayPathState(mode: "direct" | "disabled", id: RelayCheck)
 
 export const DIRECT_DISPATCH_GRANT_MS = 30000;
 export const RELAY_FRESHNESS_MS = 300000;
-export const RELAY_RECOVERY_CHECKS: readonly RelayCheck[] = [
-	"host",
-	"overlay",
-	"cluster",
-	"relay",
-	"api",
-];
-export const RELAY_ADMISSION_CHECKS: readonly RelayCheck[] = [
-	...RELAY_RECOVERY_CHECKS,
-	"preflight",
-];
-
 // Run IDs share Warren's standard base32 suffix. Keep the wire format
 // independent of the generator so the console can validate an external ID.
 export const RUN_ID_FORMAT = {

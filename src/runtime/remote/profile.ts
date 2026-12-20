@@ -75,8 +75,11 @@ export const linkSchema = z
 		policy: hex,
 		session: z.uuid(),
 		node: z.int().min(1).max(9999),
-		access: z.enum(["read", "fixture"]),
-		expiresAt: z.int().positive(),
+		access: z.literal("read"),
+		expiresAt: z
+			.int()
+			.positive()
+			.max(8640000000000000 - 1),
 		cloud: z.boolean(),
 	})
 	.refine(
@@ -99,12 +102,11 @@ const relaySchema = z
 	.strictObject({
 		mode: z.literal("relay"),
 		link: linkSchema,
-		signingKey: hex,
+		diagnosticKey: hex,
 		apiKey: hex,
 		callbackKey: hex,
-		admit: z.boolean().default(false),
 	})
-	.refine((v) => new Set([v.signingKey, v.apiKey, v.callbackKey]).size === 3);
+	.refine((v) => new Set([v.diagnosticKey, v.apiKey, v.callbackKey]).size === 3);
 export function relayConfig(input: unknown, path: string) {
 	const v = relaySchema.parse(input);
 	return { ...v, ...v.link, profilePath: path };
@@ -137,8 +139,8 @@ export function loadProfile(path: string | undefined, allowed: boolean) {
 	try {
 		if (!allowed) throw new Error();
 		const raw = readFileSync(path, "utf8");
-		const parsed = JSON.parse(raw);
-		if (parsed?.mode === "relay") return relayConfig(inputJson(raw), path);
+		const parsed = inputJson(raw);
+		if (parsed && typeof parsed === "object" && "mode" in parsed) return relayConfig(parsed, path);
 		const value = configSchema.parse(parsed);
 		if (!new X509Certificate(value.cert).checkIP(value.contract.callbackIp)) throw new Error();
 		return value;
@@ -147,16 +149,8 @@ export function loadProfile(path: string | undefined, allowed: boolean) {
 	}
 }
 // Token rotation and admission close must not orphan the existing worker.
-export function binding(config: ControllerConfig) {
+export function binding(config: RemoteConfig) {
 	return createHash("sha256")
-		.update(
-			JSON.stringify([
-				config.contract,
-				config.apiIp,
-				config.apiPort,
-				config.apiCa,
-				...("mode" in config ? ["relay"] : []),
-			]),
-		)
+		.update(JSON.stringify([config.contract, config.apiIp, config.apiPort, config.apiCa]))
 		.digest("hex");
 }

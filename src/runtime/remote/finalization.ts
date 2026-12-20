@@ -34,21 +34,16 @@ export class WorkerFinalization {
 	constructor(
 		private readonly history: WorkerHistory,
 		private readonly change: Repos["runs"]["remoteChange"],
-		private readonly requireRecovery: () => void,
 	) {}
 	async intent(row: RunRow, d: Descriptor, exit: number) {
 		if (!Number.isInteger(exit) || exit < 0 || exit > 255)
 			throw new ValidationError("Invalid worker exit");
 		if (d.exit !== undefined && d.exit !== exit) throw new ValidationError("Worker exit changed");
-		this.requireRecovery();
 		if (d.exit === undefined)
 			await this.change(row, {
 				renderedAgentJson: { ...d, exit },
 				agentEndedAt: new Date().toISOString(),
 			});
-		// A durable intent may outlive the proof used to record it. Recheck
-		// before releasing the push permission, including on an idempotent retry.
-		this.requireRecovery();
 		return {
 			intent: {
 				version: 1,

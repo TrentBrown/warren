@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { type RelayReport, safeRelayReport } from "../../core/wire.ts";
+import { instanceRelay, type RelayReport } from "../../core/wire.ts";
 import { parseRelayJson } from "../../core/wire-runtime.ts";
 import { type ClientConfigSource, resolveClientConfigWithSources } from "../client.ts";
 import { errorRecord } from "../json-contract.ts";
@@ -66,12 +66,13 @@ async function doctorRelay(context: CliContext) {
 		const response = await fetch(url, {
 			headers: { authorization: `Bearer ${token}` },
 			redirect: "error",
+			cache: "no-store",
 			signal: AbortSignal.timeout(5000),
 		});
 		if (response.status === 401 || response.status === 403)
 			return unavailable(context, 4, tokenSource);
 		if (!response.ok) return unavailable(context, 3);
-		const report = safeRelayReport((await instance(response))?.relay, Date.now());
+		const report = instanceRelay(await instance(response), Date.now());
 		if (!report) return unavailable(context, 1);
 		writeResult(context, report, formatRelay(report));
 		return report.dispatch.allowed ? 0 : 1;
@@ -110,7 +111,10 @@ async function instance(response: Response) {
 			bytes.push(value);
 		}
 		try {
-			return parseRelayJson(Buffer.concat(bytes).toString()) as { relay?: unknown } | null;
+			return parseRelayJson(Buffer.concat(bytes).toString()) as {
+				runtime?: unknown;
+				relay?: unknown;
+			} | null;
 		} catch {
 			return undefined;
 		}

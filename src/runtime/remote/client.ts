@@ -73,9 +73,37 @@ export interface WorkerApi {
 	logs(): Promise<string>;
 	metrics(): Promise<unknown>;
 }
-export function workerApi(
-	config: Pick<RemoteConfig, "contract" | "apiIp" | "apiPort" | "apiCa" | "apiToken">,
-): WorkerApi {
+type ApiIdentity = Pick<RemoteConfig, "contract" | "apiIp" | "apiPort" | "apiCa" | "apiToken">;
+
+function requirePod(text: string, name: string): V1Pod {
+	const value = parseRelayJson(text) as V1Pod | null;
+	if (
+		value?.apiVersion !== "v1" ||
+		value.kind !== "Pod" ||
+		value.metadata?.name !== name ||
+		value.metadata?.namespace !== namespace
+	)
+		throw new Error("invalid pod response");
+	return value;
+}
+
+// The isolated service only imports this read capability. Never follow a
+// redirect or interpret a generic proxy error as Kubernetes proof of absence.
+export function namedPodReader(config: ApiIdentity): Pick<WorkerApi, "read"> {
+	const name = podNameForRun(config.contract.runId);
+	const url = `https://${config.apiIp}:${config.apiPort}/api/v1/namespaces/${namespace}/pods/${name}`;
+	return {
+		async read() {
+			const result = await secureRequest(url, config.apiCa, config.apiToken, "GET");
+			if (!result.validUtf8) throw new Error("invalid pod response encoding");
+			if (result.status === 404 && podFailure(404, result.text, name) === "NotFound") return null;
+			if (result.status !== 200) throw new Error("worker API request failed");
+			return requirePod(result.text, name);
+		},
+	};
+}
+
+export function workerApi(config: ApiIdentity): WorkerApi {
 	const name = podNameForRun(config.contract.runId);
 	const path = `/namespaces/${namespace}/pods`;
 	const pods = `/api/v1${path}`;
@@ -86,32 +114,16 @@ export function workerApi(
 		// Log tails can start mid-character. Only pod API responses establish ownership.
 		if (!r.validUtf8 && [pods, pod].includes(resource))
 			throw new Error("invalid pod response encoding");
-		if (r.status === 404 && resource === pod && method === "GET") {
-			if (podFailure(r.status, r.text, name) === "NotFound") return null;
-		}
 		if (method === "POST" && resource === pods) checkRefusal(r.status, r.text, name);
 		if (r.status < 200 || r.status >= 300) throw new Error("worker API request failed");
 		return r.text;
 	}
-	function requirePod(text: string | null): V1Pod {
-		const value = text === null ? null : (parseRelayJson(text) as V1Pod | null);
-		if (
-			value?.apiVersion !== "v1" ||
-			value.kind !== "Pod" ||
-			value.metadata?.name !== name ||
-			value.metadata?.namespace !== namespace
-		)
-			throw new Error("invalid pod response");
-		return value;
-	}
+
 	return {
 		async create(body) {
-			return requirePod(await call(pods, "POST", body));
+			return requirePod(await call(pods, "POST", body), name);
 		},
-		async read() {
-			const text = await call(pod);
-			return text === null ? null : requirePod(text);
-		},
+		...namedPodReader(config),
 		async remove(uid) {
 			await call(pod, "DELETE", {
 				apiVersion: "v1",
@@ -120,10 +132,10 @@ export function workerApi(
 			});
 		},
 		async logs() {
-			return (await call(`${pod}/log?container=agent&limitBytes=65536`)) ?? "";
+			return call(`${pod}/log?container=agent&limitBytes=65536`);
 		},
 		async metrics() {
-			return JSON.parse((await call(`/apis/metrics.k8s.io/v1beta1${path}/${name}`)) ?? "null");
+			return JSON.parse(await call(`/apis/metrics.k8s.io/v1beta1${path}/${name}`));
 		},
 	};
 }

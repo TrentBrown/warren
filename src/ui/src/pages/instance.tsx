@@ -270,7 +270,7 @@ function AdmissionSection({ facts }: { facts: InstanceFactsResponse | undefined 
 type FactsProps = { facts: InstanceFactsResponse | undefined; updated: number; error: boolean };
 function FactsRail({ facts, updated, error }: FactsProps) {
 	const client = useQueryClient();
-	const report = useWorkerHealth(error ? undefined : facts?.relay, updated);
+	const report = useWorkerHealth(error ? undefined : facts, updated);
 	const [open, setOpen] = useState<boolean>();
 	const expanded = open ?? report?.mode !== "disabled";
 	return (

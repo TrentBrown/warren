@@ -45,10 +45,11 @@ export function instanceFactsHandler(
 		});
 		const spectator = isPublicOnly(ctx.actor);
 		const operator = !spectator && ctx.authenticatedOperator;
-		const snapshot = operator ? await deps.remoteWorker?.snapshot() : undefined;
+		const snapshot = operator && !deps.rehearsal ? await deps.remoteWorker?.snapshot() : undefined;
 		const remoteFixture = snapshot?.remoteFixture;
 		const relay = operator
-			? (snapshot?.relay ??
+			? (deps.rehearsal?.() ??
+				snapshot?.relay ??
 				basicReport(
 					"disabled",
 					!!(await deps.repos.runs.pendingWorker()),

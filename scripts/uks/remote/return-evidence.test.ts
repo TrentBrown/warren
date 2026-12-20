@@ -1,186 +1,96 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { secureRequest } from "../../../src/runtime/remote/https.ts";
 import {
-	RELAY_FRESHNESS_MS,
-	RELAY_REASONS,
-	type RelayReport,
-	safeRelayReport,
-} from "../../../src/core/wire.ts";
-import { createRepos } from "../../../src/db/repos/index.ts";
-import { withDb } from "../../../src/db/testing.ts";
-import { RunEventBroker } from "../../../src/runs/events.ts";
-import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
-import { relayConfig } from "../../../src/runtime/remote/profile.ts";
-import { RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
-import { ExternalApi, values } from "../../synthetic-worker/test/external.ts";
-import { doctor, hostFixture } from "./host-fixture.ts";
+	callbackProxy,
+	receiveDiagnostic,
+	verifyReturn,
+} from "../../../src/runtime/remote/relay/callback.ts";
+import { channel, exchange, listen } from "../../../src/runtime/remote/relay/channel.ts";
+import { rehearsalStatus } from "../../../src/runtime/remote/relay/evidence.ts";
+import { tlsFixture } from "../../synthetic-worker/test/external.ts";
+import { hostFixture } from "./host-fixture.ts";
 
-function path(report: RelayReport, id: string) {
-	const row = report.paths.find((p) => p.id === id);
-	if (!row) throw Error("Missing check");
-	return row;
-}
+test("a pinned disposable return must reach Warren and never establishes worker evidence", async () => {
+	using f = hostFixture();
+	const tls = tlsFixture(f.root);
+	const c = channel("callback", f.link, f.config.callbackKey, join(f.root, "return"));
+	const receiver = await listen(c, async (input) => receiveDiagnostic(f.config, input));
+	const proxy = callbackProxy(c);
+	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, tls, fetch: proxy });
+	const send = (path: string, token: string) =>
+		secureRequest(server.url.origin + path, tls.cert, token, "GET");
+	const status = rehearsalStatus(f.config);
+	try {
+		const captured: Awaited<ReturnType<typeof send>>[] = [];
+		await verifyReturn(f.config, async (path, token) => {
+			const result = await send(path, token);
+			captured.push(result);
+			expect(result.text).not.toContain(token);
+			return result;
+		});
+		expect(captured).toHaveLength(1);
+		expect(status().paths.filter((p) => p.state === "healthy")).toEqual([]);
+		f.issue(f.good());
+		expect(status().paths.find((p) => p.id === "fixture")?.state).toBe("healthy");
+		expect(status().paths.find((p) => p.id === "callback")?.state).toBe("unverified");
+		expect(status().dispatch.allowed).toBe(false);
+		const replay = captured[0];
+		if (!replay) throw new Error("Missing response");
+		await expect(verifyReturn(f.config, async () => replay)).rejects.toThrow();
+		await expect(
+			verifyReturn(f.config, async (_path, token) => ({
+				status: 200,
+				validUtf8: true,
+				text: JSON.stringify({ answer: token.split(".")[1] }),
+			})),
+		).rejects.toThrow();
+		await expect(
+			verifyReturn({ ...f.config, diagnosticKey: f.config.callbackKey }, send),
+		).rejects.toThrow();
+		await expect(
+			verifyReturn({ ...f.config, link: { ...f.link, session: crypto.randomUUID() } }, send),
+		).rejects.toThrow();
+		await expect(
+			verifyReturn(f.config, (path, token) =>
+				secureRequest(server.url.origin + path, f.direct.apiCa, token, "GET"),
+			),
+		).rejects.toThrow();
+		await expect(
+			verifyReturn({ ...f.config, link: { ...f.link, expiresAt: 1 } }, send),
+		).rejects.toThrow();
+		for (const op of ["inbox", "finalize-intent", "finalize-result"]) {
+			const token = `wrs1.${f.link.contract.runId}.${"a".repeat(64)}`;
+			expect((await send(`/runs/${f.link.contract.runId}/${op}`, token)).status).toBe(403);
+			await expect(exchange(c, { route: op, token })).rejects.toThrow();
+		}
+		for (const path of ["/instance", "/diagnostic-return?extra=1", "/diagnostic-return"]) {
+			expect((await send(path, "not-a-proof")).status).toBe(403);
+		}
+		expect(
+			(
+				await proxy(
+					new Request("https://fixture.invalid/diagnostic-return", { method: "POST", body: "bad" }),
+				)
+			).status,
+		).toBe(403);
+	} finally {
+		await receiver.stop();
+		await server.stop(true);
+	}
+	await expect(verifyReturn(f.config, send)).rejects.toThrow();
+});
 
-async function refused(root: string, report: RelayReport) {
-	const server = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		fetch: () => Response.json({ relay: report }),
+test("a stalled authenticated channel cannot report a successful reply", async () => {
+	using f = hostFixture();
+	const c = channel("callback", f.link, f.config.callbackKey, join(f.root, "stall"));
+	const server = await listen(c, async () => {
+		await Bun.sleep(80);
+		return { ok: true };
 	});
 	try {
-		const result = await doctor(root, server.url.origin, "test-only");
-		expect(result.code).toBe(1);
-		expect(result.out).toContain("permission unknown");
+		await expect(exchange(c, { op: "read" }, 20)).rejects.toThrow("unavailable");
 	} finally {
-		server.stop(true);
+		await server.stop();
 	}
-}
-
-describe("relay observation order", () => {
-	function conflict(f: ReturnType<typeof hostFixture>, offset: number) {
-		const link = { ...f.link, cloud: true };
-		const first = Date.now() - 20000;
-		let now = first;
-		const gate = new RelayGate(relayConfig({ ...f.profile, link }, f.profilePath), () => now);
-		now += 20000;
-		f.issue(
-			{
-				...f.good(now - 5000),
-				cloud: { at: first, result: "identity" },
-				fixture: { at: first + offset, result: "failed" },
-			},
-			link,
-		);
-		const report = gate.report(false, false);
-		expect(safeRelayReport(report)).toEqual(report);
-		expect(report.dispatch.allowed).toBe(offset < 0);
-		if (offset < 0) return report;
-		const row = path(report, "fixture");
-		row.state = "stale";
-		row.reason = RELAY_REASONS.stale;
-		f.issue(f.good(now - 5000), link);
-		report.dispatch = gate.report(false, false).dispatch;
-		expect(report.dispatch.allowed).toBe(true);
-		return report;
-	}
-	test.each([0, 10000])("rejects stale checks %d ms after a current failure", (offset) => {
-		using f = hostFixture();
-		expect(safeRelayReport(conflict(f, offset))).toBeUndefined();
-	});
-	test("preserves older stale returns and allows unrelated account failure", () => {
-		using f = hostFixture();
-		expect(safeRelayReport(conflict(f, -1))?.dispatch.allowed).toBe(true);
-	});
-	test("doctor rejects a stale return newer than an account failure", async () => {
-		using f = hostFixture();
-		await refused(f.root, conflict(f, 10000));
-	});
-});
-
-describe("worker callback evidence", () => {
-	test("refuses dispatch before insertion even after an allowed read", async () => {
-		using f = hostFixture();
-		await using db = await withDb();
-		const repos = createRepos(db.db);
-		const api = new ExternalApi();
-		const worker = new RemoteWorker(f.config, repos, new RunEventBroker(), api);
-		const pass = f.good();
-		f.issue({ ...pass, fixture: pass.api });
-		expect(await worker.availableId()).toBe(worker.id);
-		f.issue({ ...pass, callback: pass.api });
-		await expect(worker.dispatch(worker.id)).rejects.toThrow("locked");
-		expect(await repos.runs.get(worker.id)).toBeNull();
-		expect(api.created).toBe(0);
-		expect(await worker.availableId()).toBeUndefined();
-		const report = await worker.status();
-		expect(report.dispatch.allowed).toBe(false);
-		expect(path(report, "callback")).toMatchObject({
-			state: "failed",
-			reason: RELAY_REASONS.inconsistent,
-		});
-		expect(safeRelayReport(report)).toEqual(report);
-	});
-	test("withholds creation when impossible success appears after insertion", async () => {
-		using f = hostFixture();
-		await using db = await withDb();
-		const repos = createRepos(db.db);
-		const api = new ExternalApi();
-		const worker = new RemoteWorker(f.config, repos, new RunEventBroker(), api);
-		f.issue(f.good());
-		const insert = repos.runs.create.bind(repos.runs);
-		repos.runs.create = async (input) => {
-			const row = await insert(input);
-			f.issue({ ...f.good(), callback: f.good().api });
-			return row;
-		};
-		expect((await worker.dispatch(worker.id)).state).toBe("queued");
-		expect(api.created).toBe(0);
-		expect(path(await worker.status(), "callback").state).toBe("failed");
-	});
-	test("preserves authenticated returns for a matching pinned worker", async () => {
-		using f = hostFixture();
-		await using db = await withDb();
-		const api = new ExternalApi();
-		const worker = new RemoteWorker(f.config, createRepos(db.db), new RunEventBroker(), api);
-		f.issue(f.good());
-		const row = await worker.dispatch(worker.id);
-		const token = values(api.current?.spec?.containers[0]).WARREN_API_TOKEN ?? "";
-		await worker.callback(token, "inbox");
-		f.issue({ ...f.good(), callback: f.good().api });
-		const report = await worker.status();
-		expect(report.dispatch.allowed).toBe(false);
-		expect(path(report, "callback").state).toBe("healthy");
-		expect(safeRelayReport(report)).toEqual(report);
-		if (row.createdAt === null) throw new Error("Missing run creation time");
-		f.issue({ ...f.good(), callback: f.good(row.createdAt - 1).api });
-		expect(path(await worker.status(), "callback").state).toBe("failed");
-	});
-});
-
-describe("unused relay grant", () => {
-	test.each(["healthy", "stale", "history"] as const)(
-		"rejects %s callback success before any worker",
-		(kind) => {
-			using f = hostFixture();
-			const now = Date.now();
-			const gate = new RelayGate(f.config, () => now);
-			const pass = f.good(now);
-			f.issue(pass);
-			const open = gate.report(false, false);
-			const at = kind === "healthy" ? now : now - 1;
-			const observation =
-				kind === "history" ? { at, result: "failed", lastSuccess: at - 1 } : f.good(at).api;
-			f.issue({ ...pass, callback: observation });
-			expect(gate.report(false, false).dispatch.allowed).toBe(false);
-			expect(() => gate.deadline()).toThrow("locked");
-			expect(path(gate.report(true, false), "callback").lastSuccess).toBeNull();
-			const row = path(open, "callback");
-			const state = kind === "healthy" ? "healthy" : "stale";
-			Object.assign(row, {
-				state,
-				reason: RELAY_REASONS[state],
-				checkedAt: at,
-				lastSuccess: kind === "history" ? at - 1 : at,
-				freshUntil: at + RELAY_FRESHNESS_MS,
-			});
-			expect(safeRelayReport(open)).toBeUndefined();
-		},
-	);
-	test("doctor refuses a successful worker callback on an unused grant", async () => {
-		using f = hostFixture();
-		const now = Date.now();
-		const gate = new RelayGate(f.config, () => now);
-		const pass = f.good(now);
-		f.issue({ ...pass, fixture: pass.api });
-		const report = gate.report(false, false);
-		expect(report.dispatch.allowed).toBe(true);
-		const row = path(report, "callback");
-		Object.assign(row, {
-			state: "healthy",
-			reason: RELAY_REASONS.healthy,
-			checkedAt: now,
-			lastSuccess: now,
-			freshUntil: now + RELAY_FRESHNESS_MS,
-		});
-		await refused(f.root, report);
-	});
 });

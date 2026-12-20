@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
-import type { RelayReport } from "../../src/core/wire.ts";
+import { RELAY_REASONS, type RelayReport } from "../../src/core/wire.ts";
 import { harnessCases, openCase } from "./harness.ts";
 import { healthSamples } from "./worker-health-fixture.ts";
 
@@ -14,7 +14,14 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 			page,
 		}) => {
 			const now = Date.now();
-			const { scenarios, badScope, rejected, expired, contradictory, future } = healthSamples(now);
+			const {
+				valid: scenarios,
+				badScope,
+				rejected,
+				expired,
+				contradictory,
+				future,
+			} = healthSamples(now);
 			let relay: RelayReport | undefined = scenarios[0];
 			let requests = 0;
 			let partial = false;
@@ -26,7 +33,13 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 					req.headers.authorization !== "Bearer fixture-secret"
 				)
 					res.writeHead(403);
-				res.end(JSON.stringify({ relay: partial ? undefined : relay, private: "private-marker" }));
+				res.end(
+					JSON.stringify({
+						runtime: "local",
+						relay: partial ? undefined : relay,
+						private: "private-marker",
+					}),
+				);
 			});
 			await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 			try {
@@ -54,6 +67,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 						response,
 						json: {
 							...(await response.json()),
+							runtime: "local",
 							relay: partial ? undefined : relay,
 							remoteFixture: relay.dispatch.allowed ? "run_0123456789ab" : undefined,
 							private: "private-marker",
@@ -78,13 +92,13 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 						await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
 					).toBe(true);
 				}
-				await expect(page.getByText("Dispatch allowed")).toBeVisible();
+				await expect(page.getByText("Dispatch locked")).toBeVisible();
 				const dispatch = page.getByRole("button", { name: "Run Kubernetes fixture" });
 				await page.evaluate(() => {
 					location.hash = "#/dispatch";
 				});
-				await expect(dispatch).toBeVisible();
-				await expect(page.getByText(/Submit once/)).toBeVisible();
+				await expect(dispatch).toHaveCount(0);
+				await expect(page.getByText(/Submit once/)).toHaveCount(0);
 				const invalid = [
 					rejected,
 					badScope,
@@ -112,7 +126,7 @@ for (const c of cases.filter((x) => x.page.id === "instance")) {
 					partial = false;
 					relay = scenarios.at(-1);
 					await page.reload();
-					await expect(dispatch).toBeVisible();
+					await expect(dispatch).toHaveCount(0);
 				}
 				expect(requests).toBe(scenarios.length + invalid.length);
 			} finally {
@@ -145,7 +159,12 @@ test("worker status discards oversized, private failure and stalled responses", 
 		const response = await route.fetch();
 		await route.fulfill({
 			response,
-			json: { ...(await response.json()), relay, private: "private-marker".repeat(6000) },
+			json: {
+				...(await response.json()),
+				runtime: "local",
+				relay,
+				private: "private-marker".repeat(6000),
+			},
 		});
 	});
 	await openCase(page, c, fixture);
@@ -170,9 +189,7 @@ test("worker status discards oversized, private failure and stalled responses", 
 	await expect(page.getByRole("button", { name: "Workers · disabled" })).toBeVisible();
 });
 
-test("worker status expires advisory checks without withdrawing a valid grant", async ({
-	page,
-}) => {
+test("worker status expires advisory checks while rehearsal remains locked", async ({ page }) => {
 	const c = cases.find((c) => c.page.id === "instance");
 	if (!c) throw Error("Missing instance case");
 	const { optional } = healthSamples(fixture.frozenNowMs);
@@ -181,16 +198,68 @@ test("worker status expires advisory checks without withdrawing a valid grant", 
 		const response = await route.fetch();
 		await route.fulfill({
 			response,
-			json: { ...(await response.json()), relay: optional, remoteFixture: "run_0123456789ab" },
+			json: {
+				...(await response.json()),
+				runtime: "local",
+				relay: optional,
+				remoteFixture: "run_0123456789ab",
+			},
 		});
 	});
 	await openCase(page, c, fixture);
 	await expect(page.getByText("UpCloud account · healthy")).toBeVisible();
 	await page.clock.setFixedTime(fixture.frozenNowMs + 1500);
 	await expect(page.getByText("UpCloud account · stale")).toBeVisible();
-	await expect(page.getByText("Dispatch allowed")).toBeVisible();
+	await expect(page.getByText("Dispatch locked")).toBeVisible();
 	await page.evaluate(() => {
 		location.hash = "#/dispatch";
 	});
-	await expect(page.getByRole("button", { name: "Run Kubernetes fixture" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Run Kubernetes fixture" })).toHaveCount(0);
+});
+
+test("ordinary API loss expires at five minutes between polls and only a fresh read restores status", async ({
+	page,
+}) => {
+	const sample = cases.find((c) => c.page.id === "instance");
+	if (!sample) throw Error("Missing instance case");
+	const now = fixture.frozenNowMs;
+	const relay = healthSamples(now).valid.find((r) =>
+		r.paths.some((p) => p.id === "api" && p.state === "failed"),
+	);
+	const api = relay?.paths.find((p) => p.id === "api");
+	if (!relay || !api) throw Error("Missing failed API path");
+	Object.assign(api, {
+		checkedAt: now - 299000,
+		lastSuccess: now - 300000,
+		freshUntil: now + 1000,
+		reason: RELAY_REASONS.lost,
+	});
+	let reads = 0;
+	let recovered = false;
+	await page.route("**/instance", async (route) => {
+		if (route.request().isNavigationRequest()) return route.continue();
+		reads++;
+		const response = await route.fetch();
+		await route.fulfill({
+			response,
+			json: {
+				...(await response.json()),
+				runtime: "local",
+				relay: recovered ? healthSamples(now + 1000).valid.at(-1) : relay,
+			},
+		});
+	});
+	await openCase(page, sample, fixture);
+	await expect(page.getByText("Kubernetes API · failed")).toBeVisible();
+	const count = reads;
+	await page.clock.setFixedTime(now + 1000);
+	await expect(page.getByText("Kubernetes API · stale")).toBeVisible();
+	await expect(page.getByText("Dispatch locked")).toBeVisible();
+	expect(reads).toBe(count);
+	recovered = true;
+	await page.reload();
+	await expect(page.getByText("Kubernetes API · healthy")).toBeVisible();
+	await expect(page.getByText("Worker callback · unverified")).toBeVisible();
+	await expect(page.getByText("Dispatch locked")).toBeVisible();
+	expect(reads).toBeGreaterThan(count);
 });

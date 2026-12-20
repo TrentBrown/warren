@@ -5,7 +5,7 @@ import { inputJson, type RelayConfig, scope } from "../profile.ts";
 
 const check = z
 	.strictObject({
-		at: z.int().positive(),
+		at: z.int().positive().max(8639999999699999),
 		result: z.enum(["healthy", "failed", "identity", "lost"]),
 		lastSuccess: z.int().positive().optional(),
 	})
@@ -13,7 +13,7 @@ const check = z
 export const checks = Object.keys(RELAY_CHECKS) as RelayCheck[];
 const evidence = z.strictObject({
 	scope: z.string().regex(/^[0-9a-f]{64}$/),
-	checks: z.partialRecord(z.enum(checks), check),
+	checks: z.partialRecord(z.enum(checks.filter((id) => id !== "callback")), check),
 });
 export type Observation = z.infer<typeof check>;
 export type Evidence = z.infer<typeof evidence>;

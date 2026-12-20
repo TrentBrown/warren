@@ -1,4 +1,6 @@
-# Isolate a single external worker on the operator host
+# Rehearse an isolated, read-only relay
+
+**Relay dispatch is always disabled.** Neither a successful read nor a diagnostic return opens a grant. The relay has no worker controller or run signing key.
 
 This is an offline installation plan for a separately approved Linux rehearsal. Keep Warren, the database, console and ordinary local jobs on the existing host. Keep the ordinary listener private. Leave `WARREN_REMOTE_WORKER_PROFILE` unset to disable external workers. The [direct profile](external-worker.md) remains available for direct routes only. Never put the [SSH relay](external-relay.md) in Warren's network namespace.
 
@@ -15,7 +17,7 @@ Both read the operator projection from `GET /instance`. The CLI accepts HTTPS or
 
 | Exit | Meaning |
 |---|---|
-| 0 | Dispatch was permitted at the recorded time |
+| 0 | A direct profile permitted a submission at the recorded time |
 | 1 | Locked, disabled or unusable status |
 | 2 | Usage error |
 | 3 | Connection, response or configuration error |
@@ -25,7 +27,7 @@ The default and `--output ndjson` print one compact status object. Use `--output
 
 On exit 4, check which credential the CLI used. An exported `WARREN_API_TOKEN` overrides the saved login. Correct it or unset it to use the saved login. For a missing or rejected saved token, run `warren login`. The diagnostic omits token values and file paths.
 
-The preflight, disposable callback and worker callback rows identify the configured node even when evidence is missing or invalid. This identifies the intended scope only. Disabled paths are unused. Unconfigured means no setup or record. Unverified means no observation, including the worker callback before a worker returns. Stale evidence has aged out or been invalidated. Healthy means the named check passed within its scope. A failed check may still show an earlier success. A connected tunnel, a successful API read and optional UpCloud access each answer different questions. None independently opens dispatch. A disposable callback proves only that diagnostic path on the indicated node. Direct mode reports the direct grant and makes no relay health claims. A direct report with relay observations is inconsistent and leaves permission unknown. If Warren returns an existing run while direct dispatch is locked, use **View existing run** to inspect it without submitting another request.
+The disposable callback and worker callback rows identify the configured node even when evidence is missing or invalid. This identifies the intended scope only. Disabled paths are unused. Unconfigured means no setup or record. Unverified means no observation, including the worker callback throughout rehearsal. Stale evidence has aged out or been invalidated. Healthy means the named check passed within its scope. A failed check may still show an earlier success. A connected tunnel, a successful API read and optional UpCloud access each answer different questions. None opens relay dispatch. A disposable callback proves only that diagnostic path on the indicated node. Direct mode reports the direct grant and makes no relay health claims. A direct report with relay observations is inconsistent and leaves permission unknown. If Warren returns an existing run while direct dispatch is locked, use **View existing run** to inspect it without submitting another request.
 
 ## Stage without activation
 
@@ -46,8 +48,8 @@ The renderer takes only a strict JSON link object. Keep even these non-secret si
 | `apiIp`, `apiPort`, `apiCa` | Kubernetes Service IP, 16443 and its distinct PEM root |
 | `peer`, `podIp`, `backend` | Tagged peer IPv4, actual single ready relay pod IPv4 and pod UID as UUID |
 | `hostPin`, `policy` | Lowercase SHA-256 hex of the decoded SSH host public key blob and of the reviewed effective policy bundle. Include host rules, grants and cluster restrictions in that bundle |
-| `session`, `node` | Fresh UUID per connection and private mapping of the qualified worker node to an integer from 1 through 9999 |
-| `access`, `expiresAt` | `read` for a named read only or `fixture` for the scoped synthetic controller. Use a Unix millisecond deadline no later than credential expiry |
+| `session`, `node` | Fresh UUID per connection and private mapping of the intended diagnostic node to an integer from 1 through 9999 |
+| `access`, `expiresAt` | Only `read` is accepted. Use a Unix millisecond deadline no later than credential expiry |
 | `cloud` | Boolean indicating whether an independent optional UpCloud check is configured. No account credential goes to Warren or a service |
 
 ## Install only after separate authorization
@@ -62,15 +64,19 @@ The renderer takes only a strict JSON link object. Keep even these non-secret si
 | Identity | Contents and authority |
 |---|---|
 | Forwarder 61031 | `/usr/bin/ssh` and only [the client key and pinned known_hosts](external-relay.md#before-a-separately-approved-transport-rehearsal) inside its root. Verify the pin against the link. Only peer TCP 2222 and callback alias TCP 8443 outbound. Only API alias TCP 16443 for the local forward |
-| API 61032 | Pinned Bun at `/usr/bin/bun`, staged `/service.js` and strict `/etc/warren-relay/service.json` containing `role` set to `api`, `link`, `apiKey` and short-lived `apiToken`. Only API alias TCP 16443 outbound. Validate the API IP SAN and CA. Require named read-only RBAC during read rehearsal |
+| API 61032 | Pinned Bun at `/usr/bin/bun`, staged `/service.js` and strict `/etc/warren-relay/service.json` containing `role` set to `api`, `link`, `apiKey` and short-lived `apiToken`. Only API alias TCP 16443 outbound. Validate the API IP SAN and CA. Limit Kubernetes RBAC to get on exactly the named pod in the fixed namespace |
 | Callback 61033 | Same executable layout in its own root. Its service JSON contains only `role` set to `callback`, `link`, `callbackKey`, `cert` and `key`. Use an unexpired PEM leaf directly signed by the callback CA with the callback IP SAN and matching private key. Only callback alias TCP 8443 inbound. No new outbound IP connections |
-| Warren | Strict private JSON at `WARREN_REMOTE_WORKER_PROFILE` with only `mode` set to `relay`, `link`, `apiKey`, `callbackKey`, `signingKey` and `admit` set to false. Only Warren has the run signing key and database |
+| Warren | Strict private JSON at `WARREN_REMOTE_WORKER_PROFILE` with only `mode` set to `relay`, `link`, `apiKey`, `callbackKey`, and `diagnosticKey`. Warren alone has the database. The server rejects `admit`, `signingKey` and worker-capable relay profiles |
 
-Each Unix connection authenticates both endpoints with fresh challenges, the role key, link digest and run. Only one bounded operation is accepted. The API role constructs the fixed pod and handles named reads, telemetry and UID-conditional removal. The callback role accepts inbox, finalize intent and finalize result. Warren rechecks the run bearer, attempt, live identity and state. The SSH process has neither socket.
+Each Unix connection authenticates both endpoints with fresh challenges, the role key, link digest and reserved run ID. The ID selects a fixed name and grants no worker authority. Each exchange carries one bounded operation. The SSH process has neither socket. The API service accepts only a named read and returns a presence flag. The callback accepts only an authenticated diagnostic challenge. It has no inbox or finalization routes.
 
-## Verify a named read before the first worker
+## Verify the two paths separately
 
-Only with separate authorization, run the following one-shot check as the Warren identity from the trusted release tree with its protected profile selected. Keep admission closed. Start with `access` set to `read`. Repeat with the scoped fixture identity after a separately approved profile change. This check is independent of doctor, polling and worker history.
+These exercises require separate authorization for the selected environment. The normal console and doctor never run them. First confirm that all three services, the verifier and Warren use the same current link. Verify the actual identity, session, backend and node independently. Do not use an operator API token for either exercise.
+
+### Named read
+
+As the Warren identity in the trusted release tree, select the private rehearsal profile through the environment.
 
 ```sh
 bun --no-env-file scripts/uks/remote/verify-api.ts
@@ -78,17 +84,17 @@ bun --no-env-file scripts/uks/remote/verify-api.ts
 
 The command accepts no arguments. It reads the selected relay profile, authenticates the fixed API socket, and requests one GET of the contract's pod through the isolated client with a 6.5 second channel limit. The API service enforces TLS and validates the named response. No credentials, pod contents or targets are printed. Exit zero with the named NotFound message qualifies only the read. A verified existing pod also exits zero but requires investigation and reconciliation. Failure exits one and leaves the path unverified. Never infer that an uncertain creation did not occur. Check the active session, scope, credential and observation time independently before recording anything. No evidence or admission setting is changed by this command.
 
-## Qualify the first return path independently
+### Disposable return
 
-Keep production admission closed. This step requires a separately authorized equivalent test environment and an independent verifier supplied by the site. Warren does not provide a live verifier or start this test. If there is no approved verifier or the environment cannot establish equivalence, leave `preflight` absent. A disposable HTTP response, including a refusal from the real callback listener, cannot qualify the worker path.
+Use an independently controlled diagnostic client on the intended return path. Verify its network restrictions, placement and callback Service mapping separately. The offline fixture does not authorize launching a pod or changing cluster policy. Provide only a private JSON object with the same public `link` and the matching `diagnosticKey` over protected standard input. Keep the key out of the relay services, arguments, shell history, logs and exports. Do not give the client a Warren profile, kubeconfig, run bearer or channel key.
 
-1. The issuer records the current renderer scope, session UUID, backend UID, worker image digests, node number and the private mapping to the actual node UID. Verify the live peer, pin and single selected backend. Generate a fresh, single-use challenge for just this session and node with a deadline shorter than the evidence window. Keep the challenge, mapping and audit records private.
-2. In the equivalent environment, have the independent verifier operate a test-only callback receiver in the equivalent isolated callback role and an isolated test inbox behind the authenticated local channel. Use the reviewed callback code, certificate policy, Service identity, transport topology and effective policy of the intended path. Give the test inbox only its own short-lived, challenge-bound test identity. It must accept a single authenticated inbox request and return a signed receipt. Keep production Warren, its sockets, database, run bearers and signing keys outside this test. Never add a test route to the production listener.
-3. Independently compare effective admission, worker and relay labels, service accounts, scheduling constraints, node UID, image digests, network policies, translation, peer restrictions, trust and host sandbox against the selected environment. Record all differences. Only isolated test identities and the test inbox may substitute for their production counterparts. Require a verified mapping to the current session, backend and policy digest. Reject an unverified substitute, a different node or a topology change.
-4. Under that separate authorization, run the approved equivalent worker client on the selected node with the same restrictions. Authenticate the callback IP SAN and chain, then make the single inbox request with the verifier's challenge-bound test bearer. Verify that the independent inbox authenticated the correct role and bearer and that the client received the matching signed receipt over the return path. Verify refusal for a wrong identity and a repeated challenge. The verifier attests the challenge, observed node UID, equivalent policy, original scope, session, backend and completion time with its own trusted signing identity.
-5. The issuer independently validates the attestation and receipt against the pinned verifier identity, current scope, node mapping and unused challenge. Recheck that the original session and backend stayed unchanged throughout. Retire the test identity and remove only the test resources. Record `preflight` as healthy at the observed completion time only after all checks pass. On failure record the failed observation and keep admission locked. Leave `callback` unverified until the actual worker authenticates. Repeat for any new session, node, policy or expired observation.
+```sh
+bun --no-env-file scripts/uks/remote/verify-return.ts < "$PRIVATE_DIAGNOSTIC_INPUT"
+```
 
-## Issue and revoke evidence
+The client uses the configured Service address, callback CA and port 8443. It sends one authenticated GET to `/diagnostic-return` with a fresh random challenge. The TLS service forwards the proof over its authenticated socket. Warren verifies the request and authenticates the answer under a separate reply label. The client verifies that answer for this challenge and link. Neither a TLS echo nor an old answer qualifies. The local channel times out after three seconds and the client after five. Exit zero proves only this disposable exchange. Exit one leaves it unverified. The exercise issues no token and records no observation. Rotate the independent diagnostic key after the rehearsal and replace the session on credential changes.
+
+## Record and expire evidence
 
 A trusted operator outside the services owns the profile directory and records independent observations. Warren reads a regular file named by appending `.evidence` to the profile path. Use root ownership with a Warren-only read group and mode 0640 or server ownership and 0600. Deny writes by services or jobs. Atomically rename a complete file from the protected directory. No symlinks, additional fields, duplicate keys or files over 16 KiB. Example shape with deliberately incomplete, expired evidence follows. Substitute the renderer's exact `scope` and actual observations only.
 
@@ -102,19 +108,15 @@ Record each check as `at` in Unix milliseconds and `result` of `healthy`, `faile
 - **overlay** — Independently verify effective peer ownership, single direction, port and absence of additive grants, advertised routes or public exposure.
 - **cluster** — Complete the [cluster checks](external-relay.md#before-a-separately-approved-transport-rehearsal) and [worker prerequisites](external-worker.md#qualification-still-pending), including effective admission, exact RBAC, storage, CNI denials, Service and backend ownership. Constrain scheduling to the verified environment. If that cannot be enforced, stay locked.
 - **relay** and **api** — Verify the current pinned SSH connection and independently perform an authenticated named read through the isolated API client. Validate wrong-pin, wrong-CA and loss handling. A listener alone proves neither.
-- **fixture**, **preflight** and **callback** — Keep disposable diagnostic returns separate. Independently verify the equivalent worker environment on the selected node, with the same effective identities, network restrictions, Service, TLS and authenticated return path, before recording preflight. A generic disposable return cannot substitute. Record worker callback success only after an actual authenticated return for this run.
-- **cloud** — Record account access independently if configured. Failure is informational.
+- **fixture** — Record only an independently verified disposable return on the scoped node. A worker callback remains unverified. Never supply `callback`, `preflight` or a grant.
+- **cloud** — Record an independent optional account check only when configured. Do not add cloud credentials to the controller or relay services.
 
-Only current healthy host, overlay, cluster, relay, API and preflight observations, no current failed return check, unexpired fixture access and a separately authorized `admit: true` can open a new grant. Before the first dispatch, a worker callback success, even a previous success on a stale or failed observation, contradicts the unused run ID and blocks submission. Only a matching run with a recorded pod identity can report a worker callback success. Its timestamp must fall between run creation and the earlier of run completion or confirmed pod removal, including those boundaries. This also applies to retained successes. A disposable return remains independent of worker authentication. Reload after profile edits and issue new observations after startup. Evidence expires in five minutes or becomes unusable on scope change, restart or observed channel loss. After a confirmed API connection loss, repeat checks taken at or before the loss. The server rechecks before insert and before create. Pending work and a consumed run ID stay locked.
+Observations expire at age 300,000 ms. A restart invalidates older evidence. API success also expires at the configured credential deadline. A recorded session loss invalidates earlier path checks. A failed or stalled refresh discards current status. Obtain a new read after expiry. Do not redate old observations. Warren cannot detect a change the independent issuer has not reported.
 
-Continue rechecking and renewing the recovery observations throughout the worker lifetime, including callbacks, finalization and cleanup. If proof expires, Warren refuses the next protected operation. The synthetic worker requests inbox approval once. If that request fails, the worker exits before starting the child and the pod does not restart. Evidence renewal enables Warren to reconcile the original attempt and clean up its pod. It cannot resume an exited worker or restore a consumed grant. Never resubmit the run.
+## Loss and rollback
 
-If proof lapses during inspection, Warren can retain a verified UID or pod exit without marking the run as running. Requalify before relying on progress or attempting cleanup. A confirmed pod exit is retained across interrupted sampling and restart. If cancellation reports that exit, restore the same run and fresh proof so reconciliation can record the failure before removal. A submission withheld before transmission also consumes the row. Keep it blocked and follow the audit procedure for unresolved creation.
+On disconnect, suspect identity, changed topology or policy, revoke the record immediately. Stop the affected services and investigate without assuming a pod is absent. Preserve outstanding IDs, original profiles and evidence. Restore the matching direct profile to reconcile a direct run. Hold an unexpected legacy relay record for independent investigation. Do not replace, reap or retry it through this rehearsal.
 
-The issuer must revoke the record immediately on loss, restart, changed policy, identity, node or topology. Warren cannot detect unreported external changes. Close admission, rotate the session, verify the new link and pins, reload all endpoints and repeat checks. Do not reuse proof from the previous session. If these controls cannot be maintained, leave admission off.
+For a separately authorized restart, verify the old listeners are gone. Review the peer, backend, CAs, credential expiry and effective policies again. Generate a new session and scope, replace every copy of the link, and repeat the independent checks. There is no switch to enable relay dispatch. Worker authorization and recovery remain separate work in #63.
 
-## Recover and roll back
-
-After a disconnect or uncertain create, preserve the original row, attempt, signing key, contract, API address, port and trust. Do not switch modes or submit again. Restore the original profile with admission off and fixture access. Requalify changed transport, including new backend, peer, pin and session. Fresh host, overlay, cluster, relay and API proof permits reconciliation while dispatch stays locked. Follow [refusal and cleanup rules](external-worker.md#when-creation-fails). A missing response or an unknown UID cannot prove removal. Leave unresolved work blocked.
-
-After verified drain, UID cleanup and storage detach, revoke proof and stop callback, API and forwarder. Remove the profile from Warren's startup environment and restart it in ordinary mode. Stop the policy service, remove only owned socket entries, isolated namespace, units, roots and credentials, and reload the manager. Follow [transport rollback](external-relay.md#failure-and-rollback). Verify listeners and grants are gone, storage retained, local jobs unaffected and external dispatch disabled. Offline rollback only removes the disposable staging directory.
+To roll back, withdraw observations, stop the callback, API and forwarder, remove the optional profile from Warren's startup environment and restart with the original configuration. Verify that no role listener remains. Remove only the owned mounts, units, isolated namespace, credentials and site exceptions under change control. Preserve any unresolved records and storage. Confirm the console, database and local jobs remain available and external access is disabled or back on the verified direct configuration.

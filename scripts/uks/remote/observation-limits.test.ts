@@ -1,132 +1,105 @@
 import { expect, test } from "bun:test";
 import {
+	instanceRelay,
 	RELAY_FRESHNESS_MS,
 	RELAY_REASONS,
 	type RelayReport,
 	safeRelayReport,
 } from "../../../src/core/wire.ts";
-import { createRepos } from "../../../src/db/repos/index.ts";
-import { withDb } from "../../../src/db/testing.ts";
-import { RunEventBroker } from "../../../src/runs/events.ts";
-import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
-import { RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
-import { ExternalApi, values } from "../../synthetic-worker/test/external.ts";
+import { rehearsalStatus } from "../../../src/runtime/remote/relay/evidence.ts";
 import { doctor, hostFixture } from "./host-fixture.ts";
 
-function check(report: RelayReport, id: string) {
-	const path = report.paths.find((p) => p.id === id);
-	if (!path) throw Error("Missing relay check");
-	return path;
+function check(report: RelayReport | undefined, id: string) {
+	const row = report?.paths.find((p) => p.id === id);
+	if (!row) throw new Error("Missing path");
+	return row;
 }
-
-test.each(["terminal", "removed", "retained"] as const)(
-	"bounds authenticated callback success after worker is %s",
-	async (stage) => {
+test.each(["healthy", "failed", "lost", "identity"])(
+	"ordinary %s API observation expires before the next poll",
+	(result) => {
 		using f = hostFixture();
-		await using db = await withDb();
-		const repos = createRepos(db.db);
-		const api = new ExternalApi();
-		const worker = new RemoteWorker(f.config, repos, new RunEventBroker(), api);
-		f.issue(f.good());
-		await worker.dispatch(worker.id);
-		await worker.callback(values(api.current?.spec?.containers[0]).WARREN_API_TOKEN ?? "", "inbox");
-		const live = f.good().api;
-		await worker.cancel(worker.id);
-		if (stage !== "terminal") await worker.tick();
-		const row = await repos.runs.require(worker.id);
-		expect(row.state).toBe("cancelled");
-		expect(row.reapedAt === null).toBe(stage === "terminal");
-		const end = Date.parse(row.reapedAt ?? row.endedAt ?? "");
-		expect(end).toBeGreaterThanOrEqual(live.at);
-		f.issue({ ...f.good(), callback: live });
-		expect(check(await worker.status(), "callback").state).toBe("healthy");
-		// Advance past both millisecond boundaries even on fast local SQLite.
-		await Bun.sleep(5);
-		const now = Date.now();
-		expect(now - 1).toBeGreaterThan(end);
-		const callback =
-			stage === "retained" ? { at: now, result: "failed", lastSuccess: now - 1 } : f.good(now).api;
-		f.issue({ ...f.good(now), callback });
-		const report = await worker.status();
-		expect(report.dispatch.allowed).toBe(false);
-		expect(check(report, "callback")).toMatchObject({
-			state: "failed",
-			reason: RELAY_REASONS.inconsistent,
-			lastSuccess: null,
-			checkedAt: null,
-		});
-		expect(safeRelayReport(report)).toEqual(report);
+		let now = Date.now();
+		const status = rehearsalStatus(f.config, () => now);
+		f.issue({ ...f.good(now), api: { at: now, result } });
+		const original = status();
+		const state = result === "healthy" ? "healthy" : "failed";
+		for (const offset of [-1, 0, 1]) {
+			now = original.asOf + RELAY_FRESHNESS_MS + offset;
+			const expected = offset < 0 ? state : "stale";
+			expect(check(status(), "api").state).toBe(expected);
+			expect(check(safeRelayReport(original, now), "api").state).toBe(expected);
+			expect(status().dispatch).toEqual(original.dispatch);
+		}
+		f.issue(f.good(now));
+		expect(check(status(), "api").state).toBe("healthy");
+		expect(check(original, "api").state).toBe(state);
 	},
 );
-
-function interrupted(f: ReturnType<typeof hostFixture>) {
-	let now = Date.now() - 10000;
-	const gate = new RelayGate(f.config, () => now);
-	const before = f.good(now);
-	now += 8000;
-	f.issue({ ...before, api: f.good(now).api });
-	gate.lost();
-	now += 1000;
-	const report = gate.report(false, false);
-	expect(check(report, "api").reason).toBe(RELAY_REASONS.lost);
-	expect(check(report, "host").state).toBe("stale");
-	expect(safeRelayReport(report)).toEqual(report);
-	return report;
-}
-
-test.each([-1, 0, 1])("checks host observation %d ms relative to proven API loss", (offset) => {
+test("credential expiry caps cached API success and loss retires earlier checks", () => {
 	using f = hostFixture();
-	const report = interrupted(f);
-	const host = check(report, "host");
-	const at = (check(report, "api").checkedAt ?? 0) + offset;
-	host.checkedAt = host.lastSuccess = at;
-	host.freshUntil = at + RELAY_FRESHNESS_MS;
-	host.state = "healthy";
-	host.reason = RELAY_REASONS.healthy;
-	if (offset > 0) expect(safeRelayReport(report)).toEqual(report);
-	else expect(safeRelayReport(report)).toBeUndefined();
+	let now = Date.now();
+	const start = now;
+	const status = rehearsalStatus({ ...f.config, expiresAt: now + 50 }, () => now);
+	f.issue(f.good(now));
+	const original = status();
+	expect(check(original, "api").freshUntil).toBe(now + 50);
+	now += 10;
+	f.issue({ ...f.good(start), relay: { at: now, result: "lost" } });
+	expect(check(status(), "api").state).toBe("stale");
+	expect(check(status(), "relay").state).toBe("failed");
+	expect(safeRelayReport(status(), now)).toEqual(status());
+	now += 40;
+	expect(check(safeRelayReport(original, now), "api").state).toBe("stale");
+	expect(check(status(), "api").reason).toBe(RELAY_REASONS.expired);
+	expect(status().dispatch.allowed).toBe(false);
 });
-
-test("ordinary API failure without a proven cutoff preserves independent observations", () => {
+test("no stored or reported callback qualifies a worker, even after a healthy disposable return", async () => {
 	using f = hostFixture();
-	let now = Date.now() - 10000;
-	const gate = new RelayGate(f.config, () => now);
-	const earlier = f.good(now);
-	now += 5000;
-	f.issue({ ...earlier, api: { at: now, result: "lost", lastSuccess: now - 1000 } });
-	const report = gate.report(false, false);
-	expect(check(report, "host").state).toBe("healthy");
-	expect(safeRelayReport(report)).toEqual(report);
-});
-
-test("doctor rejects a failed observation still current across a confirmed loss", async () => {
-	using f = hostFixture();
-	const report = interrupted(f);
-	const relay = check(report, "relay");
-	relay.state = "failed";
-	relay.reason = RELAY_REASONS.failed;
-	relay.lastSuccess = null;
-	relay.checkedAt = report.asOf - 2000;
-	relay.freshUntil = relay.checkedAt + RELAY_FRESHNESS_MS;
+	const now = Date.now();
+	const status = rehearsalStatus(f.config, () => now);
+	const good = f.good(now);
+	f.issue(good);
+	const report = status();
+	expect(instanceRelay({ runtime: "local", relay: report }, now)).toEqual(report);
+	for (const runtime of [null, undefined, "k8s", "docker"])
+		expect(instanceRelay({ runtime, relay: report }, now)).toBeUndefined();
+	for (const patch of [
+		{ callback: good.api },
+		{ preflight: good.api },
+		{ api: { at: now + 1, result: "healthy" } },
+		{ api: { at: "bad", result: "healthy" } },
+	]) {
+		f.issue({ ...good, ...patch });
+		expect(check(status(), "api").state).toBe("failed");
+		expect(check(status(), "callback").state).toBe("unverified");
+	}
+	const worker = check(report, "callback");
+	Object.assign(worker, {
+		state: "healthy",
+		checkedAt: now,
+		lastSuccess: now,
+		freshUntil: now + RELAY_FRESHNESS_MS,
+		reason: RELAY_REASONS.healthy,
+	});
+	expect(safeRelayReport(report, now)).toBeUndefined();
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
-		fetch: () => Response.json({ relay: report }),
+		fetch: () => Response.json({ runtime: "local", relay: report }),
 	});
 	try {
-		const result = await doctor(f.root, server.url.origin, "test-only");
+		const result = await doctor(f.root, server.url.origin, "fixture");
 		expect(result.code).toBe(1);
 		expect(result.out).toContain("permission unknown");
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 	}
 });
-
 test.each(["checkedAt", "lastSuccess", "freshUntil", "asOf", "validUntil"])(
 	"rejects malformed %s without numeric coercion",
 	(field) => {
 		using f = hostFixture();
-		const report = interrupted(f);
+		const report = rehearsalStatus(f.config)();
 		const target =
 			field === "asOf" ? report : field === "validUntil" ? report.dispatch : check(report, "api");
 		Object.assign(target, { [field]: { toString: null } });

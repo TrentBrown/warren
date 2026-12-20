@@ -1,18 +1,13 @@
 import { expect, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-	RELAY_FRESHNESS_MS as freshness,
-	RELAY_REASONS,
-	type RelayReport,
-	safeRelayReport,
-} from "../../../src/core/wire.ts";
+import { type RelayReport, safeRelayReport } from "../../../src/core/wire.ts";
 import { createRepos } from "../../../src/db/repos/index.ts";
 import { withDb } from "../../../src/db/testing.ts";
 import { FakeProvider } from "../../../src/runtime/fake/fake-provider.ts";
 import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
 import { relayConfig } from "../../../src/runtime/remote/profile.ts";
-import { basicReport, RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
+import { basicReport, rehearsalStatus } from "../../../src/runtime/remote/relay/evidence.ts";
 import { bearerAuth, publicReadAuth } from "../../../src/server/auth.ts";
 import {
 	depsFor,
@@ -23,60 +18,10 @@ import { startServer } from "../../../src/server/server.ts";
 import { ExternalApi } from "../../synthetic-worker/test/external.ts";
 import { doctor, hostFixture } from "./host-fixture.ts";
 
-test("requires independent fresh evidence for admission and separates callback, cloud and transport", () => {
-	using f = hostFixture();
-	let now = Date.now();
-	const gate = new RelayGate(f.config, () => now);
-	const report = () => gate.report(false, false);
-	const state = (key: string) => report().paths.find((p) => p.id === key);
-	const pass = f.good(now);
-	expect(state("relay")?.state).toBe("unconfigured");
-	f.issue({ api: pass.api, relay: pass.relay });
-	expect(state("api")?.state).toBe("healthy");
-	expect(state("cloud")?.state).toBe("unconfigured");
-	expect(state("callback")?.state).toBe("unverified");
-	expect(report().dispatch.allowed).toBe(false);
-	f.issue({ ...pass, preflight: undefined, fixture: pass.api });
-	expect(state("fixture")).toMatchObject({ state: "healthy", scope: "Node 7", checkedAt: now });
-	expect(state("callback")?.state).toBe("unverified");
-	expect(report().dispatch.allowed).toBe(false);
-	for (const check of Object.keys(pass)) {
-		for (const replacement of [
-			undefined,
-			{ result: "healthy", at: now + 1 },
-			{ result: "identity", at: now, lastSuccess: now - 1 },
-			{ result: "lost", at: now },
-		]) {
-			f.issue({ ...pass, [check]: replacement });
-			expect(() => gate.deadline()).toThrow("locked");
-		}
-	}
-	f.issue({ ...pass, api: { result: "identity", at: now, lastSuccess: now - 1 } });
-	expect(state("api")).toMatchObject({ state: "failed", lastSuccess: now - 1 });
-	expect(state("relay")?.state).toBe("healthy");
-	f.issue(pass);
-	expect(gate.deadline()).toBe(now + freshness);
-	expect(report().dispatch.allowed).toBe(true);
-	now += freshness;
-	expect(state("host")?.state).toBe("stale");
-	expect(report().dispatch.allowed).toBe(false);
-	f.issue(f.good(now));
-	now++;
-	const restart = new RelayGate(f.config, () => now);
-	expect(restart.report(false, false).dispatch.allowed).toBe(false);
-	for (const change of [{ cloud: true }, { access: "read" }, { expiresAt: now }]) {
-		const config = relayConfig({ ...f.profile, link: { ...f.link, ...change } }, f.profilePath);
-		f.issue({ ...f.good(now), cloud: { result: "failed", at: now } }, config.link);
-		expect(new RelayGate(config, () => now).report(false, false).dispatch.allowed).toBe(
-			change.cloud === true,
-		);
-	}
-});
-
 test("invalidates changed scope, unprotected, ambiguous or malformed evidence", () => {
 	using f = hostFixture();
 	const now = Date.now();
-	const gate = new RelayGate(f.config, () => now);
+	const gate = rehearsalStatus(f.config, () => now);
 	for (const patch of [
 		{ peer: "100.64.0.3" },
 		{ policy: "1".repeat(64) },
@@ -87,7 +32,7 @@ test("invalidates changed scope, unprotected, ambiguous or malformed evidence", 
 		{ contract: { ...f.link.contract, base: "0".repeat(40) } },
 	]) {
 		f.issue(f.good(now), { ...f.link, ...patch });
-		expect(() => gate.deadline()).toThrow();
+		expect(gate().paths.find((p) => p.id === "api")?.state).toBe("failed");
 	}
 	f.issue(f.good(now));
 	const bytes = readFileSync(f.record, "utf8");
@@ -98,12 +43,12 @@ test("invalidates changed scope, unprotected, ambiguous or malformed evidence", 
 		" ".repeat(18000),
 	]) {
 		writeFileSync(f.record, invalid);
-		expect(() => gate.deadline()).toThrow();
-		expect(JSON.stringify(gate.report(false, false))).not.toContain("private-address");
+		expect(gate().paths.find((p) => p.id === "api")?.state).toBe("failed");
+		expect(JSON.stringify(gate())).not.toContain("private-address");
 	}
 	f.issue(f.good(now));
 	chmodSync(f.record, 0o666);
-	expect(() => gate.deadline()).toThrow();
+	expect(gate().paths.find((p) => p.id === "api")?.state).toBe("failed");
 });
 
 async function checkLines(
@@ -113,10 +58,10 @@ async function checkLines(
 	report: RelayReport,
 	outputs: string[],
 ) {
-	if (report.dispatch.allowed) {
+	if (!report.dispatch.allowed) {
 		for (const mode of ["default", "ndjson"] as const) {
 			const line = await doctor(root, url, token, mode);
-			expect(line.code).toBe(0);
+			expect(line.code).toBe(1);
 			expect(line.out.trim().split("\n")).toHaveLength(1);
 			expect(JSON.parse(line.out)).toEqual(report);
 			outputs.push(line.out, line.err);
@@ -133,10 +78,10 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 	const token = "operator-only-secret";
 	const { logger, lines } = makeRecordingLogger();
 	const now = Date.now();
-	const gate = new RelayGate(f.config, () => now);
-	const worker = new RemoteWorker(f.config, repos, deps.broker, api, undefined, gate);
+	const gate = rehearsalStatus(f.config, () => now);
+	const worker = new RemoteWorker(f.direct, repos, deps.broker, api);
 	const development = startServer(
-		{ ...deps, remoteWorker: worker },
+		{ ...deps, rehearsal: gate, remoteWorker: worker },
 		{ transport: { kind: "tcp", hostname: "127.0.0.1", port: 0 }, logger },
 	);
 	try {
@@ -148,7 +93,7 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 		await development.stop();
 	}
 	const server = startServer(
-		{ ...deps, remoteWorker: worker },
+		{ ...deps, rehearsal: gate, remoteWorker: worker },
 		{
 			transport: { kind: "tcp", hostname: "127.0.0.1", port: 0 },
 			logger,
@@ -165,15 +110,15 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 		const firstRead = await doctor(f.root, url, token);
 		expect(firstRead.code).toBe(1);
 		expect(JSON.parse(firstRead.out).data).toEqual(initial);
-		for (const id of ["preflight", "fixture", "callback"])
+		for (const id of ["fixture", "callback"])
 			expect(initial.paths.find((row) => row.id === id)).toMatchObject({
-				state: "unconfigured",
+				state: id === "callback" ? "unverified" : "unconfigured",
 				scope: "Node 7",
 			});
 		outputs.push(firstRead.out, firstRead.err);
 		for (const evidence of [
 			{},
-			{ ...f.good(now), preflight: undefined },
+			{ ...f.good(now), fixture: undefined },
 			{ ...f.good(now), api: { at: now, result: "identity", lastSuccess: now - 2 } },
 			f.good(now),
 		]) {
@@ -182,6 +127,7 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 			const result = await facts();
 			const report: RelayReport = result.relay;
 			expect(safeRelayReport(report)).toEqual(report);
+			expect(report.dispatch.allowed).toBe(false);
 			const json = await doctor(f.root, url, token);
 			const human = await doctor(f.root, url, token, "pretty");
 			expect(json.code).toBe(report.dispatch.allowed ? 0 : 1);
@@ -200,8 +146,7 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 			expect(await repos.runs.pendingWorker()).toBeUndefined();
 			expect(api.created + api.removed).toBe(0);
 		}
-		expect((await facts()).remoteFixture).toBe(worker.id);
-		f.issue({});
+		expect((await facts()).remoteFixture).toBeUndefined();
 		const response = await fetch(`${url}/runs`, {
 			method: "POST",
 			headers: { ...headers, "content-type": "application/json" },
@@ -219,7 +164,7 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 			f.link.peer,
 			f.link.apiIp,
 			f.config.apiKey,
-			f.config.signingKey,
+			f.config.diagnosticKey,
 			f.link.contract.runId,
 			url,
 		])
@@ -233,111 +178,19 @@ test("serves one sanitized operator projection, leaves state unchanged and refus
 	expect(unavailable.out).toContain("permission unknown");
 }, 20000);
 
-test("a positive relay decision requires consistent scope checks and lifespan", () => {
-	using f = hostFixture();
-	const now = Date.now();
-	const gate = new RelayGate(f.config, () => now);
-	f.issue(f.good(now));
-	const report = gate.report(false, false);
-	expect(safeRelayReport(report, now - 1)).toBeUndefined();
-	expect(safeRelayReport(report, now)).toEqual(report);
-	for (const patch of [
-		{ state: "failed" },
-		{ state: "stale" },
-		{ checkedAt: now + 1 },
-		{ freshUntil: now - 1 },
-		{ lastSuccess: null },
-	]) {
-		const paths = report.paths.map((row) => (row.id === "api" ? { ...row, ...patch } : row));
-		expect(safeRelayReport({ ...report, paths })).toBeUndefined();
-	}
-	expect(
-		safeRelayReport({
-			...report,
-			dispatch: { ...report.dispatch, validUntil: now + freshness + 1 },
-		}),
-	).toBeUndefined();
-});
-
-test("only the selected node can qualify the worker return path", () => {
-	using f = hostFixture();
-	const now = Date.now();
-	const gate = new RelayGate(f.config, () => now);
-	f.issue(f.good(now));
-	const report = gate.report(false, false);
-	expect(safeRelayReport(report)).toEqual(report);
-	for (const id of ["callback", "fixture", "preflight"])
-		for (const scope of ["Relay profile", "Node 8", "Account"]) {
-			const paths = report.paths.map((row) => (row.id === id ? { ...row, scope } : row));
-			expect(safeRelayReport({ ...report, paths })).toBeUndefined();
-		}
-});
-
-test("refuses contradictory reasons on optional return paths even with a qualified preflight", () => {
-	using f = hostFixture();
-	const now = Date.now();
-	const gate = new RelayGate(f.config, () => now);
-	const pass = f.good(now);
-	for (const observation of [undefined, pass.api]) {
-		f.issue({ ...pass, fixture: observation });
-		const report = gate.report(false, false);
-		expect(safeRelayReport(report)?.dispatch.allowed).toBe(true);
-		for (const id of ["fixture", "callback"]) {
-			const paths = report.paths.map((row) =>
-				row.id === id ? { ...row, reason: RELAY_REASONS.identity } : row,
-			);
-			expect(safeRelayReport({ ...report, paths })).toBeUndefined();
-		}
-	}
-});
-
-test("ages diagnostic checks independently and rejects impossible histories", () => {
-	using f = hostFixture();
-	const now = Date.now();
-	const config = relayConfig({ ...f.profile, link: { ...f.link, cloud: true } }, f.profilePath);
-	const gate = new RelayGate(config, () => now);
-	const pass = f.good(now);
-	f.issue(
-		{ ...pass, fixture: pass.api, cloud: { result: "failed", at: now, lastSuccess: now - 1 } },
-		config.link,
-	);
-	const report = gate.report(false, false);
-	expect(safeRelayReport(report, now)?.dispatch.allowed).toBe(true);
-	for (const id of ["cloud", "fixture"]) {
-		for (const lastSuccess of [now + 1, now + freshness]) {
-			const paths = report.paths.map((row) => (row.id === id ? { ...row, lastSuccess } : row));
-			expect(safeRelayReport({ ...report, paths }, now)).toBeUndefined();
-		}
-	}
-	const paths = report.paths.map((row) =>
-		row.id === "fixture"
-			? {
-					...row,
-					checkedAt: now - freshness + 1,
-					lastSuccess: now - freshness + 1,
-					freshUntil: now + 1,
-				}
-			: row,
-	);
-	const next = safeRelayReport({ ...report, paths }, now + 2);
-	expect(next?.dispatch.allowed).toBe(true);
-	expect(next?.paths.find((row) => row.id === "fixture")?.state).toBe("stale");
-	expect(paths.find((row) => row.id === "fixture")?.state).toBe("healthy");
-});
-
 test("configured node remains visible before issuance and on rejected evidence", () => {
 	using f = hostFixture();
 	const now = Date.now();
 	const link = { ...f.link, node: 42 };
-	const gate = new RelayGate(relayConfig({ ...f.profile, link }, f.profilePath), () => now);
+	const gate = rehearsalStatus(relayConfig({ ...f.profile, link }, f.profilePath), () => now);
 	const check = (state: string) => {
-		const report = gate.report(false, false);
+		const report = gate();
 		expect(safeRelayReport(report, now)).toEqual(report);
 		expect(report.dispatch.allowed).toBe(false);
-		for (const id of ["preflight", "fixture", "callback"])
+		for (const id of ["fixture", "callback"])
 			expect(report.paths.find((row) => row.id === id)).toMatchObject({
 				scope: "Node 42",
-				state,
+				state: id === "callback" ? "unverified" : state,
 				checkedAt: null,
 				lastSuccess: null,
 				freshUntil: null,
@@ -413,10 +266,10 @@ test("doctor reports only the rejected token source and distinguishes an absent 
 test("doctor refuses a direct grant with a healthy relay session", async () => {
 	using f = hostFixture();
 	const now = Date.now();
-	const gate = new RelayGate(f.config, () => now);
+	const gate = rehearsalStatus(f.config, () => now);
 	f.issue(f.good(now));
 	const report = basicReport("direct", false, true, now);
-	const session = gate.report(false, false).paths.find((p) => p.id === "relay");
+	const session = gate().paths.find((p) => p.id === "relay");
 	if (session?.state !== "healthy") throw Error("Expected healthy relay session");
 	report.paths = report.paths.map((p) => (p.id === "relay" ? session : p));
 	await expectDoctorRefusal(f.root, JSON.stringify({ relay: report }), "healthy");
@@ -444,21 +297,3 @@ async function expectDoctorRefusal(root: string, body: string, omit?: string) {
 		server.stop(true);
 	}
 }
-
-test("doctor refuses a callback failure marked stale after healthy admission checks", async () => {
-	using f = hostFixture();
-	let now = Date.now() - 10000;
-	const gate = new RelayGate(f.config, () => now);
-	const pass = f.good(now);
-	now += 10000;
-	f.issue(pass);
-	const report = gate.report(false, false);
-	expect(report.dispatch.allowed).toBe(true);
-	f.issue({ ...pass, callback: { result: "failed", at: now - 1000 } });
-	const row = gate.report(false, false).paths.find((p) => p.id === "callback");
-	if (row?.state !== "failed") throw Error("Expected callback failure");
-	report.paths = report.paths.map((p) =>
-		p.id === row.id ? { ...row, state: "stale", reason: RELAY_REASONS.stale } : p,
-	);
-	await expectDoctorRefusal(f.root, JSON.stringify({ relay: report }), "healthy");
-});

@@ -1,4 +1,3 @@
-import { ValidationError } from "../../../core/errors.ts";
 import {
 	basicRelayPathState,
 	DIRECT_DISPATCH_GRANT_MS,
@@ -11,8 +10,6 @@ import {
 	type RelayPath,
 	type RelayReport,
 	type RelayState,
-	RELAY_RECOVERY_CHECKS as recovery,
-	RELAY_ADMISSION_CHECKS as required,
 } from "../../../core/wire.ts";
 import type { RelayConfig } from "../profile.ts";
 import { checks, type Evidence, load, type Observation } from "./record.ts";
@@ -44,7 +41,7 @@ function path(
 function permission(reason: DispatchReason, validUntil: number | null = null) {
 	const [why, action] = DISPATCH_REASONS[reason];
 	return {
-		allowed: reason === "allowed" || reason === "directOpen",
+		allowed: reason === "directOpen",
 		reason: why,
 		action,
 		validUntil,
@@ -71,31 +68,11 @@ export function basicReport(
 	};
 }
 
-type CallbackWindow = { since: number; through: number };
-
-// A retained success must also fall within the authenticated worker's lifetime.
-function validCallback(row: Observation | undefined, worker?: CallbackWindow) {
-	const success = row?.result === "healthy" ? row.at : row?.lastSuccess;
-	if (success === undefined) return true;
-	return !!worker && worker.since <= success && success <= worker.through;
-}
-
-export class RelayGate {
-	private lostAt = 0;
-	private readonly started: number;
-	constructor(
-		private readonly config: RelayConfig,
-		private readonly now = Date.now,
-	) {
-		this.started = now();
-	}
-	lost() {
-		this.lostAt = this.now();
-	}
-
-	private snapshot(worker?: CallbackWindow) {
-		const { config, started, lostAt } = this;
-		const now = this.now();
+// Read the protected file afresh on every request. There is no admission
+// decision here and no callback can write to the evidence file.
+export function rehearsalStatus(config: RelayConfig, now = Date.now) {
+	const started = now();
+	return (): RelayReport => {
 		let record: Evidence | undefined;
 		let missing = false;
 		try {
@@ -103,85 +80,49 @@ export class RelayGate {
 		} catch (error) {
 			missing = (error as NodeJS.ErrnoException).code === "ENOENT";
 		}
+		const asOf = now();
+		const rows = Object.values(record?.checks ?? {});
+		if (rows.some((row) => row.at > asOf)) record = undefined;
 		const paths = checks.map((id) => {
-			const node = nodeFor(id, config.node);
-			const row = record?.checks[id];
+			const node = observationNode(id, config.node);
+			if (id === "callback") return path(id, "unverified", "unverified", undefined, node);
 			if (id === "cloud" && !config.cloud) return path(id, "unconfigured");
-			if (!record && missing) return path(id, "unconfigured", "unconfigured", undefined, node);
-			if (id === "callback" && !validCallback(row, worker))
-				return path(id, "failed", "inconsistent", undefined, node);
-			if (!record || (row && row.at > now))
-				return path(id, "failed", "inconsistent", undefined, node);
-			return assess(id, row, node, now, started, lostAt, config.expiresAt);
+			if (!record) {
+				return missing
+					? path(id, "unconfigured", "unconfigured", undefined, node)
+					: path(id, "failed", "inconsistent", undefined, node);
+			}
+			return observed(id, node, record, config.expiresAt, started, asOf);
 		});
-		const ok = (list: readonly RelayCheck[]) =>
-			paths.every((row) => !list.includes(row.id) || row.state === "healthy");
-		const until = Math.min(
-			config.expiresAt,
-			...paths.filter((row) => required.includes(row.id)).map((row) => row.freshUntil ?? 0),
-		);
-		const failure = paths.some(
-			(row) => (row.id === "fixture" || row.id === "callback") && row.state === "failed",
-		);
-		const reason: DispatchReason =
-			!ok(required) || failure
-				? "evidence"
-				: config.access !== "fixture"
-					? "read"
-					: !config.admit
-						? "locked"
-						: "allowed";
-		return {
-			asOf: now,
-			paths,
-			until,
-			reason,
-			recoverable: ok(recovery) && config.access === "fixture",
-		};
-	}
-	report(pending: boolean, consumed: boolean, worker?: CallbackWindow): RelayReport {
-		const { asOf, paths, until, reason } = this.snapshot(consumed ? worker : undefined);
-		const decision = pending ? "pending" : consumed ? "consumed" : reason;
-		return {
-			mode: "relay",
-			asOf,
-			paths,
-			dispatch: permission(decision, decision === "allowed" ? until : null),
-		};
-	}
-	deadline() {
-		const current = this.snapshot();
-		if (current.reason !== "allowed")
-			throw new ValidationError("Remote dispatch is locked. Check relay evidence and grant.");
-		return current.until;
-	}
-	canRecover() {
-		return this.snapshot().recoverable;
-	}
-	requireRecovery() {
-		if (!this.canRecover())
-			throw new ValidationError("Restore the original worker and recheck the connection.");
-	}
+		return { mode: "relay", asOf, paths, dispatch: permission("rehearsal") };
+	};
 }
 
-function nodeFor(id: RelayCheck, node: number) {
-	return ["preflight", "fixture", "callback"].includes(id) ? node : undefined;
-}
-
-function assess(
-	id: RelayCheck,
-	row: Observation | undefined,
+function observed(
+	id: Exclude<RelayCheck, "callback">,
 	node: number | undefined,
-	now: number,
-	started: number,
-	lostAt: number,
+	record: Evidence,
 	expiresAt: number,
+	started: number,
+	asOf: number,
 ) {
-	if (id === "api" && expiresAt <= now) return path(id, "failed", "expired", row);
-	if (id === "api" && lostAt && (!row || row.at <= lostAt)) return path(id, "failed", "lost", row);
+	const session = record.checks.relay;
+	const cutoff = session?.result === "lost" ? session.at : 0;
+	const row = record.checks[id];
+	if (id === "api" && expiresAt <= asOf) return path(id, "failed", "expired", row);
 	if (!row) return path(id, "unverified", "unverified", undefined, node);
-	if (row.at < started || row.at <= lostAt || now >= row.at + freshness)
+	if (
+		row.at < started ||
+		asOf >= row.at + freshness ||
+		(id !== "relay" && id !== "cloud" && row.at <= cutoff)
+	)
 		return path(id, "stale", "stale", row, node);
 	if (row.result !== "healthy") return path(id, "failed", row.result, row, node);
-	return path(id, "healthy", "healthy", row, node);
+	const healthy = path(id, "healthy", "healthy", row, node);
+	if (id === "api") healthy.freshUntil = Math.min(row.at + freshness, expiresAt);
+	return healthy;
+}
+
+function observationNode(id: RelayCheck, node: number) {
+	return id === "fixture" || id === "callback" ? node : undefined;
 }

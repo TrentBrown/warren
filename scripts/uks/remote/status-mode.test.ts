@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { RELAY_REASONS, safeRelayReport } from "../../../src/core/wire.ts";
-import { basicReport, RelayGate } from "../../../src/runtime/remote/relay/evidence.ts";
+import { basicReport, rehearsalStatus } from "../../../src/runtime/remote/relay/evidence.ts";
 import { hostFixture } from "./host-fixture.ts";
 
 test.each(["direct", "disabled"] as const)(
@@ -26,7 +26,7 @@ test.each(["direct", "disabled"] as const)(
 test("a locked relay cannot import a direct decision or a different node", () => {
 	using f = hostFixture();
 	const now = Date.now();
-	const report = new RelayGate(f.config, () => now).report(true, false);
+	const report = rehearsalStatus(f.config, () => now)();
 	expect(safeRelayReport(report, now)).toEqual(report);
 	const direct = basicReport("direct", false, false, now);
 	expect(safeRelayReport({ ...report, dispatch: direct.dispatch }, now)).toBeUndefined();
@@ -35,35 +35,3 @@ test("a locked relay cannot import a direct decision or a different node", () =>
 		expect(safeRelayReport({ ...report, paths }, now)).toBeUndefined();
 	}
 });
-
-test.each(["fixture", "callback"] as const)(
-	"rejects %s staleness at or after the oldest healthy check but permits earlier evidence",
-	(id) => {
-		using f = hostFixture();
-		let now = Date.now() - 10000;
-		const first = now;
-		const gate = new RelayGate(f.config, () => now);
-		now += 10000;
-		const required = { ...f.good(now), overlay: f.good(first).overlay };
-		const failed = (at: number) => ({
-			at,
-			result: "failed",
-			lastSuccess: id === "callback" ? undefined : first - 10000,
-		});
-		// Before startup a failure can be stale even if its age alone would not expire it.
-		f.issue({ ...required, [id]: failed(first - 1) });
-		const report = gate.report(false, false);
-		expect(report.dispatch.allowed).toBe(true);
-		expect(safeRelayReport(report, now)).toEqual(report);
-		for (const at of [first, now - 1, now]) {
-			f.issue({ ...required, [id]: failed(at) });
-			const locked = gate.report(false, false);
-			expect(locked.dispatch.allowed).toBe(false);
-			expect(safeRelayReport(locked, now)).toEqual(locked);
-			const paths = locked.paths.map((row) =>
-				row.id === id ? { ...row, state: "stale", reason: RELAY_REASONS.stale } : row,
-			);
-			expect(safeRelayReport({ ...report, paths }, now)).toBeUndefined();
-		}
-	},
-);

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { instanceApi } from "@/api/client.ts";
-import { isRunId, type RelayReport, safeRelayReport } from "../../../core/wire.ts";
+import { instanceRelay, isRunId, type RelayReport } from "../../../core/wire.ts";
 
 function when(value: number | null) {
 	return value === null ? "None" : new Date(value).toISOString();
@@ -9,10 +9,10 @@ function when(value: number | null) {
 
 // A failed poll or expired snapshot must retire the old positive indication,
 // including while the browser has lost its connection to Warren.
-export function useWorkerHealth(input: unknown, updated: number) {
+export function useWorkerHealth(input: Parameters<typeof instanceRelay>[0], updated: number) {
 	const [tick, setTick] = useState(Date.now);
 	const now = Math.max(tick, Date.now(), updated);
-	const snapshot = safeRelayReport(input, now);
+	const snapshot = instanceRelay(input, now);
 	// A new render cannot qualify a report that was in the future when received.
 	const report = snapshot && snapshot.asOf <= updated ? snapshot : undefined;
 	const until = report?.dispatch.validUntil ?? Infinity;
@@ -46,12 +46,12 @@ export function useDispatchFacts() {
 		retry: false,
 		staleTime: 0,
 	});
-	const health = useWorkerHealth(facts.data?.relay, facts.dataUpdatedAt);
+	const health = useWorkerHealth(facts.data, facts.dataUpdatedAt);
 	// Direct profiles also return an ID for an existing run. Only permission
 	// from the current report can make that ID a submission target.
 	const id = facts.isSuccess && !facts.isPaused && health ? facts.data.remoteFixture : undefined;
 	const fixture =
-		isRunId(id) && health && (health.dispatch.allowed || health.mode === "direct")
+		isRunId(id) && health && health.mode === "direct"
 			? { id, canSubmit: health.dispatch.allowed }
 			: undefined;
 	return { facts: facts.data, fixture };

@@ -1,7 +1,7 @@
 import { createPrivateKey, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { workerApi } from "../client.ts";
+import { namedPodReader } from "../client.ts";
 import { callbackPort } from "../pod.ts";
 import { channelKey, inputJson, linkSchema } from "../profile.ts";
 import { operations } from "./api.ts";
@@ -48,17 +48,17 @@ export function serviceConfig(role: string | undefined, input: string) {
 async function serve(config: ReturnType<typeof serviceConfig>) {
 	const { link } = config;
 	if (config.role === "api") {
-		const api = workerApi({ ...link, apiToken: config.apiToken });
+		const api = namedPodReader({ ...link, apiToken: config.apiToken });
 		return listen(channel("api", link, config.apiKey), operations(link, api));
 	}
 	return Bun.serve({
 		hostname: link.contract.callbackIp,
 		port: callbackPort,
 		tls: { cert: config.cert, key: config.key },
-		maxRequestBodySize: 32768,
-		idleTimeout: 25,
+		maxRequestBodySize: 512,
+		idleTimeout: 5,
 		development: false,
-		fetch: callbackProxy(link.contract.runId, channel("callback", link, config.callbackKey)),
+		fetch: callbackProxy(channel("callback", link, config.callbackKey)),
 		error: () => new Response(null, { status: 403 }),
 	});
 }

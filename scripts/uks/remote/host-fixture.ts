@@ -24,17 +24,16 @@ export function hostFixture() {
 		policy: "c".repeat(64),
 		session: crypto.randomUUID(),
 		node: 7,
-		access: "fixture",
+		access: "read",
 		expiresAt: Date.now() + 3600000,
 		cloud: false,
 	};
 	const profile = {
 		mode: "relay",
 		link,
-		signingKey: direct.signingKey,
+		diagnosticKey: "f".repeat(64),
 		apiKey: "d".repeat(64),
 		callbackKey: "e".repeat(64),
-		admit: true,
 	};
 	const config = relayConfig(profile, profilePath);
 	const record = `${profilePath}.evidence`;
@@ -43,7 +42,7 @@ export function hostFixture() {
 	}
 	function good(at = Date.now()) {
 		const pass = { at, result: "healthy" };
-		return { relay: pass, api: pass, preflight: pass, host: pass, overlay: pass, cluster: pass };
+		return { relay: pass, api: pass, fixture: pass, host: pass, overlay: pass, cluster: pass };
 	}
 	return {
 		root,

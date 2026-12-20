@@ -1,5 +1,4 @@
-import { podNameForRun } from "../../../src/runtime/k8s/pod-name.ts";
-import { namespace } from "../../../src/runtime/remote/pod.ts";
+import { z } from "zod";
 import { loadProfile, type RelayLink } from "../../../src/runtime/remote/profile.ts";
 import { channel, exchange } from "../../../src/runtime/remote/relay/channel.ts";
 
@@ -8,20 +7,9 @@ import { channel, exchange } from "../../../src/runtime/remote/relay/channel.ts"
 export async function verifyApi(link: RelayLink, key: string, socket?: string) {
 	if (link.expiresAt <= Date.now()) throw new Error("Credential expired");
 	const response = await exchange(channel("api", link, key, socket), { op: "read" }, 6500);
-	if (response === null) return "Named API read verified. The requested pod was not found.";
-	const pod = response as {
-		apiVersion?: string;
-		kind?: string;
-		metadata?: { name?: string; namespace?: string; uid?: string };
-	};
-	if (
-		pod?.apiVersion !== "v1" ||
-		pod.kind !== "Pod" ||
-		!pod.metadata?.uid ||
-		pod.metadata.name !== podNameForRun(link.contract.runId) ||
-		pod.metadata.namespace !== namespace
-	)
-		throw new Error("Unexpected identity");
+	if (link.expiresAt <= Date.now()) throw new Error("Credential expired");
+	const { present } = z.strictObject({ present: z.boolean() }).parse(response);
+	if (!present) return "Named API read verified. The requested pod was not found.";
 	return "Named API read verified. A pod exists. Keep admission locked and reconcile it.";
 }
 

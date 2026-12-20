@@ -2,7 +2,6 @@ import {
 	basicRelayPathState,
 	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
-	RELAY_ADMISSION_CHECKS,
 	RELAY_CHECKS,
 	RELAY_FRESHNESS_MS,
 	RELAY_REASONS,
@@ -81,10 +80,6 @@ function sanitize(input: unknown): RelayReport | undefined {
 			action,
 		});
 	}
-	// Healthy checks and ordinary failures share the same restart, loss and age cutoff.
-	const current = paths.filter((row) => !apiOverride(row) && row.state !== "stale");
-	const earliest = Math.min(...current.map((row) => row.checkedAt ?? Infinity));
-	if (paths.some((row) => provesCutoff(row) && (row.checkedAt ?? 0) >= earliest)) return;
 	const d = report.dispatch;
 	if (
 		!d ||
@@ -105,7 +100,7 @@ function sanitize(input: unknown): RelayReport | undefined {
 }
 
 function consistentMode({ mode, dispatch: { reason }, paths }: RelayReport) {
-	const { pending, directOpen, direct, disabled } = DISPATCH_REASONS;
+	const { pending, directOpen, rehearsal } = DISPATCH_REASONS;
 	if (mode !== "relay") {
 		const scope = mode === "direct" ? "Direct profile" : "Not configured";
 		if (
@@ -118,67 +113,62 @@ function consistentMode({ mode, dispatch: { reason }, paths }: RelayReport) {
 			(row) => row.scope === scope && row.state === basicRelayPathState(mode, row.id),
 		);
 	}
-	if (reason === direct[0] || reason === directOpen[0] || reason === disabled[0]) return false;
-	if (
-		reason !== pending[0] &&
-		reason !== DISPATCH_REASONS.consumed[0] &&
-		paths.some((p) => p.id === "callback" && p.lastSuccess !== null)
-	)
-		return false;
-	const node = paths.find((row) => row.id === "preflight")?.scope;
-	if (!node?.startsWith("Node ")) return false;
-	return paths.every((row) => row.state !== "disabled" && scoped(row, node));
+	if (reason !== rehearsal[0]) return false;
+	const worker = paths.find((row) => row.id === "callback");
+	if (!worker?.scope.startsWith("Node ") || worker.state !== "unverified") return false;
+	const session = paths.find((row) => row.id === "relay");
+	const loss = session?.reason === RELAY_REASONS.lost ? session.checkedAt : null;
+	return paths.every((row) => {
+		const scope =
+			row.id === "cloud"
+				? "Account"
+				: row.id === "fixture" || row.id === "callback"
+					? worker.scope
+					: "Relay profile";
+		if (row.state === "disabled" || row.scope !== scope) return false;
+		if (
+			loss &&
+			row.id !== "cloud" &&
+			row.id !== "relay" &&
+			row.checkedAt &&
+			row.checkedAt <= loss &&
+			row.state === "healthy"
+		)
+			return false;
+		return true;
+	});
 }
 
-function consistentPermission({ mode, dispatch: d, asOf, paths }: RelayReport) {
-	const open =
-		d.reason === DISPATCH_REASONS.allowed[0] || d.reason === DISPATCH_REASONS.directOpen[0];
-	if (!open) return !d.allowed && d.validUntil === null;
-	const until = d.validUntil;
-	if (!d.allowed || !until || until <= asOf) return false;
-	if (mode === "direct")
-		return d.reason === DISPATCH_REASONS.directOpen[0] && until - asOf <= DIRECT_DISPATCH_GRANT_MS;
-	if (mode !== "relay" || d.reason !== DISPATCH_REASONS.allowed[0]) return false;
-	return paths.every((row) => supportsGrant(row, until));
-}
-
-function scoped(row: RelayPath, node: string) {
-	if (["callback", "fixture", "preflight"].includes(row.id)) return row.scope === node;
-	return row.scope === (row.id === "cloud" ? "Account" : "Relay profile");
-}
-
-function supportsGrant(row: RelayPath, until: number) {
-	if (row.id === "cloud") return true;
-	if (!RELAY_ADMISSION_CHECKS.includes(row.id))
-		return ["unverified", "stale", "healthy"].includes(row.state);
-	// validObservation has checked the reason, timestamps and success history.
-	return row.state === "healthy" && row.freshUntil !== null && row.freshUntil >= until;
-}
-
-// Equal times indicate an API success superseded by connection loss.
-// An ordinary failure can only carry a strictly earlier success.
-function provesCutoff({ id, reason, state, checkedAt, lastSuccess }: RelayPath) {
-	if (state === "stale") return true;
-	return id === "api" && reason === RELAY_REASONS.lost && checkedAt === lastSuccess;
-}
-
-// API expiry and connection loss can override even an old observation.
-function apiOverride(row: RelayPath) {
+function consistentPermission({ mode, dispatch: d, asOf }: RelayReport) {
+	if (d.reason !== DISPATCH_REASONS.directOpen[0]) return !d.allowed && d.validUntil === null;
 	return (
-		row.id === "api" && (row.reason === RELAY_REASONS.expired || row.reason === RELAY_REASONS.lost)
+		mode === "direct" &&
+		d.allowed &&
+		d.validUntil !== null &&
+		d.validUntil > asOf &&
+		d.validUntil - asOf <= DIRECT_DISPATCH_GRANT_MS
 	);
 }
 
 function expireObservation(row: RelayPath, now: number) {
-	if (row.freshUntil === null || now < row.freshUntil || apiOverride(row)) return;
+	if (row.freshUntil === null || now < row.freshUntil || row.reason === RELAY_REASONS.expired)
+		return;
 	row.state = "stale";
 	row.reason = RELAY_REASONS.stale;
 }
 
-function validHistory({ checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {
+function validHistory({ id, checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {
 	if (checkedAt === null)
 		return lastSuccess === null && freshUntil === null && state !== "healthy" && state !== "stale";
-	if (checkedAt > asOf || freshUntil !== checkedAt + RELAY_FRESHNESS_MS) return false;
+	if (
+		checkedAt > asOf ||
+		!freshUntil ||
+		freshUntil <= checkedAt ||
+		freshUntil > checkedAt + RELAY_FRESHNESS_MS
+	)
+		return false;
+	if ((id !== "api" || state !== "healthy") && freshUntil !== checkedAt + RELAY_FRESHNESS_MS)
+		return false;
 	if (lastSuccess !== null && lastSuccess > checkedAt) return false;
 	if (state === "healthy") return lastSuccess === checkedAt && freshUntil > asOf;
 	return state === "stale" || state === "failed";
@@ -187,7 +177,7 @@ function validHistory({ checkedAt, lastSuccess, freshUntil, state }: RelayPath, 
 function validObservation(row: RelayPath, asOf: number) {
 	if (!validHistory(row, asOf)) return false;
 	if (row.state !== "failed") return row.reason === RELAY_REASONS[row.state];
-	if (apiOverride(row)) return true;
+	if (row.reason === RELAY_REASONS.expired) return row.id === "api";
 	if (row.reason === RELAY_REASONS.inconsistent) return row.checkedAt === null;
 	if (row.freshUntil === null || row.freshUntil <= asOf) return false;
 	return (
@@ -197,4 +187,14 @@ function validObservation(row: RelayPath, asOf: number) {
 			(reason) => reason === row.reason,
 		)
 	);
+}
+
+// Consumers must check the enclosing runtime before displaying rehearsal data.
+export function instanceRelay(
+	facts: { runtime?: unknown; relay?: unknown } | null | undefined,
+	now: number,
+) {
+	const report = safeRelayReport(facts?.relay, now);
+	if (report?.mode === "relay" && facts?.runtime !== "local") return;
+	return report;
 }

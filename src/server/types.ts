@@ -85,10 +85,8 @@ export interface RouteContext {
 	readonly clientIp?: string;
 	/**
 	 * The caller and capabilities from the admitting provider (warren-1ff0).
-	 * Absent on exempt paths, including `/healthz` and non-API paths,
-	 * and in hand-built test contexts. Every
-	 * gated API route has one. Handlers should branch on
-	 * `actor.capabilities.*`, never on `actor.kind`.
+	 * Gated API routes supply an actor. Exempt paths and hand-built test
+	 * contexts may omit it. Check `actor.capabilities.*`, never `actor.kind`.
 	 */
 	readonly actor?: Actor;
 	/** Trusted operator authentication, excluding the development bypass. */
@@ -162,6 +160,7 @@ export interface ServerDeps {
 	 * `createRunPreviewsRepo(deps.db)` on every request.
 	 */
 	readonly runPreviews?: RunPreviewsRepo;
+	readonly rehearsal?: () => import("../core/wire.ts").RelayReport;
 	readonly remoteWorker?: import("../runtime/remote/controller.ts").RemoteWorker;
 	/** Boot-resolved default runtime. */
 	readonly runtimeProvider: RuntimeProvider;

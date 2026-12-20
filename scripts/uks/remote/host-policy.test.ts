@@ -18,7 +18,7 @@ test("stages isolated service units and exact traffic policy without credentials
 	expect(() => hostLayout(JSON.stringify(f.profile))).toThrow();
 	const files = JSON.stringify(layout.files);
 	for (const privateValue of [
-		f.config.signingKey,
+		f.config.diagnosticKey,
 		f.config.apiKey,
 		f.config.callbackKey,
 		f.direct.apiToken,

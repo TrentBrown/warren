@@ -14,7 +14,7 @@ for (const problem of ["older checks after API loss", "a malformed check time"])
 		const api = relay?.paths.find((row) => row.id === "api");
 		if (!sample || !relay || !api) throw Error("Missing relay sample");
 		if (problem === "older checks after API loss") {
-			const [reason, action] = DISPATCH_REASONS.evidence;
+			const [reason, action] = DISPATCH_REASONS.rehearsal;
 			relay.dispatch = { allowed: false, validUntil: null, reason, action };
 			api.checkedAt = api.lastSuccess = now - 1000;
 			api.freshUntil = api.checkedAt + RELAY_FRESHNESS_MS;

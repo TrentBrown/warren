@@ -14,10 +14,17 @@ export function healthSamples(now: number) {
 	}
 	function sample(
 		mode: RelayReport["mode"],
-		decision: keyof typeof DISPATCH_REASONS,
+		decision: keyof typeof DISPATCH_REASONS | "allowed",
 		states: Partial<Record<RelayCheck, RelayState>>,
 	): RelayReport {
-		const [reason, action] = DISPATCH_REASONS[decision];
+		// Historical positive response retained solely to test its rejection.
+		const [reason, action] =
+			decision === "allowed"
+				? ([
+						"The unused grant and required checks are current.",
+						"Confirm the approved fixture before submitting once.",
+					] as const)
+				: DISPATCH_REASONS[decision];
 		const initial = mode === "disabled" ? "disabled" : "unverified";
 		return {
 			mode,
@@ -54,25 +61,20 @@ export function healthSamples(now: number) {
 		host: "healthy",
 		cluster: "healthy",
 		overlay: "healthy",
-		preflight: "healthy",
 	} as const;
-	const scenarios = [
+	const valid = [
 		sample("disabled", "disabled", {}),
-		sample("relay", "evidence", { ...connected, api: "unconfigured", relay: "unconfigured" }),
-		sample("relay", "locked", { ...qualified, cloud: "healthy" }),
-		sample("relay", "read", qualified),
-		sample("relay", "evidence", connected),
-		sample("relay", "evidence", { ...qualified, callback: "failed" }),
-		sample("relay", "evidence", { ...connected, fixture: "healthy" }),
-		sample("relay", "evidence", { ...connected, api: "failed" }),
-		sample("relay", "evidence", { ...qualified, host: "stale" }),
-		sample("relay", "pending", { ...connected, relay: "failed", api: "stale" }),
-		sample("relay", "pending", { ...qualified, callback: "healthy" }),
-		sample("relay", "allowed", qualified),
+		sample("relay", "rehearsal", { ...connected, api: "unconfigured", relay: "unconfigured" }),
+		sample("relay", "rehearsal", { ...qualified, cloud: "healthy" }),
+		sample("relay", "rehearsal", connected),
+		sample("relay", "rehearsal", { ...connected, api: "failed" }),
+		sample("relay", "rehearsal", { ...qualified, host: "stale" }),
+		sample("relay", "rehearsal", { relay: "failed", api: "stale" }),
+		sample("relay", "rehearsal", { ...qualified, fixture: "healthy" }),
 	];
-
-	const badScope = sample("relay", "allowed", qualified);
-	for (const row of badScope.paths) if (row.id === "preflight") row.scope = "Node 8";
+	const scenarios = [...valid, sample("relay", "allowed", qualified)];
+	const badScope = sample("relay", "rehearsal", qualified);
+	for (const row of badScope.paths) if (row.id === "fixture") row.scope = "Node 8";
 	const expired = sample("relay", "allowed", qualified);
 	expired.asOf = now - 2000;
 	expired.dispatch.validUntil = now - 1000;
@@ -81,7 +83,7 @@ export function healthSamples(now: number) {
 		if (row.id === "fixture") row.reason = RELAY_REASONS.identity;
 	const future = sample("relay", "allowed", { ...qualified, fixture: "stale" });
 	for (const row of future.paths) if (row.id === "fixture") row.lastSuccess = now + 5000;
-	const optional = sample("relay", "allowed", {
+	const optional = sample("relay", "rehearsal", {
 		...qualified,
 		cloud: "healthy",
 		fixture: "healthy",
@@ -93,6 +95,7 @@ export function healthSamples(now: number) {
 			row.freshUntil = now + 1000;
 		}
 	return {
+		valid,
 		optional,
 		future,
 		expired,
@@ -108,6 +111,6 @@ function timeFor(state: RelayState, now: number) {
 	return ["failed", "healthy"].includes(state) ? now - 10000 : null;
 }
 function scopeFor(id: RelayCheck) {
-	if (["fixture", "callback", "preflight"].includes(id)) return "Node 7";
+	if (["fixture", "callback"].includes(id)) return "Node 7";
 	return id === "cloud" ? "Account" : "Relay profile";
 }
