@@ -64,7 +64,15 @@ export function healthSamples(now: number) {
 	} as const;
 	const valid = [
 		sample("disabled", "disabled", {}),
-		sample("relay", "rehearsal", { ...connected, api: "unconfigured", relay: "unconfigured" }),
+		sample("relay", "rehearsal", {
+			cloud: "unconfigured",
+			api: "unconfigured",
+			relay: "unconfigured",
+			fixture: "unconfigured",
+			host: "unconfigured",
+			cluster: "unconfigured",
+			overlay: "unconfigured",
+		}),
 		sample("relay", "rehearsal", { ...qualified, cloud: "healthy" }),
 		sample("relay", "rehearsal", connected),
 		sample("relay", "rehearsal", { ...connected, api: "failed" }),

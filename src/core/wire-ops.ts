@@ -62,24 +62,12 @@ function sanitize(input: unknown): RelayReport | undefined {
 			!RELAY_STATES.includes(row.state) ||
 			![row.checkedAt, row.lastSuccess, row.freshUntil].every(timestamp) ||
 			!validRelayObservation(row, report.asOf) ||
-			typeof row.scope !== "string" ||
-			!/^(?:Account|Direct profile|Relay profile|Not configured|Node [1-9][0-9]{0,3})$/.test(
-				row.scope,
-			)
+			typeof row.scope !== "string"
 		)
 			return;
-		paths.push({
-			id: row.id,
-			name,
-			check,
-			scope: row.scope,
-			state: row.state,
-			checkedAt: row.checkedAt,
-			lastSuccess: row.lastSuccess,
-			freshUntil: row.freshUntil,
-			reason: row.reason,
-			action,
-		});
+		const { id, scope, state, checkedAt, lastSuccess, freshUntil, reason } = row;
+		const timing = { checkedAt, lastSuccess, freshUntil };
+		paths.push({ id, name, check, scope, state, reason, action, ...timing });
 	}
 	const d = report.dispatch;
 	if (
@@ -116,8 +104,9 @@ function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport
 	}
 	if (reason !== rehearsal[0]) return false;
 	const worker = paths.find((row) => row.id === "callback");
-	if (!worker?.scope.startsWith("Node ") || worker.state !== "unverified") return false;
-	if (!consistentTimeline(paths, asOf)) return false;
+	if (!worker || !/^Node [1-9][0-9]{0,3}$/.test(worker.scope) || worker.state !== "unverified")
+		return false;
+	if (!consistentRecord(paths) || !consistentTimeline(paths, asOf)) return false;
 	return paths.every((row) => {
 		const scope =
 			row.id === "cloud"
@@ -127,6 +116,17 @@ function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport
 					: "Relay profile";
 		return row.state !== "disabled" && row.scope === scope;
 	});
+}
+
+// A missing or rejected file cannot supply any observations.
+function consistentRecord(paths: RelayPath[]) {
+	const sources = new Set<string>();
+	for (const { id, state, reason } of paths) {
+		if (id === "callback" || (id === "cloud" && state === "unconfigured")) continue;
+		if (state === "unconfigured") sources.add("missing");
+		else sources.add(reason === RELAY_REASONS.inconsistent ? "invalid" : "present");
+	}
+	return sources.size === 1;
 }
 
 function consistentTimeline(paths: RelayPath[], asOf: number) {
