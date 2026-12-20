@@ -60,12 +60,12 @@ function sanitize(input: unknown): RelayReport | undefined {
 			row.check !== check ||
 			row.action !== action ||
 			!RELAY_STATES.includes(row.state) ||
+			![row.checkedAt, row.lastSuccess, row.freshUntil].every(timestamp) ||
 			!validObservation(row, report.asOf) ||
 			typeof row.scope !== "string" ||
 			!/^(?:Account|Direct profile|Relay profile|Not configured|Node [1-9][0-9]{0,3})$/.test(
 				row.scope,
-			) ||
-			![row.checkedAt, row.lastSuccess, row.freshUntil].every(timestamp)
+			)
 		)
 			return;
 		paths.push({
@@ -84,7 +84,7 @@ function sanitize(input: unknown): RelayReport | undefined {
 	// Healthy checks and ordinary failures share the same restart, loss and age cutoff.
 	const current = paths.filter((row) => !apiOverride(row) && row.state !== "stale");
 	const earliest = Math.min(...current.map((row) => row.checkedAt ?? Infinity));
-	if (paths.some((row) => row.state === "stale" && (row.checkedAt ?? 0) >= earliest)) return;
+	if (paths.some((row) => provesCutoff(row) && (row.checkedAt ?? 0) >= earliest)) return;
 	const d = report.dispatch;
 	if (
 		!d ||
@@ -153,6 +153,13 @@ function supportsGrant(row: RelayPath, until: number) {
 		return ["unverified", "stale", "healthy"].includes(row.state);
 	// validObservation has checked the reason, timestamps and success history.
 	return row.state === "healthy" && row.freshUntil !== null && row.freshUntil >= until;
+}
+
+// Equal times indicate an API success superseded by connection loss.
+// An ordinary failure can only carry a strictly earlier success.
+function provesCutoff({ id, reason, state, checkedAt, lastSuccess }: RelayPath) {
+	if (state === "stale") return true;
+	return id === "api" && reason === RELAY_REASONS.lost && checkedAt === lastSuccess;
 }
 
 // API expiry and connection loss can override even an old observation.

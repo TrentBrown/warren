@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type { V1Pod } from "@kubernetes/client-node";
 import { StateTransitionError, ValidationError } from "../../core/errors.ts";
 import { generateId, isId } from "../../core/ids.ts";
+import { isTerminalRunState } from "../../core/wire.ts";
 import type { Repos } from "../../db/repos/index.ts";
 import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
@@ -66,11 +67,17 @@ export class WorkerIdentity {
 		});
 		return { row, inserted: true };
 	}
-	private callbackSince(row: RunRow | null) {
+	private callbackWindow(row: RunRow | null) {
 		if (!row || !descriptor(row)?.uid || descriptor(row).refusal) return;
 		try {
-			const at = this.check(row).createdAt;
-			return at !== null && Number.isSafeInteger(at) && at > 0 ? at : undefined;
+			const since = this.check(row).createdAt;
+			if (since === null || !Number.isSafeInteger(since) || since <= 0) return;
+			if (isTerminalRunState(row.state) && !row.endedAt) return;
+			// A final callback may share the millisecond that closed the run.
+			const end = row.endedAt === null ? Infinity : Date.parse(row.endedAt);
+			const removed = row.reapedAt === null ? Infinity : Date.parse(row.reapedAt);
+			const through = Math.min(end, removed);
+			return through >= since ? { since, through } : undefined;
 		} catch (error) {
 			if (!(error instanceof StateTransitionError)) throw error;
 			return undefined;
@@ -82,7 +89,7 @@ export class WorkerIdentity {
 		if (gate) {
 			const pending = await runs.pendingWorker();
 			const row = await runs.get(this.id);
-			const relay = gate.report(!!pending, !!row, this.callbackSince(row));
+			const relay = gate.report(!!pending, !!row, this.callbackWindow(row));
 			return { relay, remoteFixture: relay.dispatch.allowed ? this.id : undefined };
 		}
 		const existing = await runs.get(this.id);

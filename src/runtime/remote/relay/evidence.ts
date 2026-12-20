@@ -71,6 +71,15 @@ export function basicReport(
 	};
 }
 
+type CallbackWindow = { since: number; through: number };
+
+// A retained success must also fall within the authenticated worker's lifetime.
+function validCallback(row: Observation | undefined, worker?: CallbackWindow) {
+	const success = row?.result === "healthy" ? row.at : row?.lastSuccess;
+	if (success === undefined) return true;
+	return !!worker && worker.since <= success && success <= worker.through;
+}
+
 export class RelayGate {
 	private lostAt = 0;
 	private readonly started: number;
@@ -84,7 +93,7 @@ export class RelayGate {
 		this.lostAt = this.now();
 	}
 
-	private snapshot(callbackSince = Infinity) {
+	private snapshot(worker?: CallbackWindow) {
 		const { config, started, lostAt } = this;
 		const now = this.now();
 		let record: Evidence | undefined;
@@ -99,10 +108,7 @@ export class RelayGate {
 			const row = record?.checks[id];
 			if (id === "cloud" && !config.cloud) return path(id, "unconfigured");
 			if (!record && missing) return path(id, "unconfigured", "unconfigured", undefined, node);
-			// A run cannot have authenticated before its worker existed. This also
-			// applies to success retained on stale or failed callback observations.
-			const success = row?.result === "healthy" ? row.at : row?.lastSuccess;
-			if (id === "callback" && success !== undefined && success < callbackSince)
+			if (id === "callback" && !validCallback(row, worker))
 				return path(id, "failed", "inconsistent", undefined, node);
 			if (!record || (row && row.at > now))
 				return path(id, "failed", "inconsistent", undefined, node);
@@ -133,8 +139,8 @@ export class RelayGate {
 			recoverable: ok(recovery) && config.access === "fixture",
 		};
 	}
-	report(pending: boolean, consumed: boolean, callbackSince?: number): RelayReport {
-		const { asOf, paths, until, reason } = this.snapshot(consumed ? callbackSince : undefined);
+	report(pending: boolean, consumed: boolean, worker?: CallbackWindow): RelayReport {
+		const { asOf, paths, until, reason } = this.snapshot(consumed ? worker : undefined);
 		const decision = pending ? "pending" : consumed ? "consumed" : reason;
 		return {
 			mode: "relay",
