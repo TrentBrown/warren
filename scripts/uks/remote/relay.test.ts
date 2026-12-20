@@ -166,6 +166,74 @@ test("transport starts stopped and keeps its two identities, sockets and tempora
 	});
 });
 
+test("only the stopped relay Pod template can select one local pull Secret", () => {
+	const config = input();
+	const original = relayManifest(JSON.stringify(config));
+	const deployment = original.items.find((item) => item.kind === "Deployment") as V1Deployment;
+	const pod = deployment.spec?.template.spec;
+	if (!pod) throw new Error("missing relay template");
+	expect(deployment.metadata?.namespace).toBe(ns);
+	expect(deployment.spec?.replicas).toBe(0);
+	expect(pod.imagePullSecrets).toBeUndefined();
+	expect(original.items.some((item) => item.kind === "Secret")).toBe(false);
+	const baseline = JSON.stringify(original);
+	expect(baseline).not.toContain('"imagePullSecrets"');
+	expect(baseline).not.toContain("relay-pull-");
+	expect(baseline).toContain("!has(object.spec.imagePullSecrets)");
+	for (const item of original.items.filter((o) => o.kind === "ServiceAccount"))
+		expect(item).toMatchObject({ automountServiceAccountToken: false });
+
+	for (const pullSecret of ["relay-pull-a", "relay-pull-b"]) {
+		const result = cli("relay.ts", JSON.stringify({ ...config, pullSecret }));
+		expect(result.exitCode).toBe(0);
+		expect(result.stderr.length).toBe(0);
+		// Compare the entire List, including both containers, volumes, accounts and worker policy.
+		pod.imagePullSecrets = [{ name: pullSecret }];
+		expect(JSON.parse(result.stdout.toString())).toEqual(original);
+		expect(() => render(JSON.stringify({ ...config.contract, pullSecret }))).toThrow();
+		expect(() => relayClient(JSON.stringify({ ...client, pullSecret }))).toThrow();
+	}
+});
+
+test("relay CLI rejects extra grants, credential fields and mismatched image pins without echo", () => {
+	const config = { ...input(), pullSecret: "relay-pull-a" };
+	const raw = JSON.stringify(config);
+	const invalid = [
+		...[
+			"",
+			null,
+			true,
+			"relay-ssh",
+			"relay-enrollment",
+			"other/name",
+			"relay-pull-a\n",
+			["relay-pull-a", "relay-pull-b"],
+			{ name: "relay-pull-a" },
+		].map((pullSecret) => ({ pullSecret })),
+		{ imagePullSecrets: [{ name: "other" }] },
+		{ serviceAccountName: "default" },
+		{ envFrom: [{ secretRef: { name: config.pullSecret } }] },
+		{ volumes: [{ secret: { secretName: config.pullSecret } }] },
+		{ ".dockerconfigjson": "rejected-marker" },
+		{ contract: { ...config.contract, pullSecret: config.pullSecret } },
+		{ sshImage: config.tailImage, tailImage: config.sshImage },
+		{ tailImage: "images.example/warren-tailscale:latest" },
+		{ sshImage: config.sshImage.replace("3".repeat(64), "4".repeat(64)) },
+		{ tailImage: config.tailImage.replace("images.example", "other.example") },
+		{ sshImage: config.sshImage.replace("images.example", "images.example/other") },
+	];
+	for (const data of [
+		...invalid.map((patch) => JSON.stringify({ ...config, ...patch })),
+		`{"pullSecret":"relay-pull-b",${raw.slice(1)}`,
+		`{"pull\\u0053ecret":"relay-pull-b",${raw.slice(1)}`,
+	]) {
+		const rejected = cli("relay.ts", data);
+		expect(rejected.exitCode).toBe(1);
+		expect(rejected.stdout.length).toBe(0);
+		expect(rejected.stderr.toString().trim()).toBe("Invalid public relay input or arguments");
+	}
+}, 30_000);
+
 test("public configuration rejects ambiguous, private-profile and mutable input without output", () => {
 	const r = input();
 	for (const update of [

@@ -13,8 +13,13 @@ const relay = z.strictObject({
 	apiIp: ip,
 	sshImage: imageReference("warren-forwarder"),
 	tailImage: imageReference("warren-tailscale"),
+	pullSecret: z.enum(["relay-pull-a", "relay-pull-b"]).optional(),
 });
 export type Relay = z.infer<typeof relay>;
+
+function imageParent(ref: string) {
+	return ref.slice(0, ref.lastIndexOf("/"));
+}
 
 export function parseRelay(input: string): Relay {
 	const r = relay.parse(inputJson(input));
@@ -24,6 +29,9 @@ export function parseRelay(input: string): Relay {
 		new Set(refs.map((s) => s.slice(-64))).size !== refs.length
 	)
 		throw new Error("Expected distinct addresses and images");
+	// The two role-specific digest references must share one registry and parent path.
+	if (r.pullSecret && imageParent(r.sshImage) !== imageParent(r.tailImage))
+		throw new Error("Expected a common relay image source");
 	return r;
 }
 
