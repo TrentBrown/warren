@@ -453,6 +453,7 @@ export function createRunHandler(deps: ServerDeps): RouteHandler {
 		const body = await readJsonBody(ctx);
 		if (body.placement === RUN_PLACEMENT.kubernetes) {
 			if (
+				deps.rehearsal ||
 				!deps.remoteWorker ||
 				Object.keys(body).some((key) => key !== "placement" && key !== "runId")
 			)

@@ -17,12 +17,14 @@
  * `sched_` prefix is reserved for V2 (cron + webhook scheduling).
  */
 
-const BASE32_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
-const SUFFIX_LEN = 12;
+import { isRunId, RUN_ID_FORMAT } from "./wire-runtime.ts";
+
+// Every prefixed ID uses the same suffix as the run ID on the wire.
+const { alphabet: BASE32_ALPHABET, suffixLength: SUFFIX_LEN } = RUN_ID_FORMAT;
 
 const PREFIXES = {
 	project: "prj",
-	run: "run",
+	run: RUN_ID_FORMAT.prefix,
 	planRun: "plnr",
 	conversation: "conv",
 	message: "msg",
@@ -44,6 +46,7 @@ export function generateId(kind: IdKind): string {
 }
 
 export function isId(kind: IdKind, value: unknown): value is string {
+	if (kind === "run") return isRunId(value);
 	if (typeof value !== "string") return false;
 	const prefix = `${PREFIXES[kind]}_`;
 	if (!value.startsWith(prefix)) return false;

@@ -1,5 +1,7 @@
 # Check a Kubernetes test deployment
 
+For recorded external worker health on a local Warren, use [`warren doctor relay`](relay-host.md#read-status) instead.
+
 Run `warren doctor k8s` from a trusted operator machine against **an existing, disposable Warren test deployment**. It exercises the policy paths that [the UpCloud spike](issues/spike/upcloud-k8s/evidence/p9-isolation.txt) checked by hand. It needs no cloud account. Use ordinary `warren doctor` to check a remote client or `warren doctor --local` for the deployment host.
 
 The command reads named resources and runs short Bun programs with `kubectl exec`. It does not start jobs, provision a cluster, change policy or create or clean up pods. The preparation below is separate live work. Schedule it only on an authorized test deployment. Real test runs and images may incur costs.

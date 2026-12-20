@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { basicReport } from "../../../src/runtime/remote/relay/evidence.ts";
 import { harnessCases, openCase } from "../harness.ts";
 
 // warren-3b608b33 identifies the pre-fix revision for the Dispatch review finding.
@@ -13,7 +14,11 @@ for (const c of cases.filter(
 			const response = await route.fetch();
 			await route.fulfill({
 				response,
-				json: { ...(await response.json()), remoteFixture: grant },
+				json: {
+					...(await response.json()),
+					remoteFixture: grant,
+					relay: basicReport("direct", false, !!grant, fixture.frozenNowMs),
+				},
 			});
 		});
 		let connections = 0;

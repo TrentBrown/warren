@@ -67,3 +67,28 @@ test("offer only a replay or a grant with no outstanding owner", async () => {
 		await handle.close();
 	}
 });
+
+test("a direct status read overlapping insertion does not grant the replay", async () => {
+	await using handle = await withDb();
+	const repos = createRepos(handle.db);
+	const deps = await depsFor(repos, new FakeProvider());
+	const api = new ExternalApi();
+	const worker = new RemoteWorker(testConfig(), repos, deps.broker, api);
+	const get = repos.runs.get.bind(repos.runs);
+	// Hold the first negative lookup until a concurrent creation commits.
+	let inserted = false;
+	repos.runs.get = async (id) => {
+		const row = await get(id);
+		if (id === worker.id && !row && !inserted) {
+			inserted = true;
+			await worker.dispatch(id);
+		}
+		return row;
+	};
+	const status = await worker.status();
+	expect(inserted).toBe(true);
+	expect(status.dispatch.allowed).toBe(false);
+	expect(await worker.availableId()).toBe(worker.id);
+	expect((await worker.dispatch(worker.id)).id).toBe(worker.id);
+	expect(api.created).toBe(1);
+});

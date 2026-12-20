@@ -17,6 +17,7 @@ export interface InstanceAdmissionFacts {
 export interface InstanceFactsResponse {
 	version: string;
 	remoteFixture?: string;
+	relay?: import("../../../core/wire.ts").RelayReport;
 	runtime: "local" | "docker" | "k8s";
 	authMode: "token" | "public";
 	dbBackend?: "sqlite" | "postgres" | null;

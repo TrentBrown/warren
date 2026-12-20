@@ -1,28 +1,7 @@
 /**
- * The runtime-id wire vocabulary (warren-c4be, warren-c80e phase 1 item 4).
- *
- * Split out of `./wire.ts` for the same reason as the actor, inbox and
- * insight modules: the home sits at its file-size budget, and this seam
- * needed one more name. `wire.ts` re-exports the whole module, so the
- * canonical import path stays `src/core/wire.ts` and `check:wire-types`
- * still derives these names (it follows `export *` chains, warren-3754).
- */
-
-/**
- * The burrow/pod runtime ids warren can dispatch an agent onto
- * (warren-c4be). Canonical here because two independent surfaces need the
- * same vocabulary: the per-project `.warren/config.yaml` runtime override
- * (`src/warren-config/schema.ts`, which zod-enforces it) and the agent
- * registry (`src/registry/schema.ts`, which resolves an agent's
- * `frontmatter.runtime` at registration and at dispatch).
- *
- * Before this lived here, only the config half validated. An agent row
- * carrying an unknown runtime id sailed through registration and died
- * sandbox-side at dispatch, past every 4xx boundary: the warren-ebca
- * incident class (the planner agent pinned no runtime, burrow looked up
- * "planner" in its built-in runtime table, and the run died before agent
- * boot). Validating the id where agents enter the system turns that into a
- * typed 422 that names the known ids.
+ * Runtime and worker wire vocabulary, re-exported by wire.ts (warren-c4be, warren-c80e).
+ * Keep built-in runtime IDs shared between project config and the agent registry.
+ * Both must reject unknown IDs before dispatch (warren-ebca).
  */
 export const KNOWN_RUNTIME_IDS = ["claude-code", "pi"] as const;
 export type RuntimeId = (typeof KNOWN_RUNTIME_IDS)[number];
@@ -33,17 +12,9 @@ export function isKnownRuntimeId(value: unknown): value is RuntimeId {
 }
 
 /**
- * A runtime id that has passed validation: either a {@link KNOWN_RUNTIME_IDS}
- * member or an operator-declared extension from `WARREN_EXTRA_RUNTIME_IDS`
- * (`src/registry/schema.ts`). Widens to `string` because the extension list
- * is only known at run time.
- *
- * The widening is why this alias exists instead of `RuntimeId` at the
- * dispatch seam: `RunSpec.runtimeId` and the two k8s entrypoints must still
- * carry `stub-shell` and whatever else an operator declares. What the alias
- * buys is a name the reader can follow back to this file, and a target for
- * `check:runtime-ids`, which is where the actual enforcement lives: the
- * literals themselves may not be written outside the adapter registry.
+ * The registry also accepts operator extensions from WARREN_EXTRA_RUNTIME_IDS.
+ * RunSpec and both Kubernetes entrypoints support these at runtime. Keep
+ * built-in literals in the adapter registry as enforced by check:runtime-ids.
  */
 export type AcceptedRuntimeId = RuntimeId | string;
 
@@ -55,3 +26,171 @@ export const RUN_WORKER_NOTIFICATION = {
 	state: "worker_state",
 	removed: "worker_removed",
 } as const;
+
+// Recorded external worker status shared by Warren, doctor and the console.
+export const RELAY_CHECKS = {
+	cloud: ["UpCloud account", "Optional account access", "Check the optional account separately."],
+	relay: [
+		"Relay session",
+		"Pinned SSH session",
+		"Verify the peer and host key, then recheck both paths.",
+	],
+	api: [
+		"Kubernetes API",
+		"Authenticated named read",
+		"Check the API identity, certificate and named read.",
+	],
+	callback: [
+		"Worker callback",
+		"Authenticated worker return",
+		"A disposable return cannot verify a worker.",
+	],
+	fixture: [
+		"Disposable callback",
+		"Diagnostic return only",
+		"Verify the disposable return path on the selected node.",
+	],
+	host: [
+		"Host isolation",
+		"Service and network separation",
+		"Verify service identities, roots and network restrictions.",
+	],
+	overlay: [
+		"Overlay policy",
+		"Peer and direction restrictions",
+		"Verify peer ownership and effective overlay grants.",
+	],
+	cluster: [
+		"Cluster policy",
+		"Workload and network restrictions",
+		"Verify admission, identity and effective cluster policy.",
+	],
+} as const;
+export type RelayCheck = keyof typeof RELAY_CHECKS;
+export const RELAY_STATES = [
+	"disabled",
+	"unconfigured",
+	"unverified",
+	"stale",
+	"healthy",
+	"failed",
+] as const;
+export type RelayState = (typeof RELAY_STATES)[number];
+export const RELAY_REASONS = {
+	disabled: "This path is disabled.",
+	unconfigured: "No configuration is available.",
+	unverified: "No check is recorded for this path.",
+	stale: "The check expired or predates a restart or connection change.",
+	healthy: "The recorded check passed.",
+	failed: "The recorded check failed.",
+	identity: "The expected identity was refused.",
+	lost: "The connection was interrupted. Verify the session before checking again.",
+	inconsistent: "The evidence is invalid or belongs to another configuration.",
+	expired: "The API identity has expired.",
+};
+export const DISPATCH_REASONS = {
+	disabled: ["External workers are disabled.", "Keep using local dispatch."],
+	direct: ["The direct profile controls dispatch.", "Check the direct profile and its grant."],
+	pending: [
+		"An earlier run needs reconciliation. Its outcome may be uncertain.",
+		"Restore the original identity and verify cleanup before another grant.",
+	],
+	rehearsal: [
+		"Relay rehearsal is read-only. Worker dispatch is disabled.",
+		"Use local jobs. No connection check enables relay dispatch.",
+	],
+	directOpen: [
+		"The direct profile permits this fixture.",
+		"Confirm the direct grant before submitting once.",
+	],
+} as const;
+export type DispatchReason = keyof typeof DISPATCH_REASONS;
+export interface RelayPath {
+	id: RelayCheck;
+	name: string;
+	check: string;
+	scope: string;
+	state: RelayState;
+	checkedAt: number | null;
+	lastSuccess: number | null;
+	freshUntil: number | null;
+	reason: string;
+	action: string;
+}
+export interface RelayReport {
+	mode: "disabled" | "direct" | "relay";
+	asOf: number;
+	paths: RelayPath[];
+	dispatch: { allowed: boolean; reason: string; action: string; validUntil: number | null };
+}
+
+// Direct and disabled status comes from configuration alone, without relay observations.
+export function basicRelayPathState(mode: "direct" | "disabled", id: RelayCheck) {
+	return mode === "direct" && (id === "api" || id === "callback") ? "unverified" : "disabled";
+}
+
+export const DIRECT_DISPATCH_GRANT_MS = 30000;
+export const RELAY_FRESHNESS_MS = 300000;
+
+function validHistory({ id, checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {
+	if (checkedAt === null)
+		return lastSuccess === null && freshUntil === null && state !== "healthy" && state !== "stale";
+	const deadline = checkedAt + RELAY_FRESHNESS_MS;
+	if (checkedAt > asOf || !freshUntil || freshUntil <= checkedAt || freshUntil > deadline)
+		return false;
+	if (freshUntil !== deadline && !(id === "api" && state === "healthy")) return false;
+	if (lastSuccess !== null && lastSuccess > checkedAt) return false;
+	if (state === "healthy") return lastSuccess === checkedAt && freshUntil > asOf;
+	return state === "stale" || state === "failed";
+}
+
+// Validate a single observation before comparing it with other paths.
+export function validRelayObservation(row: RelayPath, asOf: number) {
+	if (!validHistory(row, asOf)) return false;
+	if (row.state !== "failed") return row.reason === RELAY_REASONS[row.state];
+	if (row.reason === RELAY_REASONS.expired) return row.id === "api";
+	if (row.reason === RELAY_REASONS.inconsistent) return row.checkedAt === null;
+	if (row.freshUntil === null || row.freshUntil <= asOf) return false;
+	if (row.checkedAt === null || row.lastSuccess === row.checkedAt) return false;
+	const { failed, identity, lost } = RELAY_REASONS;
+	return row.reason === failed || row.reason === identity || row.reason === lost;
+}
+
+// Run IDs share Warren's standard base32 suffix. Keep the wire format
+// independent of the generator so the console can validate an external ID.
+export const RUN_ID_FORMAT = {
+	prefix: "run",
+	alphabet: "0123456789abcdefghjkmnpqrstvwxyz",
+	suffixLength: 12,
+} as const;
+
+const runIdPattern = new RegExp(
+	`^${RUN_ID_FORMAT.prefix}_[${RUN_ID_FORMAT.alphabet}]{${RUN_ID_FORMAT.suffixLength}}$`,
+);
+export function isRunId(value: unknown): value is string {
+	return typeof value === "string" && runIdPattern.test(value);
+}
+
+// In valid JSON each colon outside a string introduces exactly one member.
+// Duplicate keys (including escaped spellings) make JSON.parse discard at
+// least one member. Never trust a response that lost information this way.
+export function parseRelayJson(
+	text: string,
+	checkNumber?: (value: number, source?: string) => void,
+): unknown {
+	let members = 0;
+	const value = JSON.parse(text, (_key: string, item: unknown, context?: { source?: string }) => {
+		if (typeof item === "number") checkNumber?.(item, context?.source);
+		if (item && typeof item === "object" && !Array.isArray(item))
+			members += Object.keys(item).length;
+		return item;
+	});
+	let quoted = false;
+	for (let i = 0; i < text.length; i++) {
+		if (quoted && text[i] === "\\") i++;
+		else if (text[i] === '"') quoted = !quoted;
+		else if (!quoted && text[i] === ":") members--;
+	}
+	if (members !== 0) throw new Error("ambiguous JSON");
+	return value;
+}

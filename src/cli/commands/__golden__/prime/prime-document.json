@@ -196,6 +196,11 @@
       ]
     },
     {
+      "name": "doctor relay",
+      "description": "read recorded external worker health and dispatch permission from Warren",
+      "options": []
+    },
+    {
       "name": "db",
       "description": "database admin tools",
       "options": []
@@ -771,6 +776,14 @@
         "progress": [],
         "events": false,
         "result": "{ok, checks: [{name, ok, message, hint?}]}"
+      },
+      {
+        "command": "doctor relay",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{mode, asOf, paths, dispatch}",
+        "notes": "Recorded operator evidence only. Exit 0 when dispatch is permitted, 1 when locked or unavailable, 3 on connection failure and 4 on authentication failure."
       },
       {
         "command": "doctor k8s",

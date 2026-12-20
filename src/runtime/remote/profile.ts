@@ -1,5 +1,7 @@
 import { createHash, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isIPv4 } from "node:net";
+import { parseDocument } from "yaml";
 import { z } from "zod";
 import { isId } from "../../core/ids.ts";
 import { privateIp } from "./https.ts";
@@ -39,6 +41,79 @@ export const contractSchema = z
 	.strict()
 	.refine((v) => v.init.slice(-64) !== v.worker.slice(-64));
 export type WorkerContract = z.infer<typeof contractSchema>;
+const hex = z.string().regex(/^[a-f0-9]{64}$/);
+export const transport = z
+	.strictObject({
+		apiIp: ip,
+		callbackIp: ip,
+		podIp: ip,
+		peer: z
+			.string()
+			.refine((v) => isIPv4(v) && /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(v)),
+	})
+	.refine((v) => new Set([v.apiIp, v.callbackIp, v.podIp]).size === 3);
+
+export function inputJson(input: string): unknown {
+	if (Buffer.byteLength(input) > 65536) throw new Error("Input too large");
+	const value: unknown = JSON.parse(input);
+	if (parseDocument(input, { schema: "json", uniqueKeys: true, logLevel: "error" }).errors.length)
+		throw new Error("Ambiguous input");
+	return value;
+}
+
+// Public inputs shared by the issuer and services. Change session on every reconnect.
+export const linkSchema = z
+	.strictObject({
+		contract: contractSchema,
+		apiIp: ip,
+		apiPort: z.literal(16443),
+		apiCa: certificate,
+		peer: transport.shape.peer,
+		podIp: ip,
+		backend: z.uuid(),
+		hostPin: hex,
+		policy: hex,
+		session: z.uuid(),
+		node: z.int().min(1).max(9999),
+		access: z.literal("read"),
+		expiresAt: z
+			.int()
+			.positive()
+			.max(8640000000000000 - 1),
+		cloud: z.boolean(),
+	})
+	.refine(
+		(v) =>
+			transport.safeParse({
+				apiIp: v.apiIp,
+				callbackIp: v.contract.callbackIp,
+				podIp: v.podIp,
+				peer: v.peer,
+			}).success && v.apiCa.trim() !== v.contract.callbackCa.trim(),
+	);
+export type RelayLink = z.infer<typeof linkSchema>;
+export function scope(link: RelayLink) {
+	return createHash("sha256")
+		.update(JSON.stringify(linkSchema.parse(link)))
+		.digest("hex");
+}
+export const channelKey = hex;
+const relaySchema = z
+	.strictObject({
+		mode: z.literal("relay"),
+		link: linkSchema,
+		diagnosticKey: hex,
+		apiKey: hex,
+		callbackKey: hex,
+	})
+	.refine((v) => new Set([v.diagnosticKey, v.apiKey, v.callbackKey]).size === 3);
+export function relayConfig(input: unknown, path: string) {
+	const v = relaySchema.parse(input);
+	return { ...v, ...v.link, profilePath: path };
+}
+export type RelayConfig = ReturnType<typeof relayConfig>;
+export type ControllerConfig = RemoteConfig | RelayConfig;
+
 const configSchema = z
 	.object({
 		contract: contractSchema,
@@ -63,7 +138,10 @@ export function loadProfile(path: string | undefined, allowed: boolean) {
 	if (path === undefined) return;
 	try {
 		if (!allowed) throw new Error();
-		const value = configSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+		const raw = readFileSync(path, "utf8");
+		const parsed = inputJson(raw);
+		if (parsed && typeof parsed === "object" && "mode" in parsed) return relayConfig(parsed, path);
+		const value = configSchema.parse(parsed);
 		if (!new X509Certificate(value.cert).checkIP(value.contract.callbackIp)) throw new Error();
 		return value;
 	} catch {

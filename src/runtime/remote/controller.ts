@@ -10,8 +10,9 @@ import { PodCreateRefused, type WorkerApi } from "./client.ts";
 import { WorkerFinalization } from "./finalization.ts";
 import { WorkerHistory } from "./history.ts";
 import { descriptor, WorkerIdentity } from "./identity.ts";
-import { branchFor, workerPod } from "./pod.ts";
+import { workerPod } from "./pod.ts";
 import type { RemoteConfig } from "./profile.ts";
+import { WorkerQueue } from "./queue.ts";
 import { WorkerRefusal } from "./refusal.ts";
 
 export class RemoteWorker {
@@ -20,7 +21,7 @@ export class RemoteWorker {
 	private readonly history: WorkerHistory;
 	private readonly refusal: WorkerRefusal;
 	private readonly finalization: WorkerFinalization;
-	private tail: Promise<unknown> = Promise.resolve();
+	private readonly operations = new WorkerQueue();
 	constructor(
 		private readonly config: RemoteConfig,
 		private readonly repos: Repos,
@@ -28,6 +29,7 @@ export class RemoteWorker {
 		private readonly api: WorkerApi,
 		stream?: LifecycleStreamBroker,
 	) {
+		if ("mode" in config) throw new ValidationError("A direct worker profile is required");
 		this.identity = new WorkerIdentity(config);
 		this.id = this.identity.id;
 		this.history = new WorkerHistory(this.id, repos, broker, stream);
@@ -35,35 +37,23 @@ export class RemoteWorker {
 		this.finalization = new WorkerFinalization(this.history, change);
 		this.refusal = new WorkerRefusal(api, this.history, change);
 	}
-	availableId() {
-		return this.identity.availableId(this.repos.runs);
+	snapshot() {
+		return this.identity.snapshot(this.repos.runs);
 	}
-	// One server writer. Serialize observations and callbacks for this grant,
-	// with a DB compare-and-set as the final arbiter of every transition.
-	private queue<T>(fn: () => Promise<T>) {
-		const next = this.tail.then(fn, fn);
-		this.tail = next.catch(() => {});
-		return next;
+	async availableId() {
+		return (await this.snapshot()).remoteFixture;
+	}
+	async status() {
+		return (await this.snapshot()).relay;
 	}
 	drain() {
-		return this.tail;
+		return this.operations.drain();
 	}
 	dispatch(id: unknown) {
-		return this.queue(async () => {
+		return this.operations.run(async () => {
 			const { runs } = this.repos;
-			const prior = await this.identity.admission(runs, id);
-			if (prior) return prior;
-			const row = await runs.create({
-				id: this.id,
-				agentName: "warren-synthetic",
-				projectId: null,
-				workerId: REMOTE_WORKER,
-				trigger: "manual",
-				prompt: "Disposable Kubernetes fixture",
-				branch: branchFor(this.id),
-				baseCommit: this.config.contract.base,
-				renderedAgentJson: this.identity.newDescriptor(),
-			});
+			const { row, inserted } = await this.identity.reserve(runs, id);
+			if (!inserted) return row;
 			this.history.notify(row);
 			// Only the successful inserter submits. Even a lost response consumes the grant.
 			try {
@@ -77,9 +67,11 @@ export class RemoteWorker {
 					await this.observe(failed);
 					return runs.require(row.id);
 				}
-				await this.history.record("worker.phase", { phase: "submission uncertain" });
+				await this.history.record("worker.phase", {
+					phase: "submission uncertain",
+				});
 			}
-			return row;
+			return runs.require(row.id);
 		});
 	}
 	private async change(row: RunRow, patch: Parameters<Repos["runs"]["remoteChange"]>[1]) {
@@ -89,21 +81,19 @@ export class RemoteWorker {
 		return next;
 	}
 	private async pin(row: RunRow, pod: V1Pod) {
-		const uid = this.identity.verifyPod(row, pod);
-		const phase = pod.status?.phase;
-		const known =
-			phase === "Running" || phase === "Pending" || phase === "Succeeded" || phase === "Failed";
-		await this.history.record("worker.phase", { phase: known ? phase : "Unknown" });
-		const d = descriptor(row);
-		const started = row.state === "queued" && pod.status?.phase === "Running";
-		if (d.uid && !started) return row;
-		return this.change(row, {
-			renderedAgentJson: { ...d, uid },
-			...(started ? { state: "running", startedAt: new Date().toISOString() } : {}),
-		});
+		const { phase, changed, started, next } = this.identity.observation(row, pod);
+		// Preserve verified identity and exit on interruption, without granting a state transition.
+		const pinned = changed
+			? await this.change(row, {
+					renderedAgentJson: next,
+					...(started ? { state: "running", startedAt: new Date().toISOString() } : {}),
+				})
+			: row;
+		await this.history.record("worker.phase", { phase });
+		return pinned;
 	}
 	async cancel(id: string) {
-		return this.queue(async () => {
+		return this.operations.run(async () => {
 			if (id !== this.id) throw new StateTransitionError("Restore the matching remote profile");
 			let row = this.identity.check(await this.repos.runs.require(id));
 			// Honor a confirmed pod exit even if cancel beats the next scheduled poll.
@@ -112,10 +102,7 @@ export class RemoteWorker {
 				row = this.identity.check(await this.repos.runs.require(id));
 			}
 			const alreadyTerminal = isTerminalRunState(row.state);
-			if (!alreadyTerminal && descriptor(row).exit === 0)
-				throw new StateTransitionError(
-					"Fixture push authorized. Reconcile finalization before cleanup.",
-				);
+			if (!alreadyTerminal) this.identity.assertCancellable(row);
 			const updated = alreadyTerminal
 				? row
 				: await this.change(row, { state: "cancelled", endedAt: new Date().toISOString() });
@@ -125,7 +112,7 @@ export class RemoteWorker {
 		});
 	}
 	tick() {
-		return this.queue(async () => {
+		return this.operations.run(async () => {
 			const row = await this.repos.runs.get(this.id);
 			if (row && !row.reapedAt) await this.observe(row);
 		});
@@ -170,7 +157,7 @@ export class RemoteWorker {
 		}
 	}
 	callback(token: string, route: string, exit?: number, body?: unknown) {
-		return this.queue(async () => {
+		return this.operations.run(async () => {
 			const row = await this.liveWorker(token, route === "inbox");
 			if (route === "inbox") return { messages: [] };
 			const d = descriptor(row);

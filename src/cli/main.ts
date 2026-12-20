@@ -32,6 +32,7 @@ import { runMigrateToPostgres } from "./commands/db.ts";
 import { runScrubEvents } from "./commands/db-scrub-events.ts";
 import { runDoctor } from "./commands/doctor.ts";
 import { registerK8sDoctor } from "./commands/doctor-k8s.ts";
+import { registerRelayDoctor } from "./commands/doctor-relay.ts";
 import { remoteDoctorDeps, runRemoteDoctor } from "./commands/doctor-remote.ts";
 import { runInit } from "./commands/init.ts";
 import { runPlanCancel, runPlanRun } from "./commands/plan-run.ts";
@@ -205,6 +206,7 @@ export function buildProgram(baseContext: CliContext): Command {
 	});
 
 	registerK8sDoctor(doctor, context);
+	registerRelayDoctor(doctor, context);
 
 	// `db` is a subcommand group rather than a flat top-level so future
 	// db-admin tools (dump, restore, prune) can land alongside without

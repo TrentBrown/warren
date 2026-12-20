@@ -1,5 +1,6 @@
 import type { V1Pod } from "@kubernetes/client-node";
 import { z } from "zod";
+import { parseRelayJson } from "../../core/wire-runtime.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import { secureRequest } from "./https.ts";
 import { namespace } from "./pod.ts";
@@ -38,38 +39,14 @@ export class PodCreateRefused extends Error {
 	}
 }
 
-// In valid JSON each colon outside a string introduces exactly one member.
-// Duplicate keys (including escaped spellings) make JSON.parse discard at
-// least one member. Never trust a response that lost information this way.
-function podResponse(text: string, responseKind: "Pod" | "Status") {
-	let members = 0;
-	const value = JSON.parse(text, (_key: string, item: unknown, context?: { source?: string }) => {
-		// Every number in a supported Status is an integer. Check the original
-		// token before trusting any converted value, even an apparent zero.
-		if (
-			responseKind === "Status" &&
-			typeof item === "number" &&
-			(!Number.isSafeInteger(item) || context?.source !== String(item))
-		)
-			throw new Error("invalid status integer");
-		if (item && typeof item === "object" && !Array.isArray(item))
-			members += Object.keys(item).length;
-		return item;
-	});
-	let quoted = false;
-	for (let i = 0; i < text.length; i++) {
-		if (quoted && text[i] === "\\") i++;
-		else if (text[i] === '"') quoted = !quoted;
-		else if (!quoted && text[i] === ":") members--;
-	}
-	if (members !== 0) throw new Error("ambiguous pod response");
-	return value;
-}
-
 function podFailure(status: number, text: string, name: string) {
 	let value: unknown;
 	try {
-		value = podResponse(text, "Status");
+		value = parseRelayJson(text, (item, source) => {
+			// Check the original integer token, even for an apparent zero.
+			if (!Number.isSafeInteger(item) || source !== String(item))
+				throw new Error("invalid status integer");
+		});
 	} catch {
 		return;
 	}
@@ -96,7 +73,42 @@ export interface WorkerApi {
 	logs(): Promise<string>;
 	metrics(): Promise<unknown>;
 }
-export function workerApi(config: RemoteConfig): WorkerApi {
+type ApiIdentity = Pick<RemoteConfig, "contract" | "apiIp" | "apiPort" | "apiCa" | "apiToken">;
+
+// A Pod and a Kubernetes Status are mutually exclusive envelopes.
+// Reject mixed results even when the metadata matches the configured name.
+const podEnvelope = z.strictObject({
+	apiVersion: z.literal("v1"),
+	kind: z.literal("Pod"),
+	metadata: z.looseObject({ name: z.string(), namespace: z.literal(namespace) }),
+	spec: z.looseObject({}).optional(),
+	status: z.looseObject({}).optional(),
+});
+
+function requirePod(text: string, name: string): V1Pod {
+	const value = parseRelayJson(text);
+	const pod = podEnvelope.safeParse(value);
+	if (!pod.success || pod.data.metadata.name !== name) throw new Error("invalid pod response");
+	return value as V1Pod;
+}
+
+// The isolated service only imports this read capability. Never follow a
+// redirect or interpret a generic proxy error as Kubernetes proof of absence.
+export function namedPodReader(config: ApiIdentity): Pick<WorkerApi, "read"> {
+	const name = podNameForRun(config.contract.runId);
+	const url = `https://${config.apiIp}:${config.apiPort}/api/v1/namespaces/${namespace}/pods/${name}`;
+	return {
+		async read() {
+			const result = await secureRequest(url, config.apiCa, config.apiToken, "GET");
+			if (!result.validUtf8) throw new Error("invalid pod response encoding");
+			if (result.status === 404 && podFailure(404, result.text, name) === "NotFound") return null;
+			if (result.status !== 200) throw new Error("worker API request failed");
+			return requirePod(result.text, name);
+		},
+	};
+}
+
+export function workerApi(config: ApiIdentity): WorkerApi {
 	const name = podNameForRun(config.contract.runId);
 	const path = `/namespaces/${namespace}/pods`;
 	const pods = `/api/v1${path}`;
@@ -107,32 +119,16 @@ export function workerApi(config: RemoteConfig): WorkerApi {
 		// Log tails can start mid-character. Only pod API responses establish ownership.
 		if (!r.validUtf8 && [pods, pod].includes(resource))
 			throw new Error("invalid pod response encoding");
-		if (r.status === 404 && resource === pod && method === "GET") {
-			if (podFailure(r.status, r.text, name) === "NotFound") return null;
-		}
 		if (method === "POST" && resource === pods) checkRefusal(r.status, r.text, name);
 		if (r.status < 200 || r.status >= 300) throw new Error("worker API request failed");
 		return r.text;
 	}
-	function requirePod(text: string | null): V1Pod {
-		const value = text === null ? null : podResponse(text, "Pod");
-		if (
-			value?.apiVersion !== "v1" ||
-			value.kind !== "Pod" ||
-			value.metadata?.name !== name ||
-			value.metadata?.namespace !== namespace
-		)
-			throw new Error("invalid pod response");
-		return value;
-	}
+
 	return {
 		async create(body) {
-			return requirePod(await call(pods, "POST", body));
+			return requirePod(await call(pods, "POST", body), name);
 		},
-		async read() {
-			const text = await call(pod);
-			return text === null ? null : requirePod(text);
-		},
+		...namedPodReader(config),
 		async remove(uid) {
 			await call(pod, "DELETE", {
 				apiVersion: "v1",
@@ -141,10 +137,10 @@ export function workerApi(config: RemoteConfig): WorkerApi {
 			});
 		},
 		async logs() {
-			return (await call(`${pod}/log?container=agent&limitBytes=65536`)) ?? "";
+			return call(`${pod}/log?container=agent&limitBytes=65536`);
 		},
 		async metrics() {
-			return JSON.parse((await call(`/apis/metrics.k8s.io/v1beta1${path}/${name}`)) ?? "null");
+			return JSON.parse(await call(`/apis/metrics.k8s.io/v1beta1${path}/${name}`));
 		},
 	};
 }

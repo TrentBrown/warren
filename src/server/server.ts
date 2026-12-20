@@ -305,6 +305,7 @@ async function handleRequest(
 			requestId,
 			...(clientIp !== undefined ? { clientIp } : {}),
 			...(actor !== undefined ? { actor } : {}),
+			authenticatedOperator: auth !== NO_AUTH && actor?.capabilities.admin === true,
 		};
 		try {
 			return await match.route.handler(ctx);

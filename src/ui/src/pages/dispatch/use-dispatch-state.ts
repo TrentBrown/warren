@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { agentsApi, instanceApi, projectsApi, runsApi } from "@/api/client.ts";
+import { agentsApi, projectsApi, runsApi } from "@/api/client.ts";
 import type { InstanceFactsResponse } from "@/api/instance-types.ts";
 import type { AgentRow, CreateRunInput, ProjectRow } from "@/api/types.ts";
+import { useDispatchFacts } from "../worker-health.tsx";
 import {
 	buildCreateRunInput,
 	type DispatchDraft,
@@ -31,7 +32,7 @@ export interface useDispatchStateResult {
 	readonly projectRows: readonly ProjectRow[];
 	readonly selectedProject: ProjectRow | undefined;
 	readonly facts: InstanceFactsResponse | undefined;
-	readonly fixtureId: string | undefined;
+	readonly fixture: ReturnType<typeof useDispatchFacts>["fixture"];
 	readonly defaults: ReturnType<typeof readDefaults>;
 	readonly agentDefaultFrom: { role: string; sourceFile: string } | null;
 	readonly providerDefaultKind: "project" | "agent" | null;
@@ -93,12 +94,7 @@ export function useDispatchState(): useDispatchStateResult {
 		queryKey: ["projects"],
 		queryFn: ({ signal }) => projectsApi.list(signal),
 	});
-	const facts = useQuery({
-		queryKey: ["instance", "facts"],
-		queryFn: ({ signal }) => instanceApi.facts(signal),
-		// Recover if a restart interrupted the refresh during reconnect.
-		refetchInterval: (query) => (query.state.status === "error" ? 45_000 : false),
-	});
+	const { facts, fixture } = useDispatchFacts();
 	const warrenConfig = useQuery({
 		queryKey: ["projects", draft.project, "warren-config"],
 		queryFn: ({ signal }) => projectsApi.warrenConfig(draft.project, signal),
@@ -160,8 +156,8 @@ export function useDispatchState(): useDispatchStateResult {
 		agentRows,
 		projectRows,
 		selectedProject,
-		facts: facts.data,
-		fixtureId: facts.isSuccess ? facts.data.remoteFixture : undefined,
+		facts,
+		fixture,
 		defaults,
 		agentDefaultFrom,
 		providerDefaultKind: resolveDefaultKind(

@@ -436,7 +436,7 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 	const { mainPreamble } = previewSurface;
 	const remote = await startRemote(profile, repos, broker, logger, lifecycleStream);
 	const handle = startServer(
-		{ ...deps, remoteWorker: remote?.worker },
+		{ ...deps, remoteWorker: remote?.worker, rehearsal: remote?.rehearsal },
 		{
 			transport: serverConfig.transport,
 			auth,

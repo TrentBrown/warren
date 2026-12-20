@@ -1,7 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { metaApi } from "@/api/client.ts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { instanceApi } from "@/api/client.ts";
 import type { InstanceFactsResponse } from "@/api/instance-types.ts";
+import { OperatorOnly } from "@/components/operator-only.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/utils.ts";
+import { useWorkerHealth, WorkerHealth } from "./worker-health.tsx";
 
 /**
  * The Direction C Instance page (warren-e680 / pl-7e38 step 18) —
@@ -263,7 +267,111 @@ function AdmissionSection({ facts }: { facts: InstanceFactsResponse | undefined 
 	);
 }
 
-function FactsRail({ facts }: { facts: InstanceFactsResponse | undefined }) {
+type FactsProps = { facts: InstanceFactsResponse | undefined; updated: number; error: boolean };
+function FactsRail({ facts, updated, error }: FactsProps) {
+	const client = useQueryClient();
+	const report = useWorkerHealth(error ? undefined : facts, updated);
+	const [open, setOpen] = useState<boolean>();
+	const expanded = open ?? report?.mode !== "disabled";
+	return (
+		<aside className="flex w-full shrink-0 flex-col rounded-(--radius-md) border border-(--color-border) bg-(--color-sidebar) md:bg-(--color-surface) lg:w-[380px]">
+			<header className="flex items-center justify-between border-(--color-border) border-b px-3 py-2.5 md:px-4 md:py-3">
+				<h2 className="font-semibold text-(--color-text) text-[12px] leading-[15px] md:text-[13px] md:leading-4">
+					Instance facts
+				</h2>
+				<OperatorOnly capability="readOperator">
+					{report ? (
+						<Button
+							variant="link"
+							type="button"
+							size="sm"
+							className="h-auto px-1 py-0 text-xs leading-3 underline"
+							aria-expanded={expanded}
+							onClick={() => setOpen(!expanded)}
+						>
+							Workers · {report.mode}
+						</Button>
+					) : (
+						<Button
+							variant="link"
+							size="sm"
+							type="button"
+							onClick={() => void client.invalidateQueries({ queryKey: ["instance", "facts"] })}
+						>
+							Refresh worker status
+						</Button>
+					)}
+				</OperatorOnly>
+				<span className="font-mono text-(--color-success) text-[9px] leading-[11px] tracking-[0.06em] md:text-(--color-text-3) md:text-[10px] md:leading-3">
+					LIVE
+				</span>
+			</header>
+			<LiveFacts facts={facts} />
+			<OperatorOnly capability="readOperator">
+				{report ? (
+					expanded ? (
+						<WorkerHealth report={report} />
+					) : null
+				) : (
+					<p role="status" className="p-3 text-xs">
+						{!facts && !error
+							? "Loading worker status…"
+							: "Worker status unavailable. Dispatch permission unknown."}
+					</p>
+				)}
+			</OperatorOnly>
+		</aside>
+	);
+}
+
+function InstancePageBody({ facts, updated, error }: FactsProps) {
+	return (
+		<div className="flex flex-col items-start gap-4 lg:flex-row">
+			{/* Main card: the boot-resolved configuration sections. Below md
+			 the sections render as separate cards (see Section). */}
+			<div className="flex min-w-0 flex-1 flex-col gap-3.5 md:gap-0 md:overflow-clip md:rounded-(--radius-md) md:border md:border-(--color-border) md:bg-(--color-surface)">
+				<InstanceSection facts={facts} />
+				<AuthenticationSection facts={facts} />
+				<AdmissionSection facts={facts} />
+			</div>
+			{/* Right rail: live facts, one poll. */}
+			<FactsRail facts={facts} updated={updated} error={error} />
+		</div>
+	);
+}
+
+export function InstancePage() {
+	const facts = useQuery({
+		queryKey: ["instance", "facts"],
+		queryFn: ({ signal }) => instanceApi.facts(signal),
+		// Boot-resolved values never change without a restart, but uptime
+		// ticks: a slow poll keeps the rail honest without hammering.
+		refetchInterval: 15000,
+		retry: false,
+		staleTime: 0,
+	});
+
+	return (
+		<div className="flex min-h-full flex-col gap-3.5 px-3.5 pt-6 pb-12 md:gap-5 md:px-6">
+			<header className="flex flex-col gap-1.5">
+				<h1 className="font-semibold text-(--color-text) text-[17px] leading-[22px] tracking-[-0.025em] md:text-[22px] md:leading-7">
+					Instance
+				</h1>
+				<p className="max-w-prose text-(--color-text-2) text-[11px] leading-[14px] md:text-[13px] md:leading-[18px]">
+					Server settings, read-only. Configure via environment or a project&apos;s
+					.warren/config.yaml.
+				</p>
+			</header>
+			<InstancePageBody
+				facts={facts.data}
+				updated={facts.dataUpdatedAt}
+				error={facts.isPaused || facts.isError || (facts.isSuccess && !facts.data)}
+			/>
+		</div>
+	);
+}
+
+function LiveFacts({ facts }: Pick<FactsProps, "facts">) {
 	const version = facts ? `v${facts.version}` : "—";
 	const runtime = facts ? RUNTIME_LABELS[facts.runtime] : "—";
 	const dbBackend = facts?.dbBackend ? facts.dbBackend : "—";
@@ -279,68 +387,16 @@ function FactsRail({ facts }: { facts: InstanceFactsResponse | undefined }) {
 		: "—";
 
 	return (
-		<aside className="flex w-full shrink-0 flex-col rounded-(--radius-md) border border-(--color-border) bg-(--color-sidebar) md:bg-(--color-surface) lg:w-[380px]">
-			<header className="flex items-center justify-between border-(--color-border) border-b px-3 py-2.5 md:px-4 md:py-3">
-				<h2 className="font-semibold text-(--color-text) text-[12px] leading-[15px] md:text-[13px] md:leading-4">
-					Instance facts
-				</h2>
-				<span className="font-mono text-(--color-success) text-[9px] leading-[11px] tracking-[0.06em] md:text-(--color-text-3) md:text-[10px] md:leading-3">
-					LIVE
-				</span>
-			</header>
-			<div className="flex flex-col py-1.5 md:gap-2.5 md:px-4 md:py-3.5">
-				<FactRow label="version" value={version} mask />
-				<FactRow label="runtime" value={runtime} />
-				<FactRow label="database" value={dbBackend} />
-				<FactRow label="uptime" value={uptime} mask />
-				<FactRow
-					label="admission caps"
-					value={admission ? "k8s · active" : facts ? "not active" : "—"}
-				/>
-				<FactRow label="spectator projection" value={projection} />
-			</div>
-		</aside>
-	);
-}
-
-function InstancePageBody({ facts }: { facts: InstanceFactsResponse | undefined }) {
-	return (
-		<div className="flex flex-col items-start gap-4 lg:flex-row">
-			{/* Main card: the boot-resolved configuration sections. Below md
-			 the sections render as separate cards (see Section). */}
-			<div className="flex min-w-0 flex-1 flex-col gap-3.5 md:gap-0 md:overflow-clip md:rounded-(--radius-md) md:border md:border-(--color-border) md:bg-(--color-surface)">
-				<InstanceSection facts={facts} />
-				<AuthenticationSection facts={facts} />
-				<AdmissionSection facts={facts} />
-			</div>
-			{/* Right rail: live facts, one poll. */}
-			<FactsRail facts={facts} />
-		</div>
-	);
-}
-
-export function InstancePage() {
-	const facts = useQuery({
-		queryKey: ["meta", "instance"],
-		queryFn: ({ signal }) => metaApi.instance(signal),
-		// Boot-resolved values never change without a restart, but uptime
-		// ticks: a slow poll keeps the rail honest without hammering.
-		refetchInterval: 60_000,
-		staleTime: 30_000,
-	});
-
-	return (
-		<div className="flex min-h-full flex-col gap-3.5 px-3.5 pt-6 pb-12 md:gap-5 md:px-6">
-			<header className="flex flex-col gap-1.5">
-				<h1 className="font-semibold text-(--color-text) text-[17px] leading-[22px] tracking-[-0.025em] md:text-[22px] md:leading-7">
-					Instance
-				</h1>
-				<p className="max-w-prose text-(--color-text-2) text-[11px] leading-[14px] md:text-[13px] md:leading-[18px]">
-					Server settings, read-only. Configure via environment or a project&apos;s
-					.warren/config.yaml.
-				</p>
-			</header>
-			<InstancePageBody facts={facts.data} />
+		<div className="flex flex-col py-1.5 md:gap-2.5 md:px-4 md:py-3.5">
+			<FactRow label="version" value={version} mask />
+			<FactRow label="runtime" value={runtime} />
+			<FactRow label="database" value={dbBackend} />
+			<FactRow label="uptime" value={uptime} mask />
+			<FactRow
+				label="admission caps"
+				value={admission ? "k8s · active" : facts ? "not active" : "—"}
+			/>
+			<FactRow label="spectator projection" value={projection} />
 		</div>
 	);
 }

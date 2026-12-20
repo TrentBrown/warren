@@ -10,10 +10,13 @@ import { podNameForRun } from "../k8s/pod-name.ts";
 import { branchFor, namespace } from "./pod.ts";
 import { binding, type RemoteConfig } from "./profile.ts";
 
+import { basicReport } from "./relay/evidence.ts";
+
 export interface Descriptor {
 	profile: string;
 	attempt: string;
 	uid?: string;
+	observedExit?: "Failed" | "Succeeded";
 	refusal?: "Forbidden" | "Invalid";
 	exit?: number;
 	accepted?: boolean;
@@ -43,27 +46,56 @@ export class WorkerIdentity {
 			throw new StateTransitionError("Remote worker binding unavailable");
 		return row;
 	}
-	async availableId(runs: Repos["runs"]) {
+	async reserve(runs: Repos["runs"], requested: unknown) {
+		const prior = await this.admission(runs, requested);
+		if (prior) {
+			return { row: prior, inserted: false };
+		}
+		const row = await runs.create({
+			id: this.id,
+			agentName: "warren-synthetic",
+			projectId: null,
+			workerId: REMOTE_WORKER,
+			trigger: "manual",
+			prompt: "Disposable Kubernetes fixture",
+			branch: branchFor(this.id),
+			baseCommit: this.config.contract.base,
+			renderedAgentJson: this.newDescriptor(),
+		});
+		return { row, inserted: true };
+	}
+	// Project permission and the optional replay link from the same decision.
+	// A matching row can appear between the first lookup and admission.
+	async snapshot(runs: Repos["runs"]) {
+		const existing = await runs.get(this.id);
+		const pending = await runs.pendingWorker();
 		try {
-			await this.admission(runs, this.id);
-			return this.id;
+			// Recheck a miss in case the worker was both created and reaped.
+			const replay = await this.admission(runs, this.id, { pending, existing });
+			const relay = basicReport("direct", !!pending, !replay);
+			return { relay, remoteFixture: this.id };
 		} catch (error) {
-			if (error instanceof StateTransitionError || error instanceof ValidationError)
-				return undefined;
-			throw error;
+			if (!(error instanceof StateTransitionError || error instanceof ValidationError)) throw error;
+			return { relay: basicReport("direct", !!pending), remoteFixture: undefined };
 		}
 	}
 	// A matching replay does not start a second pod. A new grant must wait
 	// for confirmed removal or a verified refusal, even if the old row is terminal.
-	async admission(runs: Repos["runs"], requested: unknown) {
+	private async admission(
+		runs: Repos["runs"],
+		requested: unknown,
+		observed?: { pending: RunRow | undefined; existing: RunRow | null },
+	) {
 		if (
+			"mode" in this.config ||
 			this.config.admit !== true ||
 			requested !== this.id ||
 			this.config.contract.runId !== this.id
 		)
 			throw new ValidationError("Remote dispatch is locked or the grant changed");
-		const pending = await runs.pendingWorker();
-		const prior = pending?.id === this.id ? pending : await runs.get(this.id);
+		const pending = observed ? observed.pending : await runs.pendingWorker();
+		const prior =
+			pending?.id === this.id ? pending : (observed?.existing ?? (await runs.get(this.id)));
 		if (prior) return this.check(prior);
 		if (pending) throw new StateTransitionError("Reconcile the previous remote run first");
 		return undefined;
@@ -79,6 +111,34 @@ export class WorkerIdentity {
 	}
 	authenticated(row: RunRow, token: string) {
 		return verifyRunScopedToken(token, this.secret(row)) === this.id;
+	}
+	assertCancellable(row: RunRow) {
+		const d = descriptor(row);
+		if (d.observedExit)
+			throw new StateTransitionError(
+				"Pod exit observed. Restore evidence and reconcile before cleanup.",
+			);
+		if (d.exit === 0)
+			throw new StateTransitionError(
+				"Fixture push intent recorded. Reconcile finalization before cleanup.",
+			);
+	}
+	observation(row: RunRow, pod: V1Pod) {
+		const uid = this.verifyPod(row, pod);
+		const phase = pod.status?.phase;
+		const d = descriptor(row);
+		if (d.observedExit && d.observedExit !== phase)
+			throw new StateTransitionError("Pod exit changed");
+		const ended = phase === "Failed" || phase === "Succeeded";
+		const started = row.state === "queued" && phase === "Running";
+		const changed = !d.uid || started || (ended && !d.observedExit);
+		const next: Descriptor = { ...d, uid, ...(ended ? { observedExit: phase } : {}) };
+		return {
+			phase: ended || phase === "Running" || phase === "Pending" ? phase : "Unknown",
+			changed,
+			started,
+			next,
+		};
 	}
 	verifyPod(row: RunRow, pod: V1Pod) {
 		const m = pod.metadata;

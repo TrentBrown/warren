@@ -6,7 +6,10 @@ import { RemoteWorker } from "../../runtime/remote/controller.ts";
 import { WorkerHistory } from "../../runtime/remote/history.ts";
 import { WorkerIdentity } from "../../runtime/remote/identity.ts";
 import { callbackPort } from "../../runtime/remote/pod.ts";
-import type { RemoteConfig } from "../../runtime/remote/profile.ts";
+import type { ControllerConfig } from "../../runtime/remote/profile.ts";
+import { receiveDiagnostic } from "../../runtime/remote/relay/callback.ts";
+import { channel, listen } from "../../runtime/remote/relay/channel.ts";
+import { rehearsalStatus } from "../../runtime/remote/relay/evidence.ts";
 
 // This listener has no route table, operator auth, CORS, cookies or UI fallback.
 export function callbacks(worker: RemoteWorker) {
@@ -45,16 +48,17 @@ export function callbacks(worker: RemoteWorker) {
 }
 
 export async function startRemote(
-	config: RemoteConfig | undefined,
+	config: ControllerConfig | undefined,
 	repos: Repos,
 	broker: RunEventBroker,
 	logger: { warn: (obj: object, msg: string) => void },
 	stream: LifecycleStreamBroker,
+	callbackSocket?: string,
 ) {
 	const outstanding = await repos.runs.pendingWorker();
 	if (outstanding) {
 		try {
-			if (!config) throw new Error();
+			if (!config || "mode" in config) throw new Error();
 			new WorkerIdentity(config).check(outstanding);
 		} catch {
 			const history = new WorkerHistory(outstanding.id, repos, broker);
@@ -64,6 +68,14 @@ export async function startRemote(
 		}
 	}
 	if (!config) return;
+	if ("mode" in config) {
+		const status = rehearsalStatus(config);
+		const listener = await listen(
+			channel("callback", config.link, config.callbackKey, callbackSocket),
+			async (input) => receiveDiagnostic(config, input),
+		);
+		return { rehearsal: status, stop: listener.stop };
+	}
 	const worker = new RemoteWorker(config, repos, broker, workerApi(config), stream);
 	const listener = Bun.serve({
 		hostname: config.contract.callbackIp,

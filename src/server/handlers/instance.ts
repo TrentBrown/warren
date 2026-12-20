@@ -9,6 +9,7 @@
  */
 
 import { buildInstanceFacts, type InstanceEnv, publicInstanceFacts } from "../../instance/facts.ts";
+import { basicReport } from "../../runtime/remote/relay/evidence.ts";
 import { type AuthEnv, resolveAuthKind } from "../auth.ts";
 import { isPublicOnly } from "../projection.ts";
 import { jsonResponse } from "../response.ts";
@@ -43,11 +44,27 @@ export function instanceFactsHandler(
 			coordinators: deps.repos?.coordinators !== undefined,
 		});
 		const spectator = isPublicOnly(ctx.actor);
-		const remoteFixture = spectator ? undefined : await deps.remoteWorker?.availableId();
+		const operator = !spectator && ctx.authenticatedOperator;
+		const snapshot = operator && !deps.rehearsal ? await deps.remoteWorker?.snapshot() : undefined;
+		const remoteFixture = snapshot?.remoteFixture;
+		const relay = operator
+			? (deps.rehearsal?.() ??
+				snapshot?.relay ??
+				basicReport(
+					"disabled",
+					!!(await deps.repos.runs.pendingWorker()),
+					false,
+					deps.now?.().getTime(),
+				))
+			: undefined;
 		// Body varies with Authorization; Vary keeps a shared cache from
 		// serving the operator body to an anonymous visitor.
-		return jsonResponse(200, spectator ? publicInstanceFacts(facts) : { ...facts, remoteFixture }, {
-			headers: { vary: "Authorization" },
-		});
+		return jsonResponse(
+			200,
+			spectator ? publicInstanceFacts(facts) : { ...facts, remoteFixture, relay },
+			{
+				headers: { vary: "Authorization", "cache-control": "no-store" },
+			},
+		);
 	};
 }

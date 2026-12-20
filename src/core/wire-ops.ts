@@ -1,8 +1,15 @@
-/**
- * Ops-overview window vocabulary (warren-7194). Split out of wire.ts under
- * the file-size budget (the same move as ./wire-inbox.ts) and re-exported
- * there so the canonical import path stays `src/core/wire.ts`.
- */
+import {
+	basicRelayPathState,
+	DIRECT_DISPATCH_GRANT_MS,
+	DISPATCH_REASONS,
+	isRunId,
+	RELAY_CHECKS,
+	RELAY_REASONS,
+	RELAY_STATES,
+	type RelayPath,
+	type RelayReport,
+	validRelayObservation,
+} from "./wire-runtime.ts";
 
 /** Trailing-window options for the `GET /ops/overview` snapshot. */
 export const OPS_WINDOWS = ["24h", "7d", "30d"] as const satisfies readonly string[];
@@ -14,3 +21,175 @@ export const OPS_WINDOW_MS: Readonly<Record<OpsWindow, number>> = {
 	"7d": 7 * 24 * 60 * 60 * 1000,
 	"30d": 30 * 24 * 60 * 60 * 1000,
 };
+
+// Reject unexpected text even in a response from a misconfigured Warren endpoint.
+// Only the status subset can reach the CLI export or the console.
+export function safeRelayReport(input: unknown, now = Date.now()): RelayReport | undefined {
+	const clean = sanitize(input);
+	if (!clean || !Number.isSafeInteger(now) || clean.asOf > now) return;
+	if (clean.dispatch.allowed && (clean.dispatch.validUntil ?? 0) <= now) return;
+	for (const row of clean.paths) expireObservation(row, now);
+	return clean;
+}
+
+function sanitize(input: unknown): RelayReport | undefined {
+	const report = input as RelayReport;
+	const timestamp = (n: number | null) =>
+		n === null || (Number.isSafeInteger(n) && n > 0 && n < 8640000000000000);
+	if (
+		!report ||
+		!["disabled", "direct", "relay"].includes(report.mode) ||
+		!report.asOf ||
+		!timestamp(report.asOf) ||
+		!Array.isArray(report.paths) ||
+		report.paths.length !== Object.keys(RELAY_CHECKS).length
+	)
+		return;
+	const paths: RelayPath[] = [];
+	for (const row of report.paths) {
+		if (
+			!row ||
+			typeof row.id !== "string" ||
+			!Object.hasOwn(RELAY_CHECKS, row.id) ||
+			paths.some((p) => p.id === row.id)
+		)
+			return;
+		const [name, check, action] = RELAY_CHECKS[row.id];
+		if (
+			row.name !== name ||
+			row.check !== check ||
+			row.action !== action ||
+			!RELAY_STATES.includes(row.state) ||
+			![row.checkedAt, row.lastSuccess, row.freshUntil].every(timestamp) ||
+			!validRelayObservation(row, report.asOf) ||
+			typeof row.scope !== "string"
+		)
+			return;
+		const { id, scope, state, checkedAt, lastSuccess, freshUntil, reason } = row;
+		const timing = { checkedAt, lastSuccess, freshUntil };
+		paths.push({ id, name, check, scope, state, reason, action, ...timing });
+	}
+	const d = report.dispatch;
+	if (
+		!d ||
+		typeof d.allowed !== "boolean" ||
+		!timestamp(d.validUntil) ||
+		!Object.values(DISPATCH_REASONS).some(
+			([reason, action]) => reason === d.reason && action === d.action,
+		)
+	)
+		return;
+	if (!consistentMode(report) || !consistentPermission(report)) return;
+	return {
+		mode: report.mode,
+		asOf: report.asOf,
+		paths,
+		dispatch: { allowed: d.allowed, reason: d.reason, action: d.action, validUntil: d.validUntil },
+	};
+}
+
+function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport) {
+	const { pending, directOpen, rehearsal } = DISPATCH_REASONS;
+	if (mode !== "relay") {
+		const scope = mode === "direct" ? "Direct profile" : "Not configured";
+		if (
+			reason !== pending[0] &&
+			reason !== DISPATCH_REASONS[mode][0] &&
+			!(mode === "direct" && reason === directOpen[0])
+		)
+			return false;
+		return paths.every(
+			(row) => row.scope === scope && row.state === basicRelayPathState(mode, row.id),
+		);
+	}
+	if (reason !== rehearsal[0]) return false;
+	const worker = paths.find((row) => row.id === "callback");
+	if (!worker || !/^Node [1-9][0-9]{0,3}$/.test(worker.scope) || worker.state !== "unverified")
+		return false;
+	if (!consistentRecord(paths) || !consistentTimeline(paths, asOf)) return false;
+	return paths.every((row) => {
+		const scope =
+			row.id === "cloud"
+				? "Account"
+				: row.id === "fixture" || row.id === "callback"
+					? worker.scope
+					: "Relay profile";
+		return row.state !== "disabled" && row.scope === scope;
+	});
+}
+
+// A missing or rejected file cannot supply any observations.
+function consistentRecord(paths: RelayPath[]) {
+	const sources = new Set<string>();
+	for (const { id, state, reason } of paths) {
+		if (id === "callback" || (id === "cloud" && state === "unconfigured")) continue;
+		if (state === "unconfigured") sources.add("missing");
+		else sources.add(reason === RELAY_REASONS.inconsistent ? "invalid" : "present");
+	}
+	return sources.size === 1;
+}
+
+function consistentTimeline(paths: RelayPath[], asOf: number) {
+	let loss = 0;
+	let hidden = 0;
+	for (const row of paths) {
+		if (!row.checkedAt || row.id === "cloud") continue;
+		if (row.reason === RELAY_REASONS.lost) loss = Math.max(loss, row.checkedAt);
+		if (row.reason === RELAY_REASONS.expired && row.lastSuccess !== row.checkedAt)
+			hidden = row.checkedAt;
+	}
+	// Credential expiry can mask a failed API read. If it was a loss,
+	// every participating path must respect that exact time together.
+	return ordered(paths, asOf, loss) || (hidden > loss && ordered(paths, asOf, hidden));
+}
+
+function ordered(paths: RelayPath[], asOf: number, interruption: number) {
+	let restart = 0;
+	for (const row of paths) {
+		if (!row.checkedAt || row.state !== "stale" || (row.freshUntil ?? 0) <= asOf) continue;
+		if (row.id === "cloud" || row.checkedAt > interruption)
+			restart = Math.max(restart, row.checkedAt);
+	}
+	return paths.every((row) => {
+		if (!row.checkedAt || row.state === "stale" || row.reason === RELAY_REASONS.expired)
+			return true;
+		if (row.checkedAt <= restart) return false;
+		if (row.id === "cloud" || row.checkedAt > interruption) return true;
+		return row.checkedAt === interruption && row.reason === RELAY_REASONS.lost;
+	});
+}
+
+function consistentPermission({ mode, dispatch: d, asOf }: RelayReport) {
+	if (d.reason !== DISPATCH_REASONS.directOpen[0]) return !d.allowed && d.validUntil === null;
+	return (
+		mode === "direct" &&
+		d.allowed &&
+		d.validUntil !== null &&
+		d.validUntil > asOf &&
+		d.validUntil - asOf <= DIRECT_DISPATCH_GRANT_MS
+	);
+}
+
+function expireObservation(row: RelayPath, now: number) {
+	if (row.freshUntil === null || now < row.freshUntil || row.reason === RELAY_REASONS.expired)
+		return;
+	row.state = "stale";
+	row.reason = RELAY_REASONS.stale;
+}
+
+// Both profiles require local token mode. Only a direct grant paired
+// with its run can be a submission target on either operator surface.
+export function instanceRelay(
+	facts:
+		| { runtime?: unknown; authMode?: unknown; remoteFixture?: unknown; relay?: unknown }
+		| null
+		| undefined,
+	now: number,
+) {
+	if (!facts) return;
+	const report = safeRelayReport(facts.relay, now);
+	if (!report || report.mode === "disabled") return report;
+	if (facts.runtime !== "local" || facts.authMode !== "token") return;
+	if (report.dispatch.allowed && !isRunId(facts.remoteFixture)) return;
+	return report;
+}
