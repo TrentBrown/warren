@@ -1,4 +1,4 @@
-import { hashKey, notifyManager, useQueryClient } from "@tanstack/react-query";
+import { hashKey, notifyManager, onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { ApiError, streamLifecycleEvents, UnauthorizedError } from "@/api/client.ts";
 import type { WhoamiResponse } from "@/api/types.ts";
@@ -45,6 +45,17 @@ let mountedBridges = 0;
 
 export function useLifecycleStreamInvalidation(): void {
 	const queryClient = useQueryClient();
+	// Offline polls pause before the request timeout can start. Cancel the old
+	// read and discard its grant across routes, including during reconnect.
+	useEffect(
+		() =>
+			onlineManager.subscribe((online) => {
+				if (!online)
+					void queryClient.resetQueries({ queryKey: ["instance", "facts"], exact: true });
+			}),
+		[queryClient],
+	);
+
 	// `batchCalls` defers the notification, so a cache event from another
 	// component's render does not update this one in the middle of that
 	// render. Only `/whoami` events are forwarded: deferring one callback

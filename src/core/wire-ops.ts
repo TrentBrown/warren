@@ -87,6 +87,12 @@ function sanitize(input: unknown): RelayReport | undefined {
 			action,
 		});
 	}
+	// Startup, connection loss and age impose a common cutoff. A check at
+	// or after a healthy one cannot be stale, even on an optional return path.
+	const oldestHealthy = Math.min(
+		...paths.filter((row) => row.state === "healthy").map((row) => row.checkedAt ?? Infinity),
+	);
+	if (paths.some((row) => row.state === "stale" && (row.checkedAt ?? 0) >= oldestHealthy)) return;
 	const d = report.dispatch;
 	if (
 		!d ||

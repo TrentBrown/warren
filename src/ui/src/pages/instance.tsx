@@ -365,7 +365,7 @@ export function InstancePage() {
 			<InstancePageBody
 				facts={facts.data}
 				updated={facts.dataUpdatedAt}
-				error={facts.isError || (facts.isSuccess && !facts.data)}
+				error={facts.isPaused || facts.isError || (facts.isSuccess && !facts.data)}
 			/>
 		</div>
 	);

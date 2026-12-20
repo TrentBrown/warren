@@ -35,3 +35,31 @@ test("a locked relay cannot import a direct decision or a different node", () =>
 		expect(safeRelayReport({ ...report, paths }, now)).toBeUndefined();
 	}
 });
+
+test.each(["fixture", "callback"] as const)(
+	"rejects %s staleness at or after the oldest healthy check but permits earlier evidence",
+	(id) => {
+		using f = hostFixture();
+		let now = Date.now() - 10000;
+		const first = now;
+		const gate = new RelayGate(f.config, () => now);
+		now += 10000;
+		const required = { ...f.good(now), overlay: f.good(first).overlay };
+		const failed = (at: number) => ({ at, result: "failed", lastSuccess: first - 10000 });
+		// Before startup a failure can be stale even if its age alone would not expire it.
+		f.issue({ ...required, [id]: failed(first - 1) });
+		const report = gate.report(false, false);
+		expect(report.dispatch.allowed).toBe(true);
+		expect(safeRelayReport(report, now)).toEqual(report);
+		for (const at of [first, now - 1, now]) {
+			f.issue({ ...required, [id]: failed(at) });
+			const locked = gate.report(false, false);
+			expect(locked.dispatch.allowed).toBe(false);
+			expect(safeRelayReport(locked, now)).toEqual(locked);
+			const paths = locked.paths.map((row) =>
+				row.id === id ? { ...row, state: "stale", reason: RELAY_REASONS.stale } : row,
+			);
+			expect(safeRelayReport({ ...report, paths }, now)).toBeUndefined();
+		}
+	},
+);

@@ -401,18 +401,7 @@ test("direct permission must fit the original 30-second window in the console an
 	expect(safeRelayReport(direct, now)).toBeUndefined();
 	direct.asOf = now - 60000;
 	direct.dispatch.validUntil = now + 60000;
-	const server = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		fetch: () => Response.json({ relay: direct }),
-	});
-	try {
-		const result = await doctor(f.root, server.url.origin, "test-only");
-		expect(result.code).toBe(1);
-		expect(result.out).toContain("permission unknown");
-	} finally {
-		server.stop(true);
-	}
+	await expectDoctorRefusal(f.root, JSON.stringify({ relay: direct }));
 });
 
 test("doctor reports only the rejected token source and distinguishes an absent token", async () => {
@@ -465,19 +454,7 @@ test("doctor refuses a direct grant with a healthy relay session", async () => {
 	const session = gate.report(false, false).paths.find((p) => p.id === "relay");
 	if (session?.state !== "healthy") throw Error("Expected healthy relay session");
 	report.paths = report.paths.map((p) => (p.id === "relay" ? session : p));
-	const server = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		fetch: () => Response.json({ relay: report }),
-	});
-	try {
-		const result = await doctor(f.root, server.url.origin, "test-only");
-		expect(result.code).toBe(1);
-		expect(result.out).toContain("permission unknown");
-		expect(result.out).not.toContain("healthy");
-	} finally {
-		server.stop(true);
-	}
+	await expectDoctorRefusal(f.root, JSON.stringify({ relay: report }), "healthy");
 });
 
 test("doctor refuses conflicting dispatch fields before validating permission", async () => {
@@ -488,13 +465,35 @@ test("doctor refuses conflicting dispatch fields before validating permission", 
 		'"dispatch":',
 		`"dispatch":${JSON.stringify(locked.dispatch)},"dispatch":`,
 	);
+	await expectDoctorRefusal(f.root, body, "direct profile permits");
+});
+
+async function expectDoctorRefusal(root: string, body: string, omit?: string) {
 	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(body) });
 	try {
-		const result = await doctor(f.root, server.url.origin, "test-only");
+		const result = await doctor(root, server.url.origin, "test-only");
 		expect(result.code).toBe(1);
 		expect(result.out).toContain("permission unknown");
-		expect(result.out).not.toContain("direct profile permits");
+		if (omit) expect(result.out).not.toContain(omit);
 	} finally {
 		server.stop(true);
 	}
+}
+
+test("doctor refuses a callback failure marked stale after healthy admission checks", async () => {
+	using f = hostFixture();
+	let now = Date.now() - 10000;
+	const gate = new RelayGate(f.config, () => now);
+	const pass = f.good(now);
+	now += 10000;
+	f.issue(pass);
+	const report = gate.report(false, false);
+	expect(report.dispatch.allowed).toBe(true);
+	f.issue({ ...pass, callback: { result: "failed", at: now - 1000, lastSuccess: now - 20000 } });
+	const row = gate.report(false, false).paths.find((p) => p.id === "callback");
+	if (row?.state !== "failed") throw Error("Expected callback failure");
+	report.paths = report.paths.map((p) =>
+		p.id === row.id ? { ...row, state: "stale", reason: RELAY_REASONS.stale } : p,
+	);
+	await expectDoctorRefusal(f.root, JSON.stringify({ relay: report }), "healthy");
 });

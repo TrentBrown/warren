@@ -49,7 +49,7 @@ export function useDispatchFacts() {
 	const health = useWorkerHealth(facts.data?.relay, facts.dataUpdatedAt);
 	// Direct profiles also return an ID for an existing run. Only permission
 	// from the current report can make that ID a submission target.
-	const id = facts.isSuccess && health ? facts.data.remoteFixture : undefined;
+	const id = facts.isSuccess && !facts.isPaused && health ? facts.data.remoteFixture : undefined;
 	const fixture =
 		isRunId(id) && health && (health.dispatch.allowed || health.mode === "direct")
 			? { id, canSubmit: health.dispatch.allowed }
