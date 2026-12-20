@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { RELAY_REASONS } from "../../../src/core/wire.ts";
+import { basicReport } from "../../../src/runtime/remote/relay/evidence.ts";
 import { harnessCases, openCase } from "../harness.ts";
 import { healthSamples } from "../worker-health-fixture.ts";
 
@@ -29,7 +30,7 @@ for (const view of ["instance", "dispatch"]) {
 				await pending;
 			}
 			const response = await route.fetch();
-			const { optional: relay } = healthSamples(now);
+			const relay = basicReport("direct", false, true, now);
 			await route.fulfill({
 				response,
 				json: { ...(await response.json()), relay, remoteFixture: id },
@@ -70,7 +71,10 @@ test("Instance refuses a newer callback failure mislabeled as stale", async ({ p
 	await page.route("**/instance", async (route) => {
 		if (route.request().isNavigationRequest()) return route.continue();
 		const response = await route.fetch();
-		await route.fulfill({ response, json: { ...(await response.json()), relay } });
+		await route.fulfill({
+			response,
+			json: { ...(await response.json()), runtime: "local", relay },
+		});
 	});
 	await openCase(page, sample, fixture);
 	await expect(page.getByText(/permission unknown/)).toBeVisible();
