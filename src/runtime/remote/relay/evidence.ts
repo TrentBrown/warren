@@ -84,7 +84,7 @@ export class RelayGate {
 		this.lostAt = this.now();
 	}
 
-	private snapshot() {
+	private snapshot(callbackSince = Infinity) {
 		const { config, started, lostAt } = this;
 		const now = this.now();
 		let record: Evidence | undefined;
@@ -99,6 +99,11 @@ export class RelayGate {
 			const row = record?.checks[id];
 			if (id === "cloud" && !config.cloud) return path(id, "unconfigured");
 			if (!record && missing) return path(id, "unconfigured", "unconfigured", undefined, node);
+			// A run cannot have authenticated before its worker existed. This also
+			// applies to success retained on stale or failed callback observations.
+			const success = row?.result === "healthy" ? row.at : row?.lastSuccess;
+			if (id === "callback" && success !== undefined && success < callbackSince)
+				return path(id, "failed", "inconsistent", undefined, node);
 			if (!record || (row && row.at > now))
 				return path(id, "failed", "inconsistent", undefined, node);
 			return assess(id, row, node, now, started, lostAt, config.expiresAt);
@@ -128,8 +133,8 @@ export class RelayGate {
 			recoverable: ok(recovery) && config.access === "fixture",
 		};
 	}
-	report(pending: boolean, consumed: boolean): RelayReport {
-		const { asOf, paths, until, reason } = this.snapshot();
+	report(pending: boolean, consumed: boolean, callbackSince?: number): RelayReport {
+		const { asOf, paths, until, reason } = this.snapshot(consumed ? callbackSince : undefined);
 		const decision = pending ? "pending" : consumed ? "consumed" : reason;
 		return {
 			mode: "relay",

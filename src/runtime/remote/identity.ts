@@ -66,12 +66,23 @@ export class WorkerIdentity {
 		});
 		return { row, inserted: true };
 	}
+	private callbackSince(row: RunRow | null) {
+		if (!row || !descriptor(row)?.uid || descriptor(row).refusal) return;
+		try {
+			const at = this.check(row).createdAt;
+			return at !== null && Number.isSafeInteger(at) && at > 0 ? at : undefined;
+		} catch (error) {
+			if (!(error instanceof StateTransitionError)) throw error;
+			return undefined;
+		}
+	}
 	// Project permission and the optional replay link from the same decision.
 	// A matching row can appear between the first lookup and admission.
 	async snapshot(runs: Repos["runs"], gate?: RelayGate) {
 		if (gate) {
 			const pending = await runs.pendingWorker();
-			const relay = gate.report(!!pending, !!(await runs.get(this.id)));
+			const row = await runs.get(this.id);
+			const relay = gate.report(!!pending, !!row, this.callbackSince(row));
 			return { relay, remoteFixture: relay.dispatch.allowed ? this.id : undefined };
 		}
 		const existing = await runs.get(this.id);

@@ -11,12 +11,6 @@ import {
 	type RelayReport,
 } from "./wire-runtime.ts";
 
-/**
- * Ops-overview window vocabulary (warren-7194). Split out of wire.ts under
- * the file-size budget (the same move as ./wire-inbox.ts) and re-exported
- * there so the canonical import path stays `src/core/wire.ts`.
- */
-
 /** Trailing-window options for the `GET /ops/overview` snapshot. */
 export const OPS_WINDOWS = ["24h", "7d", "30d"] as const satisfies readonly string[];
 export type OpsWindow = (typeof OPS_WINDOWS)[number];
@@ -87,12 +81,10 @@ function sanitize(input: unknown): RelayReport | undefined {
 			action,
 		});
 	}
-	// Startup, connection loss and age impose a common cutoff. A check at
-	// or after a healthy one cannot be stale, even on an optional return path.
-	const oldestHealthy = Math.min(
-		...paths.filter((row) => row.state === "healthy").map((row) => row.checkedAt ?? Infinity),
-	);
-	if (paths.some((row) => row.state === "stale" && (row.checkedAt ?? 0) >= oldestHealthy)) return;
+	// Healthy checks and ordinary failures share the same restart, loss and age cutoff.
+	const current = paths.filter((row) => !apiOverride(row) && row.state !== "stale");
+	const earliest = Math.min(...current.map((row) => row.checkedAt ?? Infinity));
+	if (paths.some((row) => row.state === "stale" && (row.checkedAt ?? 0) >= earliest)) return;
 	const d = report.dispatch;
 	if (
 		!d ||
@@ -127,6 +119,12 @@ function consistentMode({ mode, dispatch: { reason }, paths }: RelayReport) {
 		);
 	}
 	if (reason === direct[0] || reason === directOpen[0] || reason === disabled[0]) return false;
+	if (
+		reason !== pending[0] &&
+		reason !== DISPATCH_REASONS.consumed[0] &&
+		paths.some((p) => p.id === "callback" && p.lastSuccess !== null)
+	)
+		return false;
 	const node = paths.find((row) => row.id === "preflight")?.scope;
 	if (!node?.startsWith("Node ")) return false;
 	return paths.every((row) => row.state !== "disabled" && scoped(row, node));
@@ -157,15 +155,15 @@ function supportsGrant(row: RelayPath, until: number) {
 	return row.state === "healthy" && row.freshUntil !== null && row.freshUntil >= until;
 }
 
-// A diagnostic can expire between polls without changing an independent grant.
-// Never elevate a locked decision locally. Only Warren can issue a new one.
+// API expiry and connection loss can override even an old observation.
+function apiOverride(row: RelayPath) {
+	return (
+		row.id === "api" && (row.reason === RELAY_REASONS.expired || row.reason === RELAY_REASONS.lost)
+	);
+}
+
 function expireObservation(row: RelayPath, now: number) {
-	if (row.freshUntil === null || now < row.freshUntil) return;
-	if (
-		row.id === "api" &&
-		(row.reason === RELAY_REASONS.expired || row.reason === RELAY_REASONS.lost)
-	)
-		return;
+	if (row.freshUntil === null || now < row.freshUntil || apiOverride(row)) return;
 	row.state = "stale";
 	row.reason = RELAY_REASONS.stale;
 }
@@ -182,9 +180,9 @@ function validHistory({ checkedAt, lastSuccess, freshUntil, state }: RelayPath, 
 function validObservation(row: RelayPath, asOf: number) {
 	if (!validHistory(row, asOf)) return false;
 	if (row.state !== "failed") return row.reason === RELAY_REASONS[row.state];
-	if (row.reason === RELAY_REASONS.expired) return row.id === "api";
+	if (apiOverride(row)) return true;
 	if (row.reason === RELAY_REASONS.inconsistent) return row.checkedAt === null;
-	if (row.reason === RELAY_REASONS.lost && row.id === "api") return true;
+	if (row.freshUntil === null || row.freshUntil <= asOf) return false;
 	return (
 		row.checkedAt !== null &&
 		row.lastSuccess !== row.checkedAt &&

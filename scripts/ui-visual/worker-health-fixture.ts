@@ -41,7 +41,7 @@ export function healthSamples(now: number) {
 					reason: explanation(id, state),
 					action,
 					checkedAt,
-					lastSuccess: state === "failed" ? now - 20000 : checkedAt,
+					lastSuccess: state === "failed" ? (id === "callback" ? null : now - 20000) : checkedAt,
 					freshUntil: checkedAt ? checkedAt + 300000 : null,
 				};
 			}),
@@ -84,10 +84,10 @@ export function healthSamples(now: number) {
 	const optional = sample("relay", "allowed", {
 		...qualified,
 		cloud: "healthy",
-		callback: "healthy",
+		fixture: "healthy",
 	});
 	for (const row of optional.paths)
-		if (row.id === "cloud" || row.id === "callback") {
+		if (row.id === "cloud" || row.id === "fixture") {
 			row.checkedAt = now - 299000;
 			row.lastSuccess = row.checkedAt;
 			row.freshUntil = now + 1000;

@@ -45,7 +45,11 @@ test.each(["fixture", "callback"] as const)(
 		const gate = new RelayGate(f.config, () => now);
 		now += 10000;
 		const required = { ...f.good(now), overlay: f.good(first).overlay };
-		const failed = (at: number) => ({ at, result: "failed", lastSuccess: first - 10000 });
+		const failed = (at: number) => ({
+			at,
+			result: "failed",
+			lastSuccess: id === "callback" ? undefined : first - 10000,
+		});
 		// Before startup a failure can be stale even if its age alone would not expire it.
 		f.issue({ ...required, [id]: failed(first - 1) });
 		const report = gate.report(false, false);

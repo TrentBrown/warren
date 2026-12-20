@@ -111,3 +111,38 @@ function leaf(root: string, ip: string) {
 		cert: readFileSync(join(root, "leaf.crt"), "utf8"),
 	};
 }
+
+export async function doctor(
+	root: string,
+	url: string,
+	token: string,
+	mode: "json" | "ndjson" | "pretty" | "default" = "json",
+) {
+	const proc = Bun.spawn(
+		[
+			"bun",
+			join(import.meta.dir, "../../../src/cli/main.ts"),
+			"doctor",
+			"relay",
+			...(mode === "json" ? ["--json"] : mode === "default" ? [] : ["--output", mode]),
+		],
+		{
+			cwd: root,
+			env: {
+				PATH: process.env.PATH,
+				HOME: root,
+				WARREN_CLIENT_CONFIG: join(root, "private-client.json"),
+				WARREN_BASE_URL: url,
+				WARREN_API_TOKEN: token,
+			},
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+	);
+	const [code, out, err] = await Promise.all([
+		proc.exited,
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text(),
+	]);
+	return { code, out, err };
+}

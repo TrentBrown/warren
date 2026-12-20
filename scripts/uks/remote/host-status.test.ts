@@ -21,7 +21,7 @@ import {
 } from "../../../src/server/handlers/runs.test-helpers.ts";
 import { startServer } from "../../../src/server/server.ts";
 import { ExternalApi } from "../../synthetic-worker/test/external.ts";
-import { hostFixture } from "./host-fixture.ts";
+import { doctor, hostFixture } from "./host-fixture.ts";
 
 test("requires independent fresh evidence for admission and separates callback, cloud and transport", () => {
 	using f = hostFixture();
@@ -105,41 +105,6 @@ test("invalidates changed scope, unprotected, ambiguous or malformed evidence", 
 	chmodSync(f.record, 0o666);
 	expect(() => gate.deadline()).toThrow();
 });
-
-async function doctor(
-	root: string,
-	url: string,
-	token: string,
-	mode: "json" | "ndjson" | "pretty" | "default" = "json",
-) {
-	const proc = Bun.spawn(
-		[
-			"bun",
-			join(import.meta.dir, "../../../src/cli/main.ts"),
-			"doctor",
-			"relay",
-			...(mode === "json" ? ["--json"] : mode === "default" ? [] : ["--output", mode]),
-		],
-		{
-			cwd: root,
-			env: {
-				PATH: process.env.PATH,
-				HOME: root,
-				WARREN_CLIENT_CONFIG: join(root, "private-client.json"),
-				WARREN_BASE_URL: url,
-				WARREN_API_TOKEN: token,
-			},
-			stdout: "pipe",
-			stderr: "pipe",
-		},
-	);
-	const [code, out, err] = await Promise.all([
-		proc.exited,
-		new Response(proc.stdout).text(),
-		new Response(proc.stderr).text(),
-	]);
-	return { code, out, err };
-}
 
 async function checkLines(
 	root: string,
@@ -314,7 +279,7 @@ test("refuses contradictory reasons on optional return paths even with a qualifi
 	const gate = new RelayGate(f.config, () => now);
 	const pass = f.good(now);
 	for (const observation of [undefined, pass.api]) {
-		f.issue({ ...pass, fixture: observation, callback: observation });
+		f.issue({ ...pass, fixture: observation });
 		const report = gate.report(false, false);
 		expect(safeRelayReport(report)?.dispatch.allowed).toBe(true);
 		for (const id of ["fixture", "callback"]) {
@@ -489,7 +454,7 @@ test("doctor refuses a callback failure marked stale after healthy admission che
 	f.issue(pass);
 	const report = gate.report(false, false);
 	expect(report.dispatch.allowed).toBe(true);
-	f.issue({ ...pass, callback: { result: "failed", at: now - 1000, lastSuccess: now - 20000 } });
+	f.issue({ ...pass, callback: { result: "failed", at: now - 1000 } });
 	const row = gate.report(false, false).paths.find((p) => p.id === "callback");
 	if (row?.state !== "failed") throw Error("Expected callback failure");
 	report.paths = report.paths.map((p) =>
