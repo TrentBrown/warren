@@ -2,10 +2,11 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RelayConfig } from "../../../../src/runtime/remote/profile.ts";
+import { scope } from "../../../../src/runtime/remote/profile.ts";
 import { channel, listen } from "../../../../src/runtime/remote/relay/channel.ts";
 import { tlsFixture } from "../../../synthetic-worker/test/external.ts";
 import { hostFixture } from "../host-fixture.ts";
-import { guardFixture } from "./fixture-custody.ts";
+import { guardFixture, transport } from "./fixture-custody.ts";
 import { callback } from "./fixture-return.ts";
 import { arm, Journal } from "./journal.ts";
 export function lab(mode = "ok") {
@@ -44,6 +45,8 @@ export function lab(mode = "ok") {
 	};
 	save("observation", observation);
 	save("mode", mode);
+	save("pins", pins);
+	save("rollback", true);
 	save("site-clock", 0);
 	save("verifier", { node: mode === "wrong-node" ? 7 : pod.node, ip: link.contract.callbackIp });
 	writeFileSync(
@@ -62,6 +65,7 @@ await serveFixture(process.argv[1])
 	arm(root, JSON.stringify(pins));
 	const current = () => {
 		const profile: RelayConfig = read("stage").primary;
+		transport(root, scope(profile.link), () => true);
 		return channel("api", profile.link, profile.apiKey, site.socket);
 	};
 	async function api() {
@@ -77,7 +81,9 @@ await serveFixture(process.argv[1])
 			},
 			async (input) => {
 				if (JSON.stringify(input) !== '{"op":"read"}') throw new Error();
-				return { present: mode === "present" };
+				return transport(root, scope(read("stage").primary.link), () => ({
+					present: mode === "present",
+				}));
 			},
 		);
 		const server = callback(

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { callbackPort } from "../../../../src/runtime/remote/pod.ts";
 import { type RelayLink, scope } from "../../../../src/runtime/remote/profile.ts";
 import { receiveDiagnostic } from "../../../../src/runtime/remote/relay/callback.ts";
+import { transport } from "./fixture-custody.ts";
 
 type FixtureProfile = Parameters<typeof receiveDiagnostic>[0];
 export function callback(root: string, tls: { key: string; cert: string }, mode: string) {
@@ -19,9 +20,15 @@ export function callback(root: string, tls: { key: string; cert: string }, mode:
 			if (!auth || req.method !== "GET" || new URL(req.url).pathname !== "/diagnostic-return")
 				return new Response(null, { status: 403 });
 			const profile: FixtureProfile = JSON.parse(readFileSync(path("stage"), "utf8")).primary;
-			const answer = receiveDiagnostic(profile, { nonce: auth[1], proof: auth[2] });
-			writeFileSync(path("received"), "GET");
-			return Response.json(mode === "bad-proof" ? { answer: "0".repeat(64) } : answer);
+			try {
+				return transport(root, scope(profile.link), () => {
+					const answer = receiveDiagnostic(profile, { nonce: auth[1], proof: auth[2] });
+					writeFileSync(path("received"), "GET");
+					return Response.json(mode === "bad-proof" ? { answer: "0".repeat(64) } : answer);
+				});
+			} catch {
+				return new Response(null, { status: 403 });
+			}
 		},
 	});
 }

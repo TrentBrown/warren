@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { scope } from "../../../../src/runtime/remote/profile.ts";
-import { effect } from "./fixture-custody.ts";
+import { effect, transport } from "./fixture-custody.ts";
 import { forward } from "./fixture-return.ts";
 export async function serveFixture(entry: string) {
 	const path = (file: string) => join(dirname(entry), file);
@@ -13,7 +13,8 @@ export async function serveFixture(entry: string) {
 	appendFileSync(path("actions"), `${action}\n`);
 	if (process.argv.length !== 2 || process.env.WARREN_API_TOKEN) throw new Error();
 	if (mode === `slow-${action}`) await Bun.sleep(400);
-	const authorized = effect(path("recovery.db"), request, data?.phase, service);
+	const authorized = effect(path("recovery.db"), request, data, service);
+	if (action === "return") transport(dirname(entry), data.scope, () => true);
 	const value =
 		action === "return" ? forward(dirname(entry), read("stage").primary.link, data) : authorized;
 	if (action === "release" && mode === "lost-release") request.challenge = crypto.randomUUID();
@@ -26,7 +27,8 @@ export async function serveFixture(entry: string) {
 		)
 			throw new Error("Bad release");
 		if (action === "isolate" || action === "withdraw") rmSync(path("evidence"), { force: true });
-		if (["hold", "isolate"].includes(action)) return confirmations(action, mode);
+		if (action === "isolate") return mode !== "uncertain";
+		if (action === "hold") return confirmation(mode);
 		return act();
 	}
 	function act() {
@@ -85,16 +87,14 @@ async function disrupt(mode: string) {
 	return false;
 }
 
-function confirmations(action: string, mode: string) {
-	if (action === "hold")
-		return {
-			intake: true,
-			scheduler: true,
-			launches: true,
-			restart: true,
-			backup: true,
-			workspaces: true,
-			idle: mode !== "busy",
-		};
-	return { isolated: true, withdrawn: true, localSafe: mode !== "uncertain" };
+function confirmation(mode: string) {
+	return {
+		intake: true,
+		scheduler: true,
+		launches: true,
+		restart: true,
+		backup: true,
+		workspaces: true,
+		idle: mode !== "busy",
+	};
 }

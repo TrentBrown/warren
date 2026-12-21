@@ -1,0 +1,78 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { relayConfig, scope } from "../../../../src/runtime/remote/profile.ts";
+import { approval, inspect } from "../recovery-proof.ts";
+import { type Entry, live } from "./journal.ts";
+export type Physical = {
+	generation: string;
+	nextCheck?: number;
+	fenced?: boolean;
+	held?: boolean;
+	retired?: boolean;
+	binding?: string;
+	installed?: boolean;
+	published?: boolean;
+	released?: boolean;
+	isolated?: boolean;
+	local: "running" | "stopped" | "restored";
+};
+function read(root: string, name: string) {
+	return JSON.parse(readFileSync(join(root, name), "utf8"));
+}
+export function assert(ok: unknown): asserts ok {
+	if (!ok) throw new Error("Refused fixture action");
+}
+// Verify the live observation against the original installation even after
+// the adapter has advanced the journal to the replacement binding.
+function checkBinding(root: string, row: Entry, state: Physical, primary: unknown) {
+	const pins = approval.parse(read(root, "pins"));
+	const fact = inspect({ ...read(root, "observation"), at: Date.now() }, pins);
+	const profile = relayConfig(primary, "fixture");
+	const expected = {
+		...pins.previous,
+		session: profile.session,
+		node: fact.node,
+		backend: fact.backend,
+		podIp: fact.podIp,
+	};
+	const id = scope(expected);
+	assert(row.pins.identity.installation === pins.identity.installation);
+	assert(fact.until > Date.now() && profile.expiresAt > Date.now());
+	assert(scope(profile.link) === id && pins.previous.session !== profile.session);
+	assert(scope(row.pins.previous) === (row.phase === "working" ? scope(pins.previous) : id));
+	if (state.binding) assert(state.binding === id);
+	if (state.published) {
+		const record = read(root, "evidence");
+		assert(
+			record.evidence.scope === id &&
+				Date.now() < record.validBefore &&
+				record.validBefore <= fact.until,
+		);
+	}
+	return id;
+}
+export function authorized(root: string, row: Entry, state: Physical, install?: unknown) {
+	const now = Date.now();
+	assert(state.generation === row.generation && !state.isolated && !state.fenced);
+	assert(["armed", "working", "bound", "active"].includes(row.phase));
+	assert(now >= row.high && now < row.until && live(row));
+	const clock = read(root, "site-clock");
+	assert(Number.isSafeInteger(clock) && clock >= 0 && clock < (state.nextCheck ?? 1000));
+	if (install !== undefined) state.binding = checkBinding(root, row, state, install);
+	if (state.installed) {
+		assert(state.local === "running" && state.binding && (state.held || state.released));
+		checkBinding(root, row, state, read(root, "stage").primary);
+	}
+	return clock;
+}
+export function rollback(root: string, state: Physical) {
+	state.isolated = true;
+	if (state.held && state.retired) {
+		state.local = "stopped";
+		if (read(root, "rollback") !== true) return false;
+		state.local = "restored";
+	}
+	if (state.local === "stopped") return false;
+	state.held = false;
+	return true;
+}
