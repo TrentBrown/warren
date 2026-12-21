@@ -5,7 +5,7 @@ import { lab } from "./lab.ts";
 
 const test = run.skipIf(process.platform !== "linux");
 function state(f: ReturnType<typeof lab>) {
-	using db = new Database(f.path("recovery.db"), { readonly: true });
+	using db = new Database(f.path("site.db"), { readonly: true });
 	return JSON.parse(db.query<{ value: string }, []>("SELECT value FROM site").get()?.value ?? "{}");
 }
 for (const action of ["loss", "watch"]) {

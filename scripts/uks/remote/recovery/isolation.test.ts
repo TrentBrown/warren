@@ -11,7 +11,7 @@ import { lab } from "./lab.ts";
 type Fixture = ReturnType<typeof lab>;
 const test = run.skipIf(process.platform !== "linux");
 function physical(f: Fixture) {
-	using db = new Database(f.path("recovery.db"), { readonly: true });
+	using db = new Database(f.path("site.db"), { readonly: true });
 	const r = db.query<{ value: string }, []>("SELECT value FROM site").get();
 	return JSON.parse(r?.value ?? "{}");
 }

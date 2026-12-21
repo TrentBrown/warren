@@ -52,24 +52,41 @@ function transition(state: Physical, action: string, phase: Entry["phase"]) {
 	}
 }
 type Input = { phase?: unknown; primary?: unknown; evidence?: { scope: string } } | null;
-function authority(db: Database, req: Call) {
-	const row: Entry = JSON.parse(
+function current(db: Database): Entry {
+	return JSON.parse(
 		db.query<Record, []>("SELECT value FROM custody WHERE id=1").get()?.value ?? "",
 	);
+}
+
+// Journal owners never touch site.db. Bridge operations take the journal
+// reservation first, then serialize all effects with the independent guard.
+function serialized<T>(file: string, apply: (db: Database, row: Entry) => T) {
+	using journal = new Database(file, { readwrite: true, create: false });
+	journal.run("PRAGMA busy_timeout=1000");
+	using db = siteStore(file);
+	return journal
+		.transaction(() => db.transaction(() => apply(db, current(journal))).immediate())
+		.immediate();
+}
+function siteStore(file: string) {
+	const db = new Database(join(dirname(file), "site.db"), { readwrite: true, create: false });
+	db.run("PRAGMA busy_timeout=1000");
+	return db;
+}
+function authority(row: Entry, req: Call) {
 	const now = Date.now();
 	assert(req.generation === row.generation && req.installation === row.pins.identity.installation);
 	assert(now < req.deadline && live(row));
 	if (req.action !== "isolate") assert(now >= row.high && now < row.until);
-	return row;
 }
 function save(db: Database, state: Physical) {
 	db.run("INSERT OR REPLACE INTO site VALUES(1,?)", [JSON.stringify(state)]);
 }
 // Commit the withdrawal identity first. A second transaction checks the
 // current owner and supervision again before allowing the file to appear.
-function reserve(db: Database, root: string, req: Call, data: Input) {
-	db.transaction(() => {
-		const row = authority(db, req);
+function reserve(file: string, root: string, req: Call, data: Input) {
+	serialized(file, (db, row) => {
+		authority(row, req);
 		const state = physical(db, row);
 		authorized(root, row, state);
 		assert(req.prior === scope(row.pins.previous) && row.phase === "working");
@@ -80,29 +97,23 @@ function reserve(db: Database, root: string, req: Call, data: Input) {
 		db.run("INSERT INTO calls VALUES(?)", [req.challenge]);
 		state.publication = JSON.stringify(data);
 		save(db, state);
-	}).immediate();
+	});
 }
 export function effect(file: string, req: Call, data: Input, apply: () => unknown) {
-	using db = new Database(file, { readwrite: true, create: false });
-	db.run("PRAGMA busy_timeout=1000");
 	const root = dirname(file);
-	if (req.action === "publish") reserve(db, root, req, data);
-	return db
-		.transaction(() => {
-			const row = authority(db, req);
-			if (req.action === "watch" && row.phase !== data?.phase) return "changed";
-			assert(req.prior === scope(row.pins.previous));
-			db.run("CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY,value TEXT)");
-			db.run("CREATE TABLE IF NOT EXISTS calls(challenge TEXT PRIMARY KEY)");
-			const state = physical(db, row);
-			if (req.action === "publish") assert(state.publication === JSON.stringify(data));
-			else db.run("INSERT INTO calls VALUES(?)", [req.challenge]);
-			if (req.action === "install") assert(data?.primary);
-			const result = perform(root, row, state, req.action, data?.primary, apply);
-			save(db, state);
-			return result;
-		})
-		.immediate();
+	if (req.action === "publish") reserve(file, root, req, data);
+	return serialized(file, (db, row) => {
+		authority(row, req);
+		if (req.action === "watch" && row.phase !== data?.phase) return "changed";
+		assert(req.prior === scope(row.pins.previous));
+		const state = physical(db, row);
+		if (req.action === "publish") assert(state.publication === JSON.stringify(data));
+		else db.run("INSERT INTO calls VALUES(?)", [req.challenge]);
+		if (req.action === "install") assert(data?.primary);
+		const result = perform(root, row, state, req.action, data?.primary, apply);
+		save(db, state);
+		return result;
+	});
 }
 function physical(db: Database, row: Entry): Physical {
 	const stored = db.query<Record, []>("SELECT value FROM site").get();
@@ -132,29 +143,21 @@ function perform(
 }
 
 export function transport<T>(root: string, id: string, send: () => T) {
-	using db = new Database(join(root, "recovery.db"), { readwrite: true, create: false });
-	db.run("PRAGMA busy_timeout=1000");
-	return db
-		.transaction(() => {
-			const row: Entry = JSON.parse(
-				db.query<Record, []>("SELECT value FROM custody WHERE id=1").get()?.value ?? "",
-			);
-			const state = physical(db, row);
-			assert(state.installed && state.binding === id);
-			authorized(root, row, state);
-			return send();
-		})
-		.immediate();
+	return serialized(join(root, "recovery.db"), (db, row) => {
+		const state = physical(db, row);
+		assert(state.installed && state.binding === id);
+		authorized(root, row, state);
+		return send();
+	});
 }
 export function guardFixture(file: string, id: string) {
-	using db = new Database(file, { readwrite: true, create: false });
-	db.run("PRAGMA busy_timeout=1000");
+	// Read the last committed owner without taking the writer's lock.
+	// The site transaction protects the exact publication through withdrawal.
+	using journal = new Database(file, { readonly: true });
+	using db = siteStore(file);
 	db.transaction(() => {
-		const row: Entry = JSON.parse(
-			db.query<Record, []>("SELECT value FROM custody WHERE id=1").get()?.value ?? "",
-		);
+		const row = current(journal);
 		if (row.generation !== id) return;
-		db.run("CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY,value TEXT)");
 		const state = physical(db, row);
 		if (state.isolated || state.fenced) return;
 		try {

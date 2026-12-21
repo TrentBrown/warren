@@ -63,6 +63,13 @@ await serveFixture(process.argv[1])
 	for (const table of ["plan_runs", "run_inbox", "run_steers", "triggers"])
 		db.run(`CREATE TABLE ${table}(id TEXT)`);
 	arm(root, JSON.stringify(pins));
+	// Only this disposable site uses WAL. An uncommitted recovery tick
+	// must leave the previous generation and owner readable by the guard.
+	using journal = new Database(path("recovery.db"));
+	journal.run("PRAGMA journal_mode=WAL");
+	using physical = new Database(path("site.db"));
+	physical.run("CREATE TABLE site(id INTEGER PRIMARY KEY,value TEXT)");
+	physical.run("CREATE TABLE calls(challenge TEXT PRIMARY KEY)");
 	save("registration", { generation: entry().generation, approved: pins });
 	save("interlock", entry().generation);
 	const current = () => {
