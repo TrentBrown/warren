@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { relayConfig, scope } from "../../../../src/runtime/remote/profile.ts";
@@ -13,6 +13,7 @@ export type Physical = {
 	binding?: string;
 	installed?: boolean;
 	published?: boolean;
+	publication?: string;
 	released?: boolean;
 	isolated?: boolean;
 	local: "running" | "stopped" | "restored";
@@ -72,7 +73,8 @@ function checkBinding(root: string, row: Entry, state: Physical, primary: unknow
 	if (state.published) {
 		const record = read(root, "evidence");
 		assert(
-			record.evidence.scope === id &&
+			JSON.stringify(record) === state.publication &&
+				record.evidence.scope === id &&
 				Date.now() < record.validBefore &&
 				record.validBefore <= fact.until,
 		);
@@ -106,4 +108,41 @@ export function rollback(root: string, state: Physical) {
 	if (state.local === "stopped") return false;
 	state.held = false;
 	return true;
+}
+
+// Losing site approval must prevent new effects without preserving the last
+// healthy report. Consume only evidence tied to the recorded publication.
+export function withdraw(root: string, state: Physical, prior?: string) {
+	const file = join(root, "evidence");
+	try {
+		const record = read(root, "evidence");
+		if (prior !== undefined) {
+			if (record.evidence.scope !== prior) return false;
+		} else if (
+			!state.published ||
+			!state.binding ||
+			record.evidence.scope !== state.binding ||
+			JSON.stringify(record) !== state.publication
+		)
+			return false;
+		unlinkSync(file);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException)?.code === "ENOENT";
+	}
+}
+export function isolate(root: string, row: Entry, state: Physical, apply: () => unknown) {
+	assert(row.phase === "isolating" && !state.isolated);
+	state.fenced = true;
+	const withdrawn = withdraw(root, state);
+	try {
+		registered(root, row, state);
+		if (withdrawn) {
+			const localSafe = rollback(root, state);
+			return { isolated: true, withdrawn, localSafe: localSafe && apply() === true };
+		}
+	} catch {
+		// Uncertain authority cannot justify changing the local primary.
+	}
+	return { isolated: false, withdrawn, localSafe: false };
 }

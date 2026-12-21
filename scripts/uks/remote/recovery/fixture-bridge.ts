@@ -1,5 +1,5 @@
 // Launched only by the offline adapter fixture. Its directory is disposable.
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { scope } from "../../../../src/runtime/remote/profile.ts";
 import { effect, transport } from "./fixture-custody.ts";
@@ -26,7 +26,7 @@ export async function serveFixture(entry: string) {
 				read("evidence").evidence.scope !== data.scope)
 		)
 			throw new Error("Bad release");
-		if (action === "isolate" || action === "withdraw") rmSync(path("evidence"), { force: true });
+
 		if (action === "isolate") return mode !== "uncertain";
 		if (action === "hold") return confirmation(mode);
 		return act();
@@ -62,7 +62,7 @@ export async function serveFixture(entry: string) {
 	}
 	function publish(value: unknown) {
 		if (action === "publish") {
-			writeFileSync(path("evidence"), JSON.stringify(data));
+			writeFileSync(path("evidence"), JSON.stringify(data), { flag: "wx", mode: 0o600 });
 			if (mode === "late") request.deadline++;
 		}
 

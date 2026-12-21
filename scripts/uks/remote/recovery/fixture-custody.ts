@@ -2,7 +2,7 @@
 // file effect against concurrent journal transitions, including watchdog fences.
 
 import { Database } from "bun:sqlite";
-import { rmSync } from "node:fs";
+
 import { dirname, join } from "node:path";
 import { scope } from "../../../../src/runtime/remote/profile.ts";
 import { type Entry, live } from "./journal.ts";
@@ -16,7 +16,7 @@ type Call = {
 	challenge: string;
 };
 
-import { assert, authorized, type Physical, registered, rollback } from "./fixture-site.ts";
+import { assert, authorized, isolate, type Physical, withdraw } from "./fixture-site.ts";
 
 type Record = { value: string };
 function transition(state: Physical, action: string, phase: Entry["phase"]) {
@@ -55,7 +55,7 @@ function transition(state: Physical, action: string, phase: Entry["phase"]) {
 export function effect(
 	file: string,
 	req: Call,
-	data: { phase?: unknown; primary?: unknown } | null,
+	data: { phase?: unknown; primary?: unknown; evidence?: { scope: string } } | null,
 	apply: () => unknown,
 ) {
 	using db = new Database(file, { readwrite: true, create: false });
@@ -78,6 +78,10 @@ export function effect(
 			db.run("INSERT INTO calls VALUES(?)", [req.challenge]);
 			const state = physical(db, row);
 			if (req.action === "install") assert(data?.primary);
+			if (req.action === "publish") {
+				assert(state.binding && data?.evidence?.scope === state.binding);
+				state.publication = JSON.stringify(data);
+			}
 			const result = perform(dirname(file), row, state, req.action, data?.primary, apply);
 			db.run("INSERT OR REPLACE INTO site VALUES(1,?)", [JSON.stringify(state)]);
 			return result;
@@ -100,16 +104,11 @@ function perform(
 	primary: unknown,
 	apply: () => unknown,
 ) {
-	if (action === "isolate") {
-		assert(row.phase === "isolating" && !state.isolated);
-		registered(root, row, state);
-		rmSync(join(root, "evidence"), { force: true });
-		const localSafe = rollback(root, state);
-		return { isolated: true, withdrawn: true, localSafe: localSafe && apply() === true };
-	}
+	if (action === "isolate") return isolate(root, row, state, apply);
 	const clock = authorized(root, row, state, action === "install" ? primary : undefined);
 	if (action === "watch") state.nextCheck = clock + 1000;
 	transition(state, action, row.phase);
+	if (action === "withdraw") assert(withdraw(root, state, scope(row.pins.previous)));
 	return apply();
 }
 
@@ -140,17 +139,12 @@ export function guardFixture(file: string, id: string) {
 		const state = physical(db, row);
 		if (state.isolated || state.fenced) return;
 		try {
-			registered(dirname(file), row, state);
-		} catch {
-			return;
-		}
-		try {
 			authorized(dirname(file), row, state);
 			return;
 		} catch {
 			state.fenced = true;
 			db.run("UPDATE site SET value=?", [JSON.stringify(state)]);
-			rmSync(join(dirname(file), "evidence"), { force: true });
+			withdraw(dirname(file), state);
 		}
 	}).immediate();
 }
