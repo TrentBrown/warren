@@ -35,7 +35,15 @@ function forwarder(config: Relay): V1Container {
 	};
 }
 
-function tailnet(config: Relay): V1Container {
+type State = "temporary" | "enroll" | "steady";
+export const relayClaim = "warren-relay-state";
+const statePath = "/var/lib/tailscale";
+const enrollment = {
+	name: "TS_AUTHKEY",
+	valueFrom: { secretKeyRef: { name: "relay-enrollment", key: "authkey" } },
+};
+
+function tailnet(config: Relay, state: State): V1Container {
 	return {
 		name: "tailnet",
 		image: config.tailImage,
@@ -46,18 +54,17 @@ function tailnet(config: Relay): V1Container {
 			{ name: "HOME", value: "/tmp" },
 			{ name: "TS_USERSPACE", value: "true" },
 			{ name: "TS_KUBE_SECRET", value: "" },
-			{ name: "TS_STATE_DIR", value: "/tmp/state" },
+			{ name: "TS_STATE_DIR", value: state === "temporary" ? "/tmp/state" : statePath },
+			...(state === "temporary" ? [] : [{ name: "TS_HOSTNAME", value: "warren-relay" }]),
 			{ name: "TS_SOCKET", value: "/var/run/tailscale/tailscaled.sock" },
 			{ name: "TS_ACCEPT_DNS", value: "false" },
 			{ name: "TS_AUTH_ONCE", value: "true" },
-			{
-				name: "TS_AUTHKEY",
-				valueFrom: { secretKeyRef: { name: "relay-enrollment", key: "authkey" } },
-			},
+			...(state === "steady" ? [] : [enrollment]),
 			{ name: "TS_SERVE_CONFIG", value: "/etc/serve/serve.json" },
 		],
 		volumeMounts: [
 			{ name: "tail-state", mountPath: "/tmp" },
+			...(state === "temporary" ? [] : [{ name: "device", mountPath: statePath }]),
 			{ name: "tail-socket", mountPath: "/var/run/tailscale" },
 			{ name: "serve", mountPath: "/etc/serve", readOnly: true },
 		],
@@ -68,6 +75,7 @@ export function transport(
 	config: Relay,
 	metadata: { name: string; namespace: string },
 	labels: Record<string, string>,
+	state: State = "temporary",
 ) {
 	const spec: V1PodSpec = {
 		serviceAccountName: metadata.name,
@@ -93,12 +101,15 @@ export function transport(
 					],
 				},
 			},
+			...(state === "temporary"
+				? []
+				: [{ name: "device", persistentVolumeClaim: { claimName: relayClaim } }]),
 			{ name: "runtime", emptyDir: { medium: "Memory", sizeLimit: "1Mi" } },
 			{ name: "tail-state", emptyDir: { medium: "Memory", sizeLimit: "32Mi" } },
 			{ name: "tail-socket", emptyDir: { medium: "Memory", sizeLimit: "1Mi" } },
 			{ name: "serve", configMap: { name: metadata.name } },
 		],
-		containers: [forwarder(config), tailnet(config)],
+		containers: [forwarder(config), tailnet(config, state)],
 	};
 	return [
 		{
