@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { scope } from "../../../../src/runtime/remote/profile.ts";
 import { receiveDiagnostic } from "../../../../src/runtime/remote/relay/callback.ts";
+import { effect } from "./fixture-custody.ts";
 export async function serveFixture(entry: string) {
 	const path = (file: string) => join(dirname(entry), file);
 	const read = (file: string) => JSON.parse(readFileSync(path(file), "utf8"));
@@ -11,17 +12,33 @@ export async function serveFixture(entry: string) {
 	const mode = read("mode");
 	appendFileSync(path("actions"), `${action}\n`);
 	if (process.argv.length !== 2 || process.env.WARREN_API_TOKEN) throw new Error();
-	let value: unknown = service();
+	if (mode === `slow-${action}`) await Bun.sleep(400);
+	const value = effect(path("recovery.db"), request, data?.phase, service);
+	if (action === "release" && mode === "lost-release") request.challenge = crypto.randomUUID();
 	function service() {
-		let value: unknown = true;
+		if (
+			action === "release" &&
+			(data.scope !== request.prior ||
+				scope(read("stage").primary.link) !== data.scope ||
+				read("evidence").evidence.scope !== data.scope)
+		)
+			throw new Error("Bad release");
+		if (action === "isolate" || action === "withdraw") rmSync(path("evidence"), { force: true });
 		if (["hold", "isolate"].includes(action)) return confirmations(action, mode);
+		return act();
+	}
+	function act() {
 		if (action === "observe") {
 			const facts = read("observation");
 			facts.at = Date.now();
 			if (mode === "drift" && existsSync(path("stage"))) facts.owners = [];
 			if (mode === "unfenced") facts.previous.state = "same";
-			value = facts;
+			return facts;
 		}
+		return mutate();
+	}
+	function mutate() {
+		let value: unknown = true;
 		if (action === "install") {
 			writeFileSync(path("stage"), JSON.stringify(data), { mode: 0o600 });
 		}
@@ -35,17 +52,21 @@ export async function serveFixture(entry: string) {
 				service: true,
 			};
 		}
+		if (action === "return") return response(read("stage").primary, data, mode);
+		return publish(value);
+	}
+	function publish(value: unknown) {
+		if (action === "publish") {
+			writeFileSync(path("evidence"), JSON.stringify(data));
+			if (mode === "late") request.deadline++;
+		}
+
+		if (action === "withdraw" && mode === "uncertain") value = false;
 		return value;
 	}
-	if (action === "return") value = response(read("stage").primary, data, mode);
-	if (action === "publish") {
-		writeFileSync(path("evidence"), JSON.stringify(data));
-		if (mode === "late") request.deadline++;
-	}
-	if (action === "withdraw" || action === "isolate") rmSync(path("evidence"), { force: true });
 	if (action === "withdraw") {
 		if (mode === "wrong") request.challenge = crypto.randomUUID();
-		if (mode === "uncertain") value = false;
+
 		if (await disrupt(mode)) return;
 	}
 	console.log(JSON.stringify({ ...request, at: Date.now(), value }));

@@ -14,6 +14,7 @@ type Action =
 	| "health"
 	| "return"
 	| "publish"
+	| "release"
 	| "isolate"
 	| "watch";
 export type SitePaths = { root: string; bridge: string; primary: string; socket?: string };
@@ -80,9 +81,10 @@ export async function request(
 ) {
 	trusted(paths.bridge);
 	const now = Date.now();
-	const drain = action === "isolate";
-	const deadline = Math.min(drain ? Infinity : entry.until, now + 8000);
-	if (!drain && now < entry.high) throw new Error("Clock reversed");
+
+	const drain = action === "isolate" ? entry.drainAt : null;
+	const deadline = drain ? drain + 8000 : Math.min(entry.until, now + 8000);
+	if (now < (drain ?? entry.high)) throw new Error("Clock reversed");
 	const envelope = {
 		generation: entry.generation,
 		installation: entry.pins.identity.installation,
@@ -106,5 +108,5 @@ export async function request(
 		.parse(inputJson(result));
 	const end = Date.now();
 	if (reply.at < now || reply.at > end || end >= deadline) throw new Error("Invalid observation");
-	return reply;
+	return { ...reply, completed: end };
 }

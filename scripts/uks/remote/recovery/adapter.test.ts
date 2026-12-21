@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { expect, test } from "bun:test";
+import { expect, test as run } from "bun:test";
 import { chmodSync, existsSync, readFileSync, symlinkSync, unlinkSync } from "node:fs";
 import { relayConfig, scope } from "../../../../src/runtime/remote/profile.ts";
 import { hostLayout } from "../host.ts";
@@ -7,6 +7,8 @@ import { recover, watch } from "./adapter.ts";
 import { idle } from "./idle.ts";
 import { arm, Journal } from "./journal.ts";
 import { lab } from "./lab.ts";
+
+const test = run.skipIf(process.platform !== "linux");
 
 test("rebind the confirmed peer, verify both diagnostics and commit only scoped timestamps", async () => {
 	using f = lab();
@@ -39,6 +41,7 @@ test("rebind the confirmed peer, verify both diagnostics and commit only scoped 
 		"observe",
 		"health",
 		"publish",
+		"release",
 	]);
 	const { evidence, validBefore } = f.read("evidence");
 	expect(evidence.scope).toBe(scope(profile.link));
@@ -110,7 +113,10 @@ for (const mode of [
 		if (mode === "present") expect(f.actions()).not.toContain("return");
 		if (mode === "bad-proof") expect(f.actions()).toContain("return");
 		if (mode !== "late") expect(f.actions()).not.toContain("publish");
-		else expect(f.actions()).toContain("publish");
+		else {
+			expect(f.actions()).toContain("publish");
+			expect(f.actions()).not.toContain("release");
+		}
 		expect(existsSync(f.path("evidence"))).toBe(false);
 		if (mode === "uncertain") {
 			expect(f.entry().phase).toBe("uncertain");

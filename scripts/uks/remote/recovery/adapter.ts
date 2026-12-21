@@ -68,7 +68,7 @@ class Recovery {
 	}
 	private async call(op: Parameters<typeof request>[2], data?: unknown) {
 		const reply = await request(this.site, this.tick(), op, data);
-		if (this.tick().high < reply.at) throw new Error("Clock reversed");
+		this.db.tick(this.entry.generation, "working", this.until, undefined, reply.completed);
 		return reply;
 	}
 	async quiescent() {
@@ -146,7 +146,10 @@ class Recovery {
 			checks: { api: { at: api, result: "healthy" }, fixture: { at: fixture, result: "healthy" } },
 		};
 		yes.parse((await this.call("publish", { evidence, validBefore: this.until })).value);
-		this.db.tick(this.entry.generation, "working", this.until, link);
+		const bound = this.db.tick(this.entry.generation, "working", this.until, link);
+		const released = await request(this.site, bound, "release", { scope: id });
+		yes.parse(released.value);
+		this.db.tick(bound.generation, "bound", this.until, undefined, released.completed);
 		return true;
 	}
 	abort() {
@@ -157,11 +160,8 @@ class Recovery {
 export async function recover(site: SitePaths) {
 	using db = new Journal(site.root);
 	const entry = db.claim();
-	if (!entry) {
-		const existing = db.read();
-		if (existing.phase === "working") return { status: "busy" } as const;
-		return await stop(site, db, existing.generation);
-	}
+	if (entry === "busy") return { status: "busy" } as const;
+	if ("stop" in entry) return await stop(site, db, entry.stop);
 	const lease = new Recovery(site, db, entry);
 	const result = await supervisor({
 		acquire: async () => lease,
@@ -182,19 +182,22 @@ async function stop(site: SitePaths, db: Journal, id: string) {
 }
 export async function watch(site: SitePaths) {
 	using db = new Journal(site.root);
-	const item = db.read();
-	if (item.phase === "stopped" || item.phase === "uncertain" || item.phase === "draining")
-		return await stop(site, db, item.generation);
+	const id = db.read().generation;
 	try {
-		const checked = db.tick(item.generation, item.phase);
-		yes.parse((await request(site, checked, "watch", { phase: item.phase })).value);
-		const after = db.read();
-		if (after.generation !== item.generation) throw new Error("Changed installation");
-		if (after.phase !== "armed" && after.phase !== "working" && after.phase !== "active")
-			throw new Error("Lost recovery");
-		db.tick(item.generation, after.phase);
-		return { status: "guarded" } as const;
+		let row = db.tick(id, "watch");
+		// A single attempt can advance armed -> working -> bound -> active.
+		for (let i = 0; i < 4; i++) {
+			const reply = await request(site, row, "watch", { phase: row.phase });
+			const after = db.tick(id, "watch", undefined, undefined, reply.completed);
+			if (after.phase === row.phase) {
+				yes.parse(reply.value);
+				return { status: "guarded" } as const;
+			}
+			z.union([yes, z.literal("changed")]).parse(reply.value);
+			row = after;
+		}
 	} catch {
-		return await stop(site, db, item.generation);
+		// Fail closed on loss of custody or an unverifiable response.
 	}
+	return await stop(site, db, id);
 }

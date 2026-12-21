@@ -17,11 +17,24 @@ const schema = z
 		generation: z.uuid(),
 		until: instant,
 		high: instant,
-		phase: z.enum(["armed", "working", "active", "draining", "stopped", "uncertain"]),
+		drainAt: instant.nullable(),
+		phase: z.enum([
+			"armed",
+			"working",
+			"bound",
+			"active",
+			"draining",
+			"isolating",
+			"stopped",
+			"uncertain",
+		]),
 		owner: owner.nullable(),
 	})
 	.refine(
-		(x) => x.until <= x.pins.previous.expiresAt && (x.phase === "working") === (x.owner !== null),
+		(x) =>
+			x.until <= x.pins.previous.expiresAt &&
+			(x.phase === "isolating") === (x.drainAt !== null) &&
+			["working", "bound", "isolating"].includes(x.phase) === (x.owner !== null),
 	);
 export type Entry = z.infer<typeof schema>;
 
@@ -71,6 +84,7 @@ export function arm(root: string, input: string) {
 	if (pins.previous.expiresAt <= high) throw new Error("Approval expired");
 	const entry = schema.parse({
 		pins,
+		drainAt: null,
 		high,
 		until: pins.previous.expiresAt,
 		phase: "armed",
@@ -110,28 +124,43 @@ export class Journal {
 	}
 	claim() {
 		return this.change((row) => {
-			if (row.phase !== "armed") return null;
+			if (row.phase === "working" || row.phase === "bound") return "busy" as const;
+			if (row.phase !== "armed") return { stop: row.generation };
 			row.phase = "working";
-			row.until = Math.min(row.until, Date.now() + 60000);
+			const now = Date.now();
+			if (now < row.high || now >= row.until) {
+				row.phase = "draining";
+				return { stop: row.generation };
+			}
+			row.high = now;
+			row.until = Math.min(row.until, now + 60000);
 			row.owner = processIdentity(process.pid);
 			return row;
 		});
 	}
-	// Compare and persist the high water even on a refusal. A failed tick
-	// poisons this generation before any external drain is attempted.
-	tick(id: string, phase: Entry["phase"], deadline?: number, next?: RelayLink) {
+	// A watch follows forward transitions inside the same generation.
+	tick(
+		id: string,
+		phase: "working" | "bound" | "active" | "watch",
+		deadline?: number,
+		next?: RelayLink,
+		observed = 0,
+	) {
 		const result = this.change((row) => {
-			if (row.generation !== id || row.phase !== phase) return null;
+			if (row.generation !== id || !watchable(row) || (phase !== "watch" && row.phase !== phase))
+				return null;
 			const now = Date.now();
 			row.until = Math.min(row.until, deadline ?? row.until);
-			if (now < row.high || now >= row.until || !live(row)) {
+			if (now < Math.max(row.high, observed) || now >= row.until || !live(row)) {
 				row.phase = "draining";
 				row.owner = null;
 				return null;
 			}
 			row.high = now;
-			if (next) {
+			if (phase === "working" && next) {
 				row.pins.previous = next;
+				row.phase = "bound";
+			} else if (phase === "bound") {
 				row.phase = "active";
 				row.owner = null;
 			}
@@ -144,16 +173,37 @@ export class Journal {
 		return this.change((row) => {
 			if (row.generation !== id || row.phase === "stopped" || row.phase === "uncertain")
 				return null;
-			row.owner = null;
-			row.phase = "draining";
+			if (row.phase === "isolating") {
+				const now = Date.now();
+				if (!live(row) || !row.drainAt || now < row.drainAt || now >= row.drainAt + 8000) {
+					row.owner = null;
+					row.phase = "uncertain";
+					row.drainAt = null;
+				}
+				return null;
+			}
+			row.owner = processIdentity(process.pid);
+			row.phase = "isolating";
+			row.drainAt = Date.now();
 			return row;
 		});
 	}
 	settled(id: string, confirmed: boolean) {
 		return this.change((row) => {
 			if (row.generation !== id) return false;
-			if (row.phase === "draining") row.phase = confirmed ? "stopped" : "uncertain";
+			if (row.phase === "isolating") {
+				const now = Date.now();
+				row.phase =
+					confirmed && row.drainAt && now >= row.drainAt && now < row.drainAt + 8000
+						? "stopped"
+						: "uncertain";
+				row.owner = null;
+				row.drainAt = null;
+			}
 			return row.phase === "stopped";
 		});
 	}
+}
+function watchable(row: Entry) {
+	return ["armed", "working", "bound", "active"].includes(row.phase);
 }

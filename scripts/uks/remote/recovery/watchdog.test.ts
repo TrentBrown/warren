@@ -1,10 +1,12 @@
 import { Database } from "bun:sqlite";
-import { expect, test } from "bun:test";
+import { expect, test as run } from "bun:test";
 import { join } from "node:path";
 import { recover, watch } from "./adapter.ts";
 import { request } from "./bridge.ts";
 import { Journal } from "./journal.ts";
 import { lab } from "./lab.ts";
+
+const test = run.skipIf(process.platform !== "linux");
 
 function expired(path: string, key: "high" | "until") {
 	using db = new Database(path);
@@ -70,7 +72,7 @@ test("a withdrawn lease cannot commit or affect other generations", () => {
 	using f = lab();
 	using journal = new Journal(f.site.root);
 	const claimed = journal.claim();
-	if (!claimed) throw new Error();
+	if (claimed === "busy" || "stop" in claimed) throw new Error();
 	const id = claimed.generation;
 	const other = crypto.randomUUID();
 	expect(journal.fence(other)).toBeNull();
@@ -85,6 +87,8 @@ test("a withdrawn lease cannot commit or affect other generations", () => {
 
 test("a hung bridge cannot outlive the request window", async () => {
 	using f = lab("wait");
+	using j = new Journal(f.site.root);
+	j.claim();
 	const entry = f.entry();
 	const started = Date.now();
 	await expect(request(f.site, { ...entry, until: started + 400 }, "withdraw")).rejects.toThrow();
