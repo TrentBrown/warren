@@ -40,7 +40,8 @@ export type Entry = z.infer<typeof schema>;
 
 export function processIdentity(pid: number) {
 	const fields = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)?.split(" ");
-	if (!fields?.[19] || fields[0] === "Z") throw new Error("Owner unavailable");
+	if (!fields?.[19] || !["R", "S", "D"].includes(fields[0] ?? ""))
+		throw new Error("Owner unavailable");
 	return {
 		pid,
 		start: fields[19],

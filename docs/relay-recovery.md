@@ -6,13 +6,13 @@ Nothing starts automatically. The repository supplies the adapter, journal, watc
 
 ## Test offline
 
-From the checkout with pinned Bun and locked dependencies on Linux, run the following command.
+From the checkout with pinned Bun, locked dependencies, OpenSSL and curl with Unix socket support on Linux, run the following command.
 
 ```sh
 bun test scripts/uks/remote/recovery scripts/uks/remote/reconnect.test.ts
 ```
 
-Tests use private temporary files, a synthetic primary, local Unix sockets and child processes. The operator test preloads disposable paths in fresh Bun processes and runs the actual entry point. The test bridge serializes simulated effects against the journal and models the hold, fencing, installation and release. It simulates service operations and verifier transport. They exercise authentication, contention, a killed owner and expiry. They provide no live service, cluster or network evidence.
+Tests use private temporary files, a synthetic primary, local Unix sockets and child processes. The operator test preloads disposable paths in fresh Bun processes and runs the actual entry point. The test bridge serializes simulated effects against the journal and models the hold, fencing, installation and release. An independent fixture timer enforces missed checks with a controllable schedule clock while approval and evidence expire on real time. Tests suspend, resume and kill real processes. A disposable HTTPS client checks the simulated node assignment and connects over a private Unix socket with the pinned callback address and CA. Service operations and cluster placement remain simulated. They exercise authentication, contention, a killed owner and expiry. They provide no live service, cluster or network evidence.
 
 ## Before installation
 
@@ -24,7 +24,7 @@ Use a dedicated trusted operator account separate from Warren and all relay role
 - Supply the real primary database directory as a protected read-only mount at `/var/lib/warren-recovery/primary`, including its current SQLite sidecars. Verify a coherent read-only view of `warren.db` and WAL. An exported snapshot cannot qualify. Only this single SQLite topology is supported.
 - Supply `approval.json` in the private directory as an operator-owned 0600 regular file. Its exact keys are `previous` (prior approved read-only [link](relay-host.md)), `identity` (installation and volume UUIDs plus overlay device ID as installation, volume and device), and `nodes` (distinct permitted node numbers including the prior node). Bound previous.expiresAt by the approved maintenance window, credentials and device check. Include no keys. Do not edit the journal.
 - Pin an operator-only bridge at `/usr/local/libexec/warren-recovery-bridge` and restrict it to this installation. Provide access to the authenticated API socket at `/run/warren-api/worker.sock`. Never give the helper or journal to a relay role.
-- Independently monitor the adapter and enforce isolation even if an operator process, timer, state volume or the whole host fails. Require safeguards against orphaned helper descendants and automatic service restarts. Test abort at every transition including a lost commit acknowledgement.
+- Independently monitor the adapter and enforce isolation even if an operator process, timer, state volume or the whole host fails. Treat stopped or traced owners as lost. Require safeguards against orphaned helper descendants and automatic service restarts. Test abort at every transition including a lost commit acknowledgement.
 
 ## Operation
 

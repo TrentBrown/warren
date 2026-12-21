@@ -3,9 +3,11 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RelayConfig } from "../../../../src/runtime/remote/profile.ts";
 import { channel, listen } from "../../../../src/runtime/remote/relay/channel.ts";
+import { tlsFixture } from "../../../synthetic-worker/test/external.ts";
 import { hostFixture } from "../host-fixture.ts";
+import { guardFixture } from "./fixture-custody.ts";
+import { callback } from "./fixture-return.ts";
 import { arm, Journal } from "./journal.ts";
-
 export function lab(mode = "ok") {
 	const f = hostFixture();
 	const { root, link } = f;
@@ -42,6 +44,8 @@ export function lab(mode = "ok") {
 	};
 	save("observation", observation);
 	save("mode", mode);
+	save("site-clock", 0);
+	save("verifier", { node: mode === "wrong-node" ? 7 : pod.node, ip: link.contract.callbackIp });
 	writeFileSync(
 		site.bridge,
 		`#!${process.execPath} --no-env-file
@@ -76,7 +80,20 @@ await serveFixture(process.argv[1])
 				return { present: mode === "present" };
 			},
 		);
-		return { [Symbol.asyncDispose]: listener.stop };
+		const server = callback(
+			root,
+			mode === "wrong-tls" ? tlsFixture(root, link.contract.callbackIp) : f.callback,
+			mode,
+		);
+		const id = entry().generation;
+		const timer = setInterval(() => guardFixture(path("recovery.db"), id), 50);
+		return {
+			async [Symbol.asyncDispose]() {
+				clearInterval(timer);
+				await server.stop(true);
+				await listener.stop();
+			},
+		};
 	}
 	function entry() {
 		using j = new Journal(root);

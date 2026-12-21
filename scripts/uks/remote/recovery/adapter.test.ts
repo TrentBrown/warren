@@ -43,6 +43,7 @@ test("rebind the confirmed peer, verify both diagnostics and commit only scoped 
 		"publish",
 		"release",
 	]);
+	expect(readFileSync(f.path("received"), "utf8")).toBe("GET");
 	const { evidence, validBefore } = f.read("evidence");
 	expect(evidence.scope).toBe(scope(profile.link));
 	expect(result.scope).toBe(evidence.scope);
