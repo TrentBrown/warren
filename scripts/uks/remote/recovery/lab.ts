@@ -63,6 +63,8 @@ await serveFixture(process.argv[1])
 	for (const table of ["plan_runs", "run_inbox", "run_steers", "triggers"])
 		db.run(`CREATE TABLE ${table}(id TEXT)`);
 	arm(root, JSON.stringify(pins));
+	save("registration", { generation: entry().generation, approved: pins });
+	save("interlock", entry().generation);
 	const current = () => {
 		const profile: RelayConfig = read("stage").primary;
 		transport(root, scope(profile.link), () => true);

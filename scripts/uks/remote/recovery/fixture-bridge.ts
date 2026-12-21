@@ -47,6 +47,7 @@ export async function serveFixture(entry: string) {
 			writeFileSync(path("stage"), JSON.stringify(data), { mode: 0o600 });
 		}
 		if (action === "health") {
+			if (mode === "lost") writeFileSync(path("interlock"), "false");
 			value = {
 				scope: scope(read("stage").primary.link),
 				held: mode !== "lost",

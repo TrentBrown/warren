@@ -16,7 +16,7 @@ type Call = {
 	challenge: string;
 };
 
-import { assert, authorized, type Physical, rollback } from "./fixture-site.ts";
+import { assert, authorized, type Physical, registered, rollback } from "./fixture-site.ts";
 
 type Record = { value: string };
 function transition(state: Physical, action: string, phase: Entry["phase"]) {
@@ -102,6 +102,7 @@ function perform(
 ) {
 	if (action === "isolate") {
 		assert(row.phase === "isolating" && !state.isolated);
+		registered(root, row, state);
 		rmSync(join(root, "evidence"), { force: true });
 		const localSafe = rollback(root, state);
 		return { isolated: true, withdrawn: true, localSafe: localSafe && apply() === true };
@@ -138,6 +139,11 @@ export function guardFixture(file: string, id: string) {
 			return;
 		const state = physical(db, row);
 		if (state.isolated || state.fenced) return;
+		try {
+			registered(dirname(file), row, state);
+		} catch {
+			return;
+		}
 		try {
 			authorized(dirname(file), row, state);
 			return;

@@ -38,6 +38,8 @@ test.skipIf(process.platform !== "linux")(
 		await cli(["arm"], 2);
 		chmodSync(f.path("approval.json"), 0o600);
 		await cli(["arm"], 0, "armed\n", "");
+		f.save("registration", { generation: f.entry().generation, approved: f.pins });
+		f.save("interlock", f.entry().generation);
 		await cli(["arm"], 2);
 		await cli(["watch"], 0, "guarded\n", "");
 		await using api = await f.api();

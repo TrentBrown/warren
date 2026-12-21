@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { relayConfig, scope } from "../../../../src/runtime/remote/profile.ts";
 import { approval, inspect } from "../recovery-proof.ts";
 import { type Entry, live } from "./journal.ts";
@@ -21,6 +22,33 @@ function read(root: string, name: string) {
 }
 export function assert(ok: unknown): asserts ok {
 	if (!ok) throw new Error("Refused fixture action");
+}
+// A trusted operator registers one generation against the site’s own pins.
+// Never adopt a session or release a hold solely on the journal’s word.
+export function registered(root: string, row: Entry, state: Physical) {
+	const registration = read(root, "registration");
+	const original = approval.parse(read(root, "pins"));
+	assert(
+		row.generation === registration.generation && state.generation === registration.generation,
+	);
+	assert(isDeepStrictEqual(original, approval.parse(registration.approved)));
+	assert(
+		isDeepStrictEqual(row.pins.identity, original.identity) &&
+			isDeepStrictEqual(row.pins.nodes, original.nodes),
+	);
+	const current = scope(row.pins.previous);
+	const prior = scope(original.previous);
+	if (row.phase === "armed" || row.phase === "working") assert(current === prior);
+	else if (row.phase === "active" || row.phase === "bound")
+		assert(state.published && current === state.binding);
+	else assert(current === prior || (state.published && current === state.binding));
+}
+function exclusion(root: string, state: Physical) {
+	try {
+		return read(root, "interlock") === state.generation;
+	} catch {
+		return false;
+	}
 }
 // Verify the live observation against the original installation even after
 // the adapter has advanced the journal to the replacement binding.
@@ -52,6 +80,8 @@ function checkBinding(root: string, row: Entry, state: Physical, primary: unknow
 	return id;
 }
 export function authorized(root: string, row: Entry, state: Physical, install?: unknown) {
+	registered(root, row, state);
+	if (!state.released) assert(exclusion(root, state));
 	const now = Date.now();
 	assert(state.generation === row.generation && !state.isolated && !state.fenced);
 	assert(["armed", "working", "bound", "active"].includes(row.phase));
@@ -67,6 +97,7 @@ export function authorized(root: string, row: Entry, state: Physical, install?: 
 }
 export function rollback(root: string, state: Physical) {
 	state.isolated = true;
+	if (!exclusion(root, state)) state.held = false;
 	if (state.held && state.retired) {
 		state.local = "stopped";
 		if (read(root, "rollback") !== true) return false;
