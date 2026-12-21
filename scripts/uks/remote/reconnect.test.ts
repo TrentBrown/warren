@@ -16,6 +16,7 @@ function lab(link: RelayLink) {
 		pending: 0,
 		throwAt: "",
 		abort: true,
+		idle: true,
 		report: {
 			at: 0,
 			identity: { ...identity },
@@ -42,6 +43,9 @@ function lab(link: RelayLink) {
 	const starts: RelayLink[] = [];
 	const forwards: string[] = [];
 	const lease = {
+		async quiescent() {
+			return control.idle;
+		},
 		approval: { identity, previous: link, nodes: [7, 8] },
 		async retire() {
 			step("retire");
@@ -271,4 +275,28 @@ test("expiry and clock rollback cannot complete recovery", async () => {
 	lost.control.abort = false;
 	lost.control.report.qualified = false;
 	expect(await lost.reconnect()).toEqual({ status: "cleanup-unconfirmed" });
+});
+
+test("recovery requires a confirmed quiescent restart window before retirement", async () => {
+	using f = hostFixture();
+	const l = lab(f.link);
+	l.control.idle = false;
+	expect(await l.reconnect()).toEqual({ status: "stopped" });
+	expect(l.calls).toEqual(["acquire", "abort"]);
+	expect(l.starts).toHaveLength(0);
+});
+
+test("a supervisor keeps clock history after a drain and after observed expiry", async () => {
+	using f = hostFixture();
+	for (const expired of [false, true]) {
+		const l = lab(f.link);
+		const t = l.control.time;
+		if (expired) l.control.time = f.link.expiresAt;
+		else l.control.throwAt = "retire";
+		expect(await l.reconnect()).toEqual({ status: "stopped" });
+		l.control.throwAt = "";
+		l.control.time = t - 1;
+		expect(await l.reconnect()).toEqual({ status: "stopped" });
+		expect(l.starts).toHaveLength(0);
+	}
 });

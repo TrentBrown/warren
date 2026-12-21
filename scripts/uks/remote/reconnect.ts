@@ -6,6 +6,7 @@ import { type Approval, approval, bind, inspect, proof } from "./recovery-proof.
 // lease until a successful commit or abort. See docs/persistent-relay.md.
 type Lease = {
 	approval: unknown;
+	quiescent(): Promise<boolean>;
 	retire(): Promise<boolean>;
 	observe(): Promise<unknown>;
 	start(link: RelayLink, layout: ReturnType<typeof hostLayout>): Promise<boolean>;
@@ -19,14 +20,21 @@ type Site = {
 	wait(ms: number): Promise<void>;
 };
 
-function timeline(site: Site, expires: number) {
+function monotonic(site: Site) {
 	let last = 0;
+	return () => {
+		const time = site.now();
+		if (!Number.isSafeInteger(time) || time <= 0 || time < last) throw new Error("Invalid time");
+		last = time;
+		return time;
+	};
+}
+
+function timeline(read: () => number, expires: number) {
 	let deadline = expires;
 	function now() {
-		const t = site.now();
-		if (!Number.isSafeInteger(t) || t <= 0 || t < last || t >= deadline)
-			throw new Error("Invalid time");
-		last = t;
+		const t = read();
+		if (t >= deadline) throw new Error("Invalid time");
 		return t;
 	}
 	function check(start: number, at: number, until = expires) {
@@ -36,9 +44,11 @@ function timeline(site: Site, expires: number) {
 	return { now, check, deadline: () => deadline };
 }
 
-async function recover(site: Site, l: Lease) {
+async function recover(site: Site, l: Lease, read: () => number) {
 	const pins = approval.parse(l.approval);
-	const clock = timeline(site, pins.previous.expiresAt);
+	const clock = timeline(read, pins.previous.expiresAt);
+	clock.now();
+	if ((await l.quiescent()) !== true) throw new Error("Unsafe restart");
 	clock.now();
 	if ((await l.retire()) !== true) throw new Error("Retirement failed");
 	const first = await ready(site, l, pins, clock);
@@ -87,6 +97,7 @@ async function drained(lease: Lease | null) {
 }
 
 export function supervisor(site: Site) {
+	const read = monotonic(site);
 	let working = false;
 	let uncertain = false;
 	return async function reconnect() {
@@ -97,7 +108,7 @@ export function supervisor(site: Site) {
 		try {
 			lease = await site.acquire();
 			if (lease === null) return { status: "busy" } as const;
-			return await recover(site, lease);
+			return await recover(site, lease, read);
 		} catch {
 			// A thrown acquisition may have taken the lease before the error.
 			if (await drained(lease)) return { status: "stopped" } as const;
