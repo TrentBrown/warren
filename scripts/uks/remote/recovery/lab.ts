@@ -1,0 +1,100 @@
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { RelayConfig } from "../../../../src/runtime/remote/profile.ts";
+import { channel, listen } from "../../../../src/runtime/remote/relay/channel.ts";
+import { hostFixture } from "../host-fixture.ts";
+import { arm, Journal } from "./journal.ts";
+
+export function lab(mode = "ok") {
+	const f = hostFixture();
+	const { root, link } = f;
+	const path = (name: string) => join(root, name);
+	const save = (name: string, data: unknown) =>
+		writeFileSync(path(name), JSON.stringify(data), { mode: 0o600 });
+	const read = (name: string) => JSON.parse(readFileSync(path(name), "utf8"));
+	const site = {
+		root,
+		bridge: path("operator"),
+		primary: path("warren.db"),
+		socket: path("test.sock"),
+	};
+	chmodSync(root, 0o700);
+	const uid = crypto.randomUUID();
+	const identity = {
+		installation: crypto.randomUUID(),
+		volume: crypto.randomUUID(),
+		device: "test",
+	};
+	const pins = { identity, previous: link, nodes: [7, 8] };
+	const pod = { uid, node: 8, ip: "10.0.0.29" };
+	const observation = {
+		identity,
+		policy: link.policy,
+		hostPin: link.hostPin,
+		peer: link.peer,
+		deviceValidUntil: link.expiresAt,
+		qualified: true,
+		owners: [pod],
+		endpoints: [{ uid, ip: pod.ip, ready: true }],
+		writers: [uid],
+		previous: { uid: link.backend, state: "released" },
+	};
+	save("observation", observation);
+	save("mode", mode);
+	writeFileSync(
+		site.bridge,
+		`#!${process.execPath} --no-env-file
+import {serveFixture} from ${JSON.stringify(join(import.meta.dir, "fixture-bridge.ts"))}
+await serveFixture(process.argv[1])
+`,
+		{ mode: 0o700 },
+	);
+	using db = new Database(site.primary);
+	db.run("CREATE TABLE runs (state TEXT,worker_id TEXT)");
+	db.run("INSERT INTO runs VALUES ('succeeded',NULL)");
+	for (const table of ["plan_runs", "run_inbox", "run_steers", "triggers"])
+		db.run(`CREATE TABLE ${table}(id TEXT)`);
+	arm(root, JSON.stringify(pins));
+	const current = () => {
+		const profile: RelayConfig = read("stage").primary;
+		return channel("api", profile.link, profile.apiKey, site.socket);
+	};
+	async function api() {
+		const listener = await listen(
+			{
+				path: site.socket,
+				get key() {
+					return current().key;
+				},
+				get context() {
+					return current().context;
+				},
+			},
+			async (input) => {
+				if (JSON.stringify(input) !== '{"op":"read"}') throw new Error();
+				return { present: mode === "present" };
+			},
+		);
+		return { [Symbol.asyncDispose]: listener.stop };
+	}
+	function entry() {
+		using j = new Journal(root);
+		return j.read();
+	}
+	const actions = () =>
+		existsSync(path("actions")) ? readFileSync(path("actions"), "utf8").trim().split("\n") : [];
+	return {
+		site,
+		pins,
+		link,
+		pod,
+		entry,
+		read,
+		path,
+		actions,
+		api,
+		save,
+		[Symbol.dispose]: f[Symbol.dispose],
+	};
+}
