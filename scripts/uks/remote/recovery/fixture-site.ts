@@ -1,4 +1,4 @@
-import { readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { relayConfig, scope } from "../../../../src/runtime/remote/profile.ts";
@@ -14,6 +14,8 @@ export type Physical = {
 	installed?: boolean;
 	published?: boolean;
 	publication?: string;
+	priorWithdrawn?: boolean;
+	clearedOnFence?: boolean;
 	released?: boolean;
 	isolated?: boolean;
 	local: "running" | "stopped" | "restored";
@@ -70,6 +72,9 @@ function checkBinding(root: string, row: Entry, state: Physical, primary: unknow
 	assert(scope(profile.link) === id && pins.previous.session !== profile.session);
 	assert(scope(row.pins.previous) === (row.phase === "working" ? scope(pins.previous) : id));
 	if (state.binding) assert(state.binding === id);
+	// The file can only be visible before commit if the writer died. Readers
+	// hold the same SQLite lock as the writer throughout a normal publication.
+	if (state.publication && !state.published) assert(!existsSync(join(root, "evidence")));
 	if (state.published) {
 		const record = read(root, "evidence");
 		assert(
@@ -110,31 +115,37 @@ export function rollback(root: string, state: Physical) {
 	return true;
 }
 
-// Losing site approval must prevent new effects without preserving the last
-// healthy report. Consume only evidence tied to the recorded publication.
-export function withdraw(root: string, state: Physical, prior?: string) {
+// A replacement has an exact, durable publication intent even if the writer
+// never acknowledged it. Prior evidence instead needs independent registration.
+// Neither proof requires permission to restart or modify the primary.
+export function withdraw(root: string, row: Entry, state: Physical) {
 	const file = join(root, "evidence");
+	let bytes: string;
 	try {
-		const record = read(root, "evidence");
-		if (prior !== undefined) {
-			if (record.evidence.scope !== prior) return false;
-		} else if (
-			!state.published ||
-			!state.binding ||
-			record.evidence.scope !== state.binding ||
-			JSON.stringify(record) !== state.publication
-		)
-			return false;
-		unlinkSync(file);
-		return true;
+		bytes = readFileSync(file, "utf8");
 	} catch (error) {
 		return (error as NodeJS.ErrnoException)?.code === "ENOENT";
+	}
+	try {
+		if (state.clearedOnFence) return false;
+		const id = JSON.parse(bytes).evidence.scope;
+		if (state.publication !== undefined) {
+			if (!state.binding || id !== state.binding || bytes !== state.publication) return false;
+		} else {
+			if (state.priorWithdrawn || state.binding || state.retired) return false;
+			registered(root, row, state);
+			if (id !== scope(row.pins.previous)) return false;
+		}
+		unlinkSync(file);
+		return true;
+	} catch {
+		return false;
 	}
 }
 export function isolate(root: string, row: Entry, state: Physical, apply: () => unknown) {
 	assert(row.phase === "isolating" && !state.isolated);
 	state.fenced = true;
-	const withdrawn = withdraw(root, state);
+	const withdrawn = withdraw(root, row, state);
 	try {
 		registered(root, row, state);
 		if (withdrawn) {

@@ -2,9 +2,10 @@
 // file effect against concurrent journal transitions, including watchdog fences.
 
 import { Database } from "bun:sqlite";
-
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { scope } from "../../../../src/runtime/remote/profile.ts";
+import { assert, authorized, isolate, type Physical, withdraw } from "./fixture-site.ts";
 import { type Entry, live } from "./journal.ts";
 
 type Call = {
@@ -15,8 +16,6 @@ type Call = {
 	deadline: number;
 	challenge: string;
 };
-
-import { assert, authorized, isolate, type Physical, withdraw } from "./fixture-site.ts";
 
 type Record = { value: string };
 function transition(state: Physical, action: string, phase: Entry["phase"]) {
@@ -52,38 +51,55 @@ function transition(state: Physical, action: string, phase: Entry["phase"]) {
 		state.published = true;
 	}
 }
-export function effect(
-	file: string,
-	req: Call,
-	data: { phase?: unknown; primary?: unknown; evidence?: { scope: string } } | null,
-	apply: () => unknown,
-) {
+type Input = { phase?: unknown; primary?: unknown; evidence?: { scope: string } } | null;
+function authority(db: Database, req: Call) {
+	const row: Entry = JSON.parse(
+		db.query<Record, []>("SELECT value FROM custody WHERE id=1").get()?.value ?? "",
+	);
+	const now = Date.now();
+	assert(req.generation === row.generation && req.installation === row.pins.identity.installation);
+	assert(now < req.deadline && live(row));
+	if (req.action !== "isolate") assert(now >= row.high && now < row.until);
+	return row;
+}
+function save(db: Database, state: Physical) {
+	db.run("INSERT OR REPLACE INTO site VALUES(1,?)", [JSON.stringify(state)]);
+}
+// Commit the withdrawal identity first. A second transaction checks the
+// current owner and supervision again before allowing the file to appear.
+function reserve(db: Database, root: string, req: Call, data: Input) {
+	db.transaction(() => {
+		const row = authority(db, req);
+		const state = physical(db, row);
+		authorized(root, row, state);
+		assert(req.prior === scope(row.pins.previous) && row.phase === "working");
+		assert(
+			state.held && state.installed && state.binding && data?.evidence?.scope === state.binding,
+		);
+		assert(!state.publication && !existsSync(join(root, "evidence")));
+		db.run("INSERT INTO calls VALUES(?)", [req.challenge]);
+		state.publication = JSON.stringify(data);
+		save(db, state);
+	}).immediate();
+}
+export function effect(file: string, req: Call, data: Input, apply: () => unknown) {
 	using db = new Database(file, { readwrite: true, create: false });
 	db.run("PRAGMA busy_timeout=1000");
+	const root = dirname(file);
+	if (req.action === "publish") reserve(db, root, req, data);
 	return db
 		.transaction(() => {
-			const row: Entry = JSON.parse(
-				db.query<Record, []>("SELECT value FROM custody WHERE id=1").get()?.value ?? "",
-			);
-			const now = Date.now();
-			assert(
-				req.generation === row.generation && req.installation === row.pins.identity.installation,
-			);
-			assert(now < req.deadline && live(row));
-			if (req.action !== "isolate") assert(now >= row.high && now < row.until);
+			const row = authority(db, req);
 			if (req.action === "watch" && row.phase !== data?.phase) return "changed";
 			assert(req.prior === scope(row.pins.previous));
 			db.run("CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY,value TEXT)");
 			db.run("CREATE TABLE IF NOT EXISTS calls(challenge TEXT PRIMARY KEY)");
-			db.run("INSERT INTO calls VALUES(?)", [req.challenge]);
 			const state = physical(db, row);
+			if (req.action === "publish") assert(state.publication === JSON.stringify(data));
+			else db.run("INSERT INTO calls VALUES(?)", [req.challenge]);
 			if (req.action === "install") assert(data?.primary);
-			if (req.action === "publish") {
-				assert(state.binding && data?.evidence?.scope === state.binding);
-				state.publication = JSON.stringify(data);
-			}
-			const result = perform(dirname(file), row, state, req.action, data?.primary, apply);
-			db.run("INSERT OR REPLACE INTO site VALUES(1,?)", [JSON.stringify(state)]);
+			const result = perform(root, row, state, req.action, data?.primary, apply);
+			save(db, state);
 			return result;
 		})
 		.immediate();
@@ -108,7 +124,10 @@ function perform(
 	const clock = authorized(root, row, state, action === "install" ? primary : undefined);
 	if (action === "watch") state.nextCheck = clock + 1000;
 	transition(state, action, row.phase);
-	if (action === "withdraw") assert(withdraw(root, state, scope(row.pins.previous)));
+	if (action === "withdraw") {
+		assert(withdraw(root, row, state));
+		state.priorWithdrawn = true;
+	}
 	return apply();
 }
 
@@ -134,8 +153,8 @@ export function guardFixture(file: string, id: string) {
 		const row: Entry = JSON.parse(
 			db.query<Record, []>("SELECT value FROM custody WHERE id=1").get()?.value ?? "",
 		);
-		if (row.generation !== id || !db.query("SELECT 1 FROM sqlite_master WHERE name='site'").get())
-			return;
+		if (row.generation !== id) return;
+		db.run("CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY,value TEXT)");
 		const state = physical(db, row);
 		if (state.isolated || state.fenced) return;
 		try {
@@ -143,8 +162,8 @@ export function guardFixture(file: string, id: string) {
 			return;
 		} catch {
 			state.fenced = true;
-			db.run("UPDATE site SET value=?", [JSON.stringify(state)]);
-			withdraw(dirname(file), state);
+			state.clearedOnFence = withdraw(dirname(file), row, state);
+			save(db, state);
 		}
 	}).immediate();
 }
