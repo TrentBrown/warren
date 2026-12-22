@@ -1,6 +1,4 @@
-import { consistentPermission, workerDecision } from "./wire-relay-decision.ts";
-
-export { relayEvidenceUntil } from "./wire-relay-decision.ts";
+import { consistentRelayPermission, validRelayWorkerDecision } from "./wire-actor.ts";
 
 import {
 	basicRelayPathState,
@@ -82,7 +80,7 @@ function sanitize(input: unknown): RelayReport | undefined {
 		)
 	)
 		return;
-	if (!consistentMode(report) || !consistentPermission(report)) return;
+	if (!consistentMode(report) || !consistentRelayPermission(report)) return;
 	return {
 		mode: report.mode,
 		asOf: report.asOf,
@@ -107,7 +105,7 @@ function consistentMode({ mode, dispatch, paths, asOf }: RelayReport) {
 		);
 	}
 	const readOnly = reason === rehearsal[0];
-	if (!readOnly && !workerDecision(paths, dispatch, asOf)) return false;
+	if (!readOnly && !validRelayWorkerDecision(paths, dispatch, asOf)) return false;
 	const worker = paths.find((row) => row.id === "callback");
 	if (
 		!worker ||

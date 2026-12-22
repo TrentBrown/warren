@@ -92,7 +92,7 @@ export {
 	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
 	type DispatchReason,
-} from "./wire-relay-decision.ts";
+} from "./wire-actor.ts";
 export interface RelayPath {
 	id: RelayCheck;
 	name: string;
