@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { z } from "zod";
 import { RELAY_CHECKS, type RelayCheck } from "../../../core/wire.ts";
-import { inputJson, type RelayConfig, scope } from "../profile.ts";
+import { inputJson, type RelayConfig, scope, type WorkerConfig } from "../profile.ts";
 
 const check = z
 	.strictObject({
@@ -18,9 +18,10 @@ const evidence = z.strictObject({
 export type Observation = z.infer<typeof check>;
 export type Evidence = z.infer<typeof evidence>;
 
-export function load(config: RelayConfig): Evidence | undefined {
+type Config = RelayConfig | WorkerConfig;
+function protectedRecord(config: Config, suffix: string): unknown {
 	const fd = openSync(
-		`${config.profilePath}.evidence`,
+		`${config.profilePath}.${suffix}`,
 		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
 	);
 	try {
@@ -32,9 +33,28 @@ export function load(config: RelayConfig): Evidence | undefined {
 			(stat.uid !== 0 && stat.uid !== process.getuid?.())
 		)
 			return;
-		const record = evidence.parse(inputJson(readFileSync(fd, "utf8")));
-		return record.scope === scope(config.link) ? record : undefined;
+		return inputJson(readFileSync(fd, "utf8"));
 	} finally {
 		closeSync(fd);
 	}
+}
+
+export function load(config: Config): Evidence | undefined {
+	const record = evidence.parse(protectedRecord(config, "evidence"));
+	return record.scope === scope(config.link) ? record : undefined;
+}
+const grant = z.strictObject({
+	scope: z.string(),
+	runId: z.string(),
+	issuedAt: z.int().positive(),
+	until: z.int().positive(),
+});
+export function grantFor(config: WorkerConfig) {
+	try {
+		const g = grant.parse(protectedRecord(config, "grant"));
+		if (g.scope === scope(config.link) && g.runId === config.contract.runId) return g;
+	} catch {
+		/* An absent or invalid grant never prevents reconciliation. */
+	}
+	return undefined;
 }

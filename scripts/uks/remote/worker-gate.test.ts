@@ -1,0 +1,263 @@
+import { expect, test } from "bun:test";
+import { unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { instanceRelay } from "../../../src/core/wire.ts";
+import { createRepos } from "../../../src/db/repos/index.ts";
+import { withDb } from "../../../src/db/testing.ts";
+import { RunEventBroker } from "../../../src/runs/events.ts";
+import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
+import { binding, loadProfile, scope, workerConfig } from "../../../src/runtime/remote/profile.ts";
+import { channel, listen } from "../../../src/runtime/remote/relay/channel.ts";
+import { RelayGate, workerWindow } from "../../../src/runtime/remote/relay/gate.ts";
+import { serviceConfig } from "../../../src/runtime/remote/relay/service.ts";
+import { isolatedApi, workerOperations } from "../../../src/runtime/remote/relay/worker-api.ts";
+import { receiveCallback } from "../../../src/runtime/remote/relay/worker-callback.ts";
+import { ExternalApi, values } from "../../synthetic-worker/test/external.ts";
+import { hostFixture } from "./host-fixture.ts";
+import { verifyApi } from "./verify-api.ts";
+
+function setup() {
+	const f = hostFixture();
+	const { apiKey, callbackKey } = f.profile;
+	const profile = {
+		mode: "relay-worker",
+		link: { ...f.link, access: "worker" },
+		apiKey,
+		callbackKey,
+		signingKey: f.direct.signingKey,
+	};
+	const config = workerConfig(profile, f.profilePath);
+	const runId = config.contract.runId;
+	const file = `${f.profilePath}.grant`;
+	const at = Date.now();
+	const hash = scope(config.link);
+	function grant(changes: object = {}) {
+		writeFileSync(
+			file,
+			JSON.stringify({ scope: hash, runId, issuedAt: at, until: at + 30000, ...changes }),
+			{ mode: 0o600 },
+		);
+	}
+	function checks(now = at, changes: object = {}) {
+		writeFileSync(
+			f.record,
+			JSON.stringify({ scope: hash, checks: { ...f.good(now), ...changes } }),
+			{ mode: 0o600 },
+		);
+	}
+	return {
+		f,
+		config,
+		profile,
+		runId,
+		at,
+		file,
+		grant,
+		checks,
+		[Symbol.dispose]: () => f[Symbol.dispose](),
+	};
+}
+test("a protected grant and current isolation are independent conditions", () => {
+	using t = setup();
+	let now = t.at;
+	const g = new RelayGate(t.config, () => now);
+	const allowed = () => g.report(false, false).dispatch.allowed;
+	t.grant();
+	expect(allowed()).toBe(false);
+	t.checks();
+	expect(allowed()).toBe(true);
+	for (const key of ["host", "overlay", "cluster", "api", "relay", "fixture"]) {
+		t.checks(now, { [key]: { at: now, result: "failed" } });
+		expect(allowed()).toBe(false);
+	}
+	t.checks(now, { callback: { at: now, result: "healthy" } });
+	expect(allowed()).toBe(false);
+	t.checks();
+	for (const patch of [
+		{ issuedAt: now + 1 },
+		{ issuedAt: now - 1 },
+		{ until: now + 30001 },
+		{ until: now },
+		{ scope: "other" },
+		{ runId: "other" },
+	]) {
+		t.grant(patch);
+		expect(allowed()).toBe(false);
+	}
+	t.grant();
+	expect(g.report(true, false).dispatch.allowed).toBe(false);
+	expect(g.report(false, true).dispatch.allowed).toBe(false);
+	g.reserve();
+	expect(g.deadline()).toBe(now + 30000);
+	unlinkSync(t.file);
+	expect(() => g.deadline()).toThrow();
+	expect(g.canRecover()).toBe(true);
+	t.grant();
+	now += 30000;
+	expect(allowed()).toBe(false);
+	expect(() => g.deadline()).toThrow();
+	expect(g.canRecover()).toBe(true);
+	now += 270000;
+	expect(g.canRecover()).toBe(false);
+});
+test("worker identity survives a new session but not a different signing key or contract", () => {
+	using t = setup();
+	const rotated = workerConfig(
+		{ ...t.profile, link: { ...t.profile.link, session: crypto.randomUUID() } },
+		t.f.profilePath,
+	);
+	expect(binding(rotated)).toBe(binding(t.config));
+	expect(scope(rotated.link)).not.toBe(scope(t.config.link));
+	expect(binding({ ...rotated, signingKey: "0".repeat(64) })).not.toBe(binding(t.config));
+	expect(binding({ ...rotated, contract: { ...rotated.contract, base: "0".repeat(40) } })).not.toBe(
+		binding(t.config),
+	);
+	const { link, apiKey } = t.profile;
+	const api = { role: "api", link, apiKey, apiToken: t.f.direct.apiToken };
+	expect(serviceConfig("api", JSON.stringify(api)).link.access).toBe("worker");
+	expect(() =>
+		serviceConfig("api", JSON.stringify({ ...api, signingKey: t.config.signingKey })),
+	).toThrow();
+	for (const profile of [
+		{ ...t.profile, apiKey: t.profile.callbackKey },
+		{ ...t.profile, link: t.f.link },
+		{ ...t.profile, apiToken: "wrong" },
+	]) {
+		writeFileSync(t.f.profilePath, JSON.stringify(profile));
+		expect(() => loadProfile(t.f.profilePath, true)).toThrow();
+	}
+	writeFileSync(t.f.profilePath, JSON.stringify(t.profile));
+	expect(loadProfile(t.f.profilePath, true)).toEqual(t.config);
+	expect(() => loadProfile(t.f.profilePath, false)).toThrow();
+});
+test("a short window locks admission, channel loss invalidates stale evidence and expiry stays distinct", () => {
+	using t = setup();
+	let now = t.at;
+	const gate = new RelayGate(t.config, () => now);
+	t.grant();
+	t.checks();
+	now++;
+	gate.lost();
+	const report = () => gate.report(false, false);
+	expect(report().dispatch.allowed).toBe(false);
+	expect(
+		instanceRelay({ runtime: "local", authMode: "token", relay: report() }, now)?.paths.find(
+			(p) => p.id === "api",
+		)?.state,
+	).toBe("failed");
+	t.checks(++now);
+	expect(report().dispatch.allowed).toBe(true);
+	now = t.config.expiresAt - workerWindow;
+	t.checks(now);
+	t.grant({ issuedAt: now, until: now + 5000 });
+	expect(report().dispatch.allowed).toBe(false);
+	expect(gate.canRecover()).toBe(true);
+	now = t.config.expiresAt;
+	expect(gate.canRecover()).toBe(false);
+	expect(report().paths.find((p) => p.id === "api")?.reason).toContain("expired");
+});
+for (const mode of ["withdraw", "lost response", "wrong UID"]) {
+	test(`never recreate a reserved worker on ${mode}`, async () => {
+		using t = setup();
+		await using db = await withDb();
+		const api = new ExternalApi();
+		const c = channel("api", t.config.link, t.config.apiKey, join(t.f.root, "api"));
+		const handler = workerOperations(t.config.link, api);
+		const server = await listen(c, handler);
+		const repos = createRepos(db.db);
+		let now = t.at;
+		const gate = new RelayGate(t.config, () => now);
+		const client = isolatedApi(c, gate);
+		const worker = new RemoteWorker(t.config, repos, new RunEventBroker(), client, undefined, gate);
+		try {
+			t.checks();
+			t.grant();
+			expect(await verifyApi(t.config.link, t.config.apiKey, c.path)).toContain("not found");
+			const id = t.runId;
+			if (mode === "withdraw") {
+				const create = client.create;
+				client.create = async (body) => {
+					unlinkSync(t.file);
+					return create(body);
+				};
+			}
+			api.lostResponse = mode === "lost response";
+			await worker.dispatch(id);
+			expect(api.created).toBe(mode === "withdraw" ? 0 : 1);
+			await expect(worker.dispatch(id)).rejects.toThrow();
+			expect((await repos.runs.listAll()).length).toBe(1);
+			if (mode === "wrong UID" && api.current?.metadata) api.current.metadata.uid = "replacement";
+			t.checks(++now);
+			await worker.tick();
+			expect(api.removed).toBe(0);
+			expect((await repos.runs.require(id)).reapedAt).toBeNull();
+			const token = values(api.current?.spec?.containers[0]).WARREN_API_TOKEN;
+			if (token) {
+				const request = { op: "create", token, deadline: now + 2000 };
+				await expect(handler(request)).rejects.toThrow();
+				await expect(handler({ ...request, body: {} })).rejects.toThrow();
+				if (mode === "lost response") {
+					const response = await receiveCallback(worker, { route: "inbox", token });
+					expect(response).toEqual({ messages: [] });
+				} else await expect(worker.callback(token, "inbox")).rejects.toThrow();
+				expect(api.created).toBe(1);
+			}
+		} finally {
+			await server.stop();
+		}
+	});
+}
+
+test("worker service refuses foreign inputs, overlong grants and a second create", async () => {
+	using t = setup();
+	const api = new ExternalApi();
+	const worker = workerOperations(t.config.link, api);
+	const create = {
+		op: "create",
+		token: `wrs1.${t.runId}.${"0".repeat(64)}`,
+		deadline: Date.now() + 15000,
+	};
+	for (const bad of [
+		{ ...create, deadline: 1 },
+		{ ...create, deadline: Date.now() + 60000 },
+		{ ...create, token: "bad" },
+		{ ...create, pod: {} },
+		{ op: "read", url: "other" },
+		{ op: "remove", uid: "" },
+		{ op: "exec" },
+	]) {
+		await expect(workerOperations(t.config.link, api)(bad)).rejects.toThrow();
+	}
+	expect(api.created + api.removed).toBe(0);
+	await worker(create);
+	await expect(worker(create)).rejects.toThrow();
+	expect(api.created).toBe(1);
+	expect(api.current?.spec?.containers[0]?.image).toBe(t.config.contract.worker);
+	expect(await worker({ op: "read" })).toEqual({ present: true });
+});
+
+test("worker callback authentication requires a live matching run", async () => {
+	using t = setup();
+	await using db = await withDb();
+	const api = new ExternalApi(),
+		gate = new RelayGate(t.config, () => t.at);
+	const worker = new RemoteWorker(
+		t.config,
+		createRepos(db.db),
+		new RunEventBroker(),
+		api,
+		undefined,
+		gate,
+	);
+	t.checks();
+	t.grant();
+	await expect(worker.callback("not-a-token", "inbox")).rejects.toThrow();
+	await worker.dispatch(t.runId);
+	const token = values(api.current?.spec?.containers[0]).WARREN_API_TOKEN;
+	if (!token || !api.current) throw Error("No worker");
+	await expect(worker.callback("wrong", "inbox")).rejects.toThrow();
+	expect((await worker.status()).paths.find((p) => p.id === "callback")?.state).toBe("unverified");
+	api.current.status = { phase: "Succeeded" };
+	await expect(worker.callback(token, "inbox")).rejects.toThrow();
+	expect((await worker.status()).paths.find((p) => p.id === "callback")?.state).toBe("unverified");
+});

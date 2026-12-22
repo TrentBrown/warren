@@ -18,6 +18,7 @@ import { jsonResponse } from "../../response.ts";
 import type { RouteHandler, ServerDeps } from "../../types.ts";
 import { optionalEnum, optionalObject, optionalPositiveNumber } from "../body-fields.ts";
 import { defaultSpawn, optionalString, readJsonBody, requireString } from "../index.ts";
+import { relayPlacement } from "../relay-placement.ts";
 
 /**
  * Defaults derived from a prior run for the `cloneFromRunId` re-run path
@@ -455,6 +456,7 @@ export function createRunHandler(deps: ServerDeps): RouteHandler {
 			if (
 				deps.rehearsal ||
 				!deps.remoteWorker ||
+				(deps.remoteWorker.viaRelay && !relayPlacement(deps, ctx.authenticatedOperator)) ||
 				Object.keys(body).some((key) => key !== "placement" && key !== "runId")
 			)
 				throw new ValidationError("Only an authorized Kubernetes fixture run is supported");

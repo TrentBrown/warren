@@ -88,7 +88,8 @@ function sanitize(input: unknown): RelayReport | undefined {
 	};
 }
 
-function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport) {
+function consistentMode({ mode, dispatch, paths, asOf }: RelayReport) {
+	const { reason } = dispatch;
 	const { pending, directOpen, rehearsal } = DISPATCH_REASONS;
 	if (mode !== "relay") {
 		const scope = mode === "direct" ? "Direct profile" : "Not configured";
@@ -102,9 +103,18 @@ function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport
 			(row) => row.scope === scope && row.state === basicRelayPathState(mode, row.id),
 		);
 	}
-	if (reason !== rehearsal[0]) return false;
+	const readOnly = reason === rehearsal[0];
+	if (!readOnly && !workerDecision(paths, dispatch, asOf)) return false;
 	const worker = paths.find((row) => row.id === "callback");
-	if (!worker || !/^Node [1-9][0-9]{0,3}$/.test(worker.scope) || worker.state !== "unverified")
+	if (
+		!worker ||
+		!/^Node [1-9][0-9]{0,3}$/.test(worker.scope) ||
+		(worker.state !== "unverified" &&
+			(readOnly ||
+				![DISPATCH_REASONS.pending[0], DISPATCH_REASONS.consumed[0]].some((r) => r === reason) ||
+				!["healthy", "stale"].includes(worker.state) ||
+				worker.checkedAt !== worker.lastSuccess))
+	)
 		return false;
 	if (!consistentRecord(paths) || !consistentTimeline(paths, asOf)) return false;
 	return paths.every((row) => {
@@ -159,10 +169,33 @@ function ordered(paths: RelayPath[], asOf: number, interruption: number) {
 	});
 }
 
+// Only the issuer can authorize a specific run. This projection can veto, never infer, a grant.
+export function relayEvidenceUntil(paths: RelayPath[]) {
+	let deadline = Infinity;
+	for (const row of paths) {
+		if (row.id === "cloud") continue;
+		if (row.id === "callback" || row.id === "fixture") {
+			if (row.state === "failed") return 0;
+			continue;
+		}
+		if (row.state !== "healthy" || !row.freshUntil) return 0;
+		deadline = Math.min(deadline, row.freshUntil);
+	}
+	return deadline;
+}
+function workerDecision(paths: RelayPath[], d: RelayReport["dispatch"], now: number) {
+	const { pending, consumed, workerOpen, evidence, locked, window } = DISPATCH_REASONS;
+	const until = relayEvidenceUntil(paths);
+	if (d.reason === pending[0] || d.reason === consumed[0]) return true;
+	if (d.reason === evidence[0]) return until <= now;
+	if (until <= now) return false;
+	if (d.reason === workerOpen[0]) return d.validUntil !== null && d.validUntil <= until;
+	return d.reason === locked[0] || d.reason === window[0];
+}
 function consistentPermission({ mode, dispatch: d, asOf }: RelayReport) {
-	if (d.reason !== DISPATCH_REASONS.directOpen[0]) return !d.allowed && d.validUntil === null;
+	const open = mode === "relay" ? DISPATCH_REASONS.workerOpen[0] : DISPATCH_REASONS.directOpen[0];
+	if (d.reason !== open) return !d.allowed && d.validUntil === null;
 	return (
-		mode === "direct" &&
 		d.allowed &&
 		d.validUntil !== null &&
 		d.validUntil > asOf &&
@@ -177,8 +210,7 @@ function expireObservation(row: RelayPath, now: number) {
 	row.reason = RELAY_REASONS.stale;
 }
 
-// Both profiles require local token mode. Only a direct grant paired
-// with its run can be a submission target on either operator surface.
+// Only an explicit grant paired with a run in local token mode can be offered.
 export function instanceRelay(
 	facts:
 		| { runtime?: unknown; authMode?: unknown; remoteFixture?: unknown; relay?: unknown }

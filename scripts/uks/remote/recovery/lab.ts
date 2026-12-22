@@ -81,6 +81,7 @@ await serveFixture(process.argv[1])
 		const listener = await listen(
 			{
 				path: site.socket,
+				worker: false,
 				get key() {
 					return current().key;
 				},

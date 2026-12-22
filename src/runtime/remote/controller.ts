@@ -11,9 +11,11 @@ import { WorkerFinalization } from "./finalization.ts";
 import { WorkerHistory } from "./history.ts";
 import { descriptor, WorkerIdentity } from "./identity.ts";
 import { workerPod } from "./pod.ts";
-import type { RemoteConfig } from "./profile.ts";
+import type { ActiveConfig } from "./profile.ts";
 import { WorkerQueue } from "./queue.ts";
 import { WorkerRefusal } from "./refusal.ts";
+import type { RelayGate } from "./relay/gate.ts";
+import { SubmissionWithheld } from "./relay/worker-api.ts";
 
 export class RemoteWorker {
 	readonly id: string;
@@ -23,22 +25,29 @@ export class RemoteWorker {
 	private readonly finalization: WorkerFinalization;
 	private readonly operations = new WorkerQueue();
 	constructor(
-		private readonly config: RemoteConfig,
+		private readonly config: ActiveConfig,
 		private readonly repos: Repos,
 		broker: RunEventBroker,
 		private readonly api: WorkerApi,
 		stream?: LifecycleStreamBroker,
+		private readonly gate?: RelayGate,
 	) {
-		if ("mode" in config) throw new ValidationError("A direct worker profile is required");
+		if ("mode" in config ? config.mode !== "relay-worker" || !gate : !!gate)
+			throw new ValidationError("A direct worker profile or isolated worker gate is required");
 		this.identity = new WorkerIdentity(config);
 		this.id = this.identity.id;
 		this.history = new WorkerHistory(this.id, repos, broker, stream);
 		const change = this.change.bind(this);
-		this.finalization = new WorkerFinalization(this.history, change);
+		const check = () => this.gate?.requireRecovery();
+		this.finalization = new WorkerFinalization(this.history, change, check);
 		this.refusal = new WorkerRefusal(api, this.history, change);
 	}
+	get viaRelay() {
+		return !!this.gate;
+	}
 	snapshot() {
-		return this.identity.snapshot(this.repos.runs);
+		if (!this.gate) return this.identity.snapshot(this.repos.runs);
+		return this.operations.run(() => this.identity.snapshot(this.repos.runs, this.gate));
 	}
 	async availableId() {
 		return (await this.snapshot()).remoteFixture;
@@ -52,11 +61,12 @@ export class RemoteWorker {
 	dispatch(id: unknown) {
 		return this.operations.run(async () => {
 			const { runs } = this.repos;
-			const { row, inserted } = await this.identity.reserve(runs, id);
+			const { row, inserted } = await this.identity.reserve(runs, id, this.gate);
 			if (!inserted) return row;
 			this.history.notify(row);
 			// Only the successful inserter submits. Even a lost response consumes the grant.
 			try {
+				this.gate?.deadline();
 				const pod = await this.api.create(
 					workerPod(this.config.contract, this.identity.token(row)),
 				);
@@ -67,14 +77,16 @@ export class RemoteWorker {
 					await this.observe(failed);
 					return runs.require(row.id);
 				}
+				const withheld = error instanceof SubmissionWithheld || error instanceof ValidationError;
 				await this.history.record("worker.phase", {
-					phase: "submission uncertain",
+					phase: withheld ? "submission withheld" : "submission uncertain",
 				});
 			}
 			return runs.require(row.id);
 		});
 	}
 	private async change(row: RunRow, patch: Parameters<Repos["runs"]["remoteChange"]>[1]) {
+		if (patch.reapedAt) this.gate?.requireRecovery();
 		const next = await this.repos.runs.remoteChange(row, patch);
 		if (!next) throw new StateTransitionError("Worker state changed");
 		if (next.state !== row.state || next.reapedAt !== row.reapedAt) this.history.notify(next);
@@ -83,12 +95,14 @@ export class RemoteWorker {
 	private async pin(row: RunRow, pod: V1Pod) {
 		const { phase, changed, started, next } = this.identity.observation(row, pod);
 		// Preserve verified identity and exit on interruption, without granting a state transition.
+		const current = this.gate?.canRecover() ?? true;
 		const pinned = changed
 			? await this.change(row, {
 					renderedAgentJson: next,
-					...(started ? { state: "running", startedAt: new Date().toISOString() } : {}),
+					...(started && current ? { state: "running", startedAt: new Date().toISOString() } : {}),
 				})
 			: row;
+		if (!current) throw new StateTransitionError("Worker inspection interrupted");
 		await this.history.record("worker.phase", { phase });
 		return pinned;
 	}
@@ -121,6 +135,7 @@ export class RemoteWorker {
 		if (row.reapedAt) return;
 		try {
 			this.identity.check(row);
+			this.gate?.requireRecovery();
 			if (descriptor(row).refusal) return await this.refusal.observe(row);
 			const pod = await this.api.read();
 			if (!pod) {
@@ -136,11 +151,14 @@ export class RemoteWorker {
 				await this.history.record("worker.phase", { phase: "unavailable or identity mismatch" });
 		}
 	}
+	private async sample() {
+		await this.history.sample(this.api);
+		this.gate?.requireRecovery();
+	}
 	private async reconcile(row: RunRow, pod: V1Pod) {
 		const phase = pod.status?.phase;
 		const ended = phase === "Succeeded" || phase === "Failed";
-		if (!isTerminalRunState(row.state) && (phase === "Running" || ended))
-			await this.history.sample(this.api);
+		if (!isTerminalRunState(row.state) && (phase === "Running" || ended)) await this.sample();
 		if (ended && !isTerminalRunState(row.state)) {
 			await this.change(row, {
 				state: "failed",
@@ -159,21 +177,31 @@ export class RemoteWorker {
 	callback(token: string, route: string, exit?: number, body?: unknown) {
 		return this.operations.run(async () => {
 			const row = await this.liveWorker(token, route === "inbox");
-			if (route === "inbox") return { messages: [] };
+			this.gate?.requireRecovery();
+			if (route === "inbox") {
+				this.gate?.returned();
+				return { messages: [] };
+			}
 			const d = descriptor(row);
-			if (route === "finalize-intent" && exit !== undefined)
-				return this.finalization.intent(row, d, exit);
+			if (route === "finalize-intent" && exit !== undefined) {
+				const reply = await this.finalization.intent(row, d, exit);
+				this.gate?.returned();
+				return reply;
+			}
 			if (route !== "finalize-result" || d.exit === undefined)
 				throw new ValidationError("Missing worker intent");
 			// Final samples must be durable before stream readers see terminal state.
-			await this.history.sample(this.api);
-			return this.finalization.result(row, d, body);
+			await this.sample();
+			const reply = await this.finalization.result(row, d, body);
+			this.gate?.returned();
+			return reply;
 		});
 	}
 	private async liveWorker(token: string, inbox: boolean) {
 		const row = this.identity.check(await this.repos.runs.require(this.id));
 		if (isTerminalRunState(row.state) || !this.identity.authenticated(row, token))
 			throw new ValidationError("Invalid worker");
+		this.gate?.requireRecovery();
 		const pod = await this.api.read();
 		if (
 			!pod ||

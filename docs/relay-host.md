@@ -2,7 +2,7 @@
 
 See the [persistent relay](persistent-relay.md) for a separate installation with a stable identity.
 
-**Relay dispatch is always disabled.** Neither a successful read nor a diagnostic return opens a grant. The relay has no worker controller or run signing key.
+**Dispatch stays disabled in this rehearsal profile.** See [one synthetic worker](relay-worker.md) for the separate worker profile. Neither a successful read nor a diagnostic return opens a grant. The relay has no worker controller or run signing key.
 
 This is an offline installation plan for a separately approved Linux rehearsal. Keep Warren, the database, console and ordinary local jobs on the existing host. Keep the ordinary listener private. Leave `WARREN_REMOTE_WORKER_PROFILE` unset to disable external workers. The [direct profile](external-worker.md) remains available for direct routes only. Never put the [SSH relay](external-relay.md) in Warren's network namespace.
 
@@ -19,7 +19,7 @@ Both read the operator projection from `GET /instance`. The CLI accepts HTTPS or
 
 | Exit | Meaning |
 |---|---|
-| 0 | A direct profile permitted a submission at the recorded time |
+| 0 | A direct or relay worker profile permitted a submission at the recorded time |
 | 1 | Locked, disabled or unusable status |
 | 2 | Usage error |
 | 3 | Connection, response or configuration error |

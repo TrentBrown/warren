@@ -2,6 +2,8 @@
 
 Keep Warren, its database and the ordinary console on the operator host. The [read-only rehearsal](relay-host.md) permits a diagnostic return and a named API read. Keep worker admission closed. Use this profile when subnet routing would overlap the host network. Keep the [external worker qualification and recovery rules](external-worker.md#qualification-still-pending).
 
+See [one synthetic worker](relay-worker.md) for the separate opt-in worker profile on an isolated persistent relay.
+
 **Rendering is offline.** The result starts with zero workers, zero relay replicas and no relay egress. It cannot establish connectivity. Deployment, site-specific egress, identity enrollment, costs and a live grant each need separate authorization. No load balancer, public ingress, subnet advertisement, controller in the cluster or new control-plane allowlist entry is required by the design.
 
 ## Paths and trust

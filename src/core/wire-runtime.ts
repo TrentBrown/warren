@@ -99,6 +99,11 @@ export const DISPATCH_REASONS = {
 		"Relay rehearsal is read-only. Worker dispatch is disabled.",
 		"Use local jobs. No connection check enables relay dispatch.",
 	],
+	workerOpen: ["One synthetic relay worker is authorized.", "Submit the approved fixture once."],
+	evidence: ["Required relay evidence is unavailable.", "Recheck isolation and both relay paths."],
+	locked: ["No current worker grant.", "Keep admission closed until a new grant is approved."],
+	consumed: ["The worker grant was used.", "Inspect the original run and its cleanup."],
+	window: ["Insufficient relay lifetime for a worker.", "Renew the link and repeat qualification."],
 	directOpen: [
 		"The direct profile permits this fixture.",
 		"Confirm the direct grant before submitting once.",

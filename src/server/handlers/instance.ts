@@ -14,6 +14,7 @@ import { type AuthEnv, resolveAuthKind } from "../auth.ts";
 import { isPublicOnly } from "../projection.ts";
 import { jsonResponse } from "../response.ts";
 import type { RouteHandler, ServerDeps } from "../types.ts";
+import { relayPlacement } from "./relay-placement.ts";
 
 /**
  * `GET /instance` — boot-time instance facts for the operator console.
@@ -46,17 +47,20 @@ export function instanceFactsHandler(
 		const spectator = isPublicOnly(ctx.actor);
 		const operator = !spectator && ctx.authenticatedOperator;
 		const snapshot = operator && !deps.rehearsal ? await deps.remoteWorker?.snapshot() : undefined;
-		const remoteFixture = snapshot?.remoteFixture;
-		const relay = operator
-			? (deps.rehearsal?.() ??
-				snapshot?.relay ??
-				basicReport(
-					"disabled",
-					!!(await deps.repos.runs.pendingWorker()),
-					false,
-					deps.now?.().getTime(),
-				))
-			: undefined;
+		const compatible = relayPlacement(deps, operator, facts);
+		const hidden = snapshot?.relay.mode === "relay" && !compatible;
+		const remoteFixture = hidden ? undefined : snapshot?.remoteFixture;
+		const relay =
+			operator && !hidden
+				? (deps.rehearsal?.() ??
+					snapshot?.relay ??
+					basicReport(
+						"disabled",
+						!!(await deps.repos.runs.pendingWorker()),
+						false,
+						deps.now?.().getTime(),
+					))
+				: undefined;
 		// Body varies with Authorization; Vary keeps a shared cache from
 		// serving the operator body to an anonymous visitor.
 		return jsonResponse(

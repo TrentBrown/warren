@@ -2,6 +2,8 @@
 
 Use this optional profile for a **fresh, isolated installation**. Keep Warren on its existing host. Keep dispatch disabled. Only a named API read and a disposable return are in scope. The [temporary fixture](external-relay.md) still uses temporary state. Do not change an existing Deployment selector or mix these profiles.
 
+See [one synthetic worker](relay-worker.md) for the separate opt-in worker profile on an isolated persistent relay.
+
 ## Review offline
 
 Use the repository's pinned Bun and locked dependencies. Run these tests without site access.

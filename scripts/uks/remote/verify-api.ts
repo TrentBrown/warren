@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { loadProfile, type RelayLink } from "../../../src/runtime/remote/profile.ts";
+import { loadProfile, type ServiceLink } from "../../../src/runtime/remote/profile.ts";
 import { channel, exchange } from "../../../src/runtime/remote/relay/channel.ts";
 
 // Operator qualification only. No profile updates, evidence writes, pod bodies
 // on stdout or alternative endpoints. An existing pod requires reconciliation.
-export async function verifyApi(link: RelayLink, key: string, socket?: string) {
+export async function verifyApi(link: ServiceLink, key: string, socket?: string) {
 	if (link.expiresAt <= Date.now()) throw new Error("Credential expired");
 	const response = await exchange(channel("api", link, key, socket), { op: "read" }, 6500);
 	if (link.expiresAt <= Date.now()) throw new Error("Credential expired");
