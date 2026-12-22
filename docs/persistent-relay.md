@@ -33,20 +33,54 @@ Inspect the four sections separately. Do not apply the output as a list. The inp
 - `stopped` reserves the internal Service address and renders a ConfigMap and zero-replica Deployment. One stable selector binds Service, policy and Deployment. Only the overlay mounts `warren-relay-state`. Its temporary directory and socket remain separate.
 - `diagnostic` pairs one run's verifier with the relay on TCP 8443. The reader can get only that run's named Pod. The operator supplies a separately approved verifier and short-lived reader. The renderer grants no Pod creation.
 
+## Check the state layout before changing a deployment
+
+Both persistent templates mount `warren-relay-state` at `/var/lib/warren-relay`.
+Only the tailnet container sees the disk. Its `TS_STATE_DIR` is
+`/var/lib/warren-relay/tailscale`. Group write on a root-owned mount lets
+UID 1000 create this child. It cannot change the mount's mode. Keep the
+`tailscale` basename so the daemon can [restore private directory permissions](https://github.com/tailscale/tailscale/blob/v1.104.7/paths/paths_unix.go#L69-L85)
+on restart. Check this behavior with the exact image and storage driver in use.
+
+**Stop before switching layouts on a used disk.** The earlier template mounted
+the disk directly at `/var/lib/tailscale`. Its state at the disk root would be
+invisible to the new template. The renderer cannot inspect or migrate a disk.
+With the relay stopped and the previous writer released, verify the volume,
+layout, device inventory and enrollment key status independently. Keep the
+original template and disk protected if there is legacy state, conflicting
+evidence or uncertainty, including after an interrupted first boot. Obtain a
+separate recovery or migration decision. Do not copy, erase, re-enroll or
+switch back to a different layout on that disk.
+
+- **First enrollment** requires a verified fresh filesystem with no prior
+  identity or pre-existing state path. Verify that GID 1000 can create a
+  directory at the mount root. Let the daemon create its own child.
+- **Steady replacement** requires the same qualified claim and existing
+  UID 1000 directory with persistent state. Verify the same device identity
+  after replacement. Keep the enrollment key out of this template.
+- **On each start**, check for a nonempty state file and owner-only directory
+  access (0700 access bits, possibly with setgid). A remount can widen group
+  permissions, even on files inside the directory. Verify the daemon restores
+  the directory boundary before relying on it. Keep other writers out.
+  Inspect metadata without printing state contents. On permission errors,
+  in-memory fallback, missing persistent state or an unverified identity,
+  stop the relay, confirm release and preserve the disk for investigation.
+  A ready endpoint alone cannot establish persistence.
+
 ## Prove storage before enrollment
 
 Check the actual [Kubernetes requirements](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes). Use Kubernetes 1.29 or newer for stable ReadWriteOncePod. Verify provisioner 3.0.0, attacher 3.3.0 and resizer 1.3.0 or later. Check both node registrations, CSI attachment and non-root filesystem access. The [driver example](https://github.com/UpCloudLtd/upcloud-csi/blob/v1.5.1/deploy/kubernetes/setup-upcloud-csi.yaml) cannot attest to managed versions. [Legacy CSI access modes](https://kubernetes.io/blog/2021/09/13/read-write-once-pod-access-mode-alpha/) need compatible sidecars. Do not assume ordinary ReadWriteOnce excludes another Pod.
 
 1. Obtain cost, retention and cleanup approval. Verify class parameters, volume encryption and actual Retain policy. Constrain admission for labels, writers, selectors, volumes, snapshots, Secrets, attachments, node access and privileged debugging.
-2. Use a separate disposable claim with non-secret data under equivalent policy. Require a successful write as UID 1000. Check a second Pod cannot mount it on either node. Isolate this test from quota limits. Verify the actual refusal reason. A scheduling failure alone proves little.
-3. Stop the writer gracefully. Verify process exit, release and detach before moving. Read the original marker on each node in sequence. Check retention and explicitly dispose of the approved test resources. Verify billing has stopped.
+2. Use a separate disposable claim with non-secret data under equivalent policy. As UID 1000, create a child named `tailscale`, set its mode to 0700 and write a marker inside it. Check a second Pod cannot mount it on either node. Isolate this test from quota limits. Verify the actual refusal reason. A scheduling failure alone proves little.
+3. Stop the writer gracefully. Verify process exit, release and detach before moving. On each node in sequence, verify UID 1000 can restore private directory access after remount and read the original marker. Verify temporary files disappear on Pod replacement. Check retention and explicitly dispose of the approved test resources. Verify billing has stopped.
 4. Hold activation on missing evidence, a partition or uncertain ownership. Require independent fencing if the old node cannot confirm shutdown. Never force detach or clone a live identity.
 
 ## Site activation requires separate approval
 
 1. Install only the foundation. Keep worker quota at zero. Verify effective denials. In `warren-relay`, raise only Service and claim ceilings to one after storage qualification. Reserve the address and verify the bound claim. Install the stopped configuration. Pin the approved release, SSH identity, Service and API certificate.
 2. Add a separately reviewed egress policy for exact cluster DNS, API and overlay destinations. Verify the actual DNS selector, TLS names, service translation and enforcement. Deny other destinations. Restrict the overlay to host-initiated TCP 2222 on the dedicated tag. Verify ownership and exclude additive access. No public listener or route advertisement.
-3. Before staging Secrets, raise the relay Secret quota to three with a pull Secret or two without one. Permit only the optional pull, SSH and one-use enrollment Secrets. Use a short-lived non-reusable key for a non-ephemeral tagged device. Raise both Pod ceilings to one. Start one replica. Check the exact device, IP, tag, key lifetime, SSH pin and sole ready endpoint. Stop, prove release, remove the enrollment Secret and switch to the steady template. Lower the Secret ceiling to two with a pull Secret or one without it. Start one replica with the same claim. Missing state or expired authorization requires an operator. Do not re-enroll automatically.
+3. Before staging Secrets, raise the relay Secret quota to three with a pull Secret or two without one. Permit only the optional pull, SSH and one-use enrollment Secrets. Use a short-lived non-reusable key for a non-ephemeral tagged device. Raise both Pod ceilings to one. Start one replica. Check the exact device, IP, tag, key lifetime, SSH pin and sole ready endpoint. Stop, prove release, remove the enrollment Secret and switch to the steady template. Lower the Secret ceiling to two with a pull Secret or one without it. Start one replica with the same claim. Repeat the [state checks](#check-the-state-layout-before-changing-a-deployment) and confirm the same device ID, tag and SSH pin before restoring the connection. Missing state or expired authorization requires an operator. Do not re-enroll automatically.
 4. Install only the selected diagnostic scope. In `warren-diagnostics` permit one pull Secret and one tokenless verifier Pod. Verify admission, image pulls, service mapping and denials. Use separate reader and verifier credentials. Deliver diagnostic material only over protected input. Repeat the [host checks](relay-host.md) on both nodes, including same-node and cross-node relocation. Prove both diagnostic directions for each placement. These live checks remain pending.
 
 ## Protect local work before a restart

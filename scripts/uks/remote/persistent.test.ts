@@ -146,10 +146,16 @@ test("only the overlay mounts the single-pod disk and enrollment is explicit", (
 		const pod = deploy.spec?.template.spec;
 		if (!pod) throw new Error();
 		expect(pod.automountServiceAccountToken).toBe(false);
-		expect(pod.volumes).toContainEqual({
-			name: "device",
-			persistentVolumeClaim: { claimName: "warren-relay-state" },
+		expect(pod.securityContext).toMatchObject({
+			runAsNonRoot: true,
+			runAsUser: 1000,
+			runAsGroup: 1000,
+			fsGroup: 1000,
 		});
+		expect(pod.initContainers).toBeUndefined();
+		expect(pod.volumes?.filter((v) => v.persistentVolumeClaim)).toEqual([
+			{ name: "device", persistentVolumeClaim: { claimName: "warren-relay-state" } },
+		]);
 		expect(pod.volumes?.filter((v) => v.emptyDir?.medium === "Memory")).toHaveLength(3);
 		expect(
 			pod.containers
@@ -157,8 +163,20 @@ test("only the overlay mounts the single-pod disk and enrollment is explicit", (
 				.map((c) => c.name),
 		).toEqual(["tailnet"]);
 		const tail = pod.containers[1];
-		expect(tail?.volumeMounts).toContainEqual({ name: "device", mountPath: "/var/lib/tailscale" });
-		expect(tail?.env).toContainEqual({ name: "TS_STATE_DIR", value: "/var/lib/tailscale" });
+		expect(tail?.securityContext).toEqual({
+			allowPrivilegeEscalation: false,
+			readOnlyRootFilesystem: true,
+			capabilities: { drop: ["ALL"] },
+		});
+		expect(tail?.volumeMounts).toEqual([
+			{ name: "tail-state", mountPath: "/tmp" },
+			{ name: "device", mountPath: "/var/lib/warren-relay" },
+			{ name: "tail-socket", mountPath: "/var/run/tailscale" },
+			{ name: "serve", mountPath: "/etc/serve", readOnly: true },
+		]);
+		expect(tail?.env?.filter((v) => v.name === "TS_STATE_DIR")).toEqual([
+			{ name: "TS_STATE_DIR", value: "/var/lib/warren-relay/tailscale" },
+		]);
 		expect(tail?.env).toContainEqual({ name: "TS_HOSTNAME", value: "warren-relay" });
 		expect(tail?.env?.filter((v) => v.name === "TS_AUTHKEY")).toEqual(
 			phase === "steady"

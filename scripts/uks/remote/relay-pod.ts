@@ -37,7 +37,10 @@ function forwarder(config: Relay): V1Container {
 
 type State = "temporary" | "enroll" | "steady";
 export const relayClaim = "warren-relay-state";
-const statePath = "/var/lib/tailscale";
+// fsGroup lets the daemon create a child but not chmod a root-owned volume.
+// Tailscale repairs directory permissions on restart for the basename "tailscale".
+const stateMount = "/var/lib/warren-relay";
+const statePath = `${stateMount}/tailscale`;
 const enrollment = {
 	name: "TS_AUTHKEY",
 	valueFrom: { secretKeyRef: { name: "relay-enrollment", key: "authkey" } },
@@ -64,7 +67,7 @@ function tailnet(config: Relay, state: State): V1Container {
 		],
 		volumeMounts: [
 			{ name: "tail-state", mountPath: "/tmp" },
-			...(state === "temporary" ? [] : [{ name: "device", mountPath: statePath }]),
+			...(state === "temporary" ? [] : [{ name: "device", mountPath: stateMount }]),
 			{ name: "tail-socket", mountPath: "/var/run/tailscale" },
 			{ name: "serve", mountPath: "/etc/serve", readOnly: true },
 		],
