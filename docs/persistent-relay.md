@@ -59,6 +59,8 @@ In the window, stop the previous listeners and Warren cleanly. Verify exit befor
 
 ## Integrate the reconnect supervisor
 
+For a single SQLite primary on Linux, use the optional [host recovery adapter](relay-recovery.md) with a separately qualified site bridge.
+
 The site owns loss detection and privileged operations. This library installs no daemon. Import `supervisor` from `scripts/uks/remote/reconnect.ts` once per installation. Wire transport loss to its returned async function. See `reconnect.test.ts` for an executable in-memory adapter. Keep the service units on manual restart. Never restart them independently.
 
 Implement the following trusted local interface. Use bounded calls, synchronized Unix milliseconds and a generation-specific exclusive lease. Persist the last accepted link and fencing generation outside the services. Independently verify facts against the approved installation. A compromised adapter is outside the model.
