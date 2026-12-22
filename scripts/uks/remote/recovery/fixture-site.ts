@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { relayConfig, scope } from "../../../../src/runtime/remote/profile.ts";
 import { approval, inspect } from "../recovery-proof.ts";
+import { SUPERVISION_MS } from "./custody.ts";
 import { type Entry, live } from "./journal.ts";
 export type Physical = {
 	generation: string;
@@ -107,7 +108,7 @@ export function authorized(root: string, row: Entry, state: Physical, install?: 
 	assert(["armed", "working", "bound", "active"].includes(row.phase));
 	assert(now >= row.high && now < row.until && live(row));
 	const clock = read(root, "site-clock");
-	assert(Number.isSafeInteger(clock) && clock >= 0 && clock < (state.nextCheck ?? 1000));
+	assert(Number.isSafeInteger(clock) && clock >= 0 && clock < (state.nextCheck ?? SUPERVISION_MS));
 	if (install !== undefined) state.binding = checkBinding(root, row, state, install);
 	if (state.installed) {
 		assert(state.local === "running" && state.binding && (state.held || state.released));

@@ -1,4 +1,4 @@
-import { isolate, stop } from "./watchdog.ts";
+import { confirmWatch, isolate, stop } from "./watchdog.ts";
 
 export { watch } from "./watchdog.ts";
 
@@ -171,13 +171,9 @@ export async function recover(site: SitePaths) {
 			undefined,
 			reply.completed,
 		);
-		const now = Date.now();
-		if (
-			now < confirmed.high ||
-			now >= confirmed.until ||
-			scope(confirmed.pins.previous) !== result.scope
-		)
+		if (scope(confirmed.pins.previous) !== result.scope)
 			throw new Error("Activation no longer current");
+		confirmWatch(confirmed, reply);
 		return { ...result, validBefore: confirmed.until };
 	} catch {
 		return await stop(site, db, entry.generation);

@@ -3,6 +3,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { inputJson, scope } from "../../../../src/runtime/remote/profile.ts";
+import { SUPERVISION_MS } from "./custody.ts";
 import type { Entry } from "./journal.ts";
 
 type Action =
@@ -80,10 +81,12 @@ export async function request(
 	data: unknown = null,
 ) {
 	trusted(paths.bridge);
+	const started = performance.now();
 	const now = Date.now();
 
 	const drain = action === "isolate" ? entry.drainAt : null;
-	const deadline = drain ? drain + 8000 : Math.min(entry.until, now + 8000);
+	const budget = action === "watch" ? SUPERVISION_MS : 8000;
+	const deadline = drain ? drain + 8000 : Math.min(entry.until, now + budget);
 	if (now < (drain ?? entry.high)) throw new Error("Clock reversed");
 	const envelope = {
 		generation: entry.generation,
@@ -108,5 +111,5 @@ export async function request(
 		.parse(inputJson(result));
 	const end = Date.now();
 	if (reply.at < now || reply.at > end || end >= deadline) throw new Error("Invalid observation");
-	return { ...reply, completed: end };
+	return { ...reply, started, completed: end };
 }

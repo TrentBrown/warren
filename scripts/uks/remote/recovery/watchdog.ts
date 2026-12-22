@@ -1,6 +1,21 @@
 import { z } from "zod";
 import { request, type SitePaths } from "./bridge.ts";
-import { Journal } from "./journal.ts";
+import { SUPERVISION_MS } from "./custody.ts";
+import { type Entry, Journal } from "./journal.ts";
+
+// Journal.tick samples time inside the transaction. A suspended writer can
+// outlive supervision before COMMIT, even when the evidence is still fresh.
+// Count the entire watch exchange and commit against the same interval.
+export function confirmWatch(row: Entry, reply: Awaited<ReturnType<typeof request>>) {
+	const now = Date.now();
+	if (
+		reply.action !== "watch" ||
+		now < row.high ||
+		now >= Math.min(row.until, reply.deadline) ||
+		performance.now() - reply.started >= SUPERVISION_MS
+	)
+		throw new Error("Watch confirmation expired");
+}
 
 const yes = z.literal(true);
 export async function isolate(site: SitePaths, db: Journal, id: string) {
@@ -30,6 +45,7 @@ export async function watch(site: SitePaths) {
 		for (let i = 0; i < 4; i++) {
 			const reply = await request(site, row, "watch", { phase: row.phase });
 			const after = db.tick(id, "watch", undefined, undefined, reply.completed);
+			confirmWatch(after, reply);
 			if (after.phase === row.phase) {
 				yes.parse(reply.value);
 				return { status: "guarded" } as const;

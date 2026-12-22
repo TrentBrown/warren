@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { scope } from "../../../../src/runtime/remote/profile.ts";
-import { privatePath, schema } from "./custody.ts";
+import { privatePath, SUPERVISION_MS, schema } from "./custody.ts";
 import {
 	assert,
 	authorized,
@@ -142,7 +142,7 @@ function perform(
 ) {
 	if (action === "isolate") return isolate(root, row, state, apply);
 	const clock = authorized(root, row, state, action === "install" ? primary : undefined);
-	if (action === "watch") state.nextCheck = clock + 1000;
+	if (action === "watch") state.nextCheck = clock + SUPERVISION_MS;
 	transition(state, action, row.phase);
 	if (action === "withdraw") {
 		assert(withdraw(root, row, state));

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { inputJson } from "../../../../src/runtime/remote/profile.ts";
 import { approval } from "../recovery-proof.ts";
 
+export const SUPERVISION_MS = 1000;
 const instant = z.int().positive().max(8639999999999999);
 const owner = z.strictObject({
 	pid: z.int().positive(),
