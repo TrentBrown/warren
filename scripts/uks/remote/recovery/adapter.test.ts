@@ -42,6 +42,7 @@ test("rebind the confirmed peer, verify both diagnostics and commit only scoped 
 		"health",
 		"publish",
 		"release",
+		"watch",
 	]);
 	expect(readFileSync(f.path("received"), "utf8")).toBe("GET");
 	const { evidence, validBefore } = f.read("evidence");

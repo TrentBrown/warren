@@ -45,7 +45,7 @@ test("release only follows durable binding", async () => {
 	await using api = await f.api();
 	expect(api[Symbol.asyncDispose]).toBeFunction();
 	expect((await recover(f.site)).status).toBe("reconnected");
-	expect(f.actions().slice(-2)).toEqual(["publish", "release"]);
+	expect(f.actions().slice(-3)).toEqual(["publish", "release", "watch"]);
 	expect(await watch(f.site)).toEqual({ status: "guarded" });
 }, 12000);
 

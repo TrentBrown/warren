@@ -159,8 +159,26 @@ export async function recover(site: SitePaths) {
 	})();
 	if (result.status !== "reconnected") return result;
 	try {
+		// A suspended writer can commit active after the independent site
+		// has revoked the bound owner. Confirm that committed phase there.
 		const active = db.tick(entry.generation, "active");
-		return { ...result, validBefore: active.until };
+		const reply = await request(site, active, "watch", { phase: active.phase });
+		yes.parse(reply.value);
+		const confirmed = db.tick(
+			active.generation,
+			"active",
+			active.until,
+			undefined,
+			reply.completed,
+		);
+		const now = Date.now();
+		if (
+			now < confirmed.high ||
+			now >= confirmed.until ||
+			scope(confirmed.pins.previous) !== result.scope
+		)
+			throw new Error("Activation no longer current");
+		return { ...result, validBefore: confirmed.until };
 	} catch {
 		return await stop(site, db, entry.generation);
 	}

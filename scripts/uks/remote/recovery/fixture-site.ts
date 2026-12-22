@@ -28,13 +28,24 @@ export function assert(ok: unknown): asserts ok {
 }
 // A trusted operator registers one generation against the site’s own pins.
 // Never adopt a session or release a hold solely on the journal’s word.
-export function registered(root: string, row: Entry, state: Physical) {
+function siteApproval(root: string, state: Physical) {
 	const registration = read(root, "registration");
 	const original = approval.parse(read(root, "pins"));
-	assert(
-		row.generation === registration.generation && state.generation === registration.generation,
-	);
+	assert(state.generation === registration.generation);
 	assert(isDeepStrictEqual(original, approval.parse(registration.approved)));
+	return original;
+}
+export function ownsRegistration(root: string, state: Physical) {
+	try {
+		siteApproval(root, state);
+		return true;
+	} catch {
+		return false;
+	}
+}
+export function registered(root: string, row: Entry, state: Physical) {
+	const original = siteApproval(root, state);
+	assert(row.generation === state.generation);
 	assert(
 		isDeepStrictEqual(row.pins.identity, original.identity) &&
 			isDeepStrictEqual(row.pins.nodes, original.nodes),
@@ -45,6 +56,7 @@ export function registered(root: string, row: Entry, state: Physical) {
 	else if (row.phase === "active" || row.phase === "bound")
 		assert(state.published && current === state.binding);
 	else assert(current === prior || (state.published && current === state.binding));
+	return prior;
 }
 function exclusion(root: string, state: Physical) {
 	try {
@@ -88,6 +100,7 @@ function checkBinding(root: string, row: Entry, state: Physical, primary: unknow
 }
 export function authorized(root: string, row: Entry, state: Physical, install?: unknown) {
 	registered(root, row, state);
+	if (row.phase === "active") assert(state.released && !state.held && state.installed);
 	if (!state.released) assert(exclusion(root, state));
 	const now = Date.now();
 	assert(state.generation === row.generation && !state.isolated && !state.fenced);
@@ -118,7 +131,7 @@ export function rollback(root: string, state: Physical) {
 // A replacement has an exact, durable publication intent even if the writer
 // never acknowledged it. Prior evidence instead needs independent registration.
 // Neither proof requires permission to restart or modify the primary.
-export function withdraw(root: string, row: Entry, state: Physical) {
+export function withdraw(root: string, row: Entry | null, state: Physical) {
 	const file = join(root, "evidence");
 	let bytes: string;
 	try {
@@ -133,8 +146,8 @@ export function withdraw(root: string, row: Entry, state: Physical) {
 			if (!state.binding || id !== state.binding || bytes !== state.publication) return false;
 		} else {
 			if (state.priorWithdrawn || state.binding || state.retired) return false;
-			registered(root, row, state);
-			if (id !== scope(row.pins.previous)) return false;
+			const prior = row ? registered(root, row, state) : scope(siteApproval(root, state).previous);
+			if (id !== prior) return false;
 		}
 		unlinkSync(file);
 		return true;

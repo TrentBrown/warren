@@ -5,7 +5,15 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { scope } from "../../../../src/runtime/remote/profile.ts";
-import { assert, authorized, isolate, type Physical, withdraw } from "./fixture-site.ts";
+import { privatePath, schema } from "./custody.ts";
+import {
+	assert,
+	authorized,
+	isolate,
+	ownsRegistration,
+	type Physical,
+	withdraw,
+} from "./fixture-site.ts";
 import { type Entry, live } from "./journal.ts";
 
 type Call = {
@@ -115,11 +123,12 @@ export function effect(file: string, req: Call, data: Input, apply: () => unknow
 		return result;
 	});
 }
-function physical(db: Database, row: Entry): Physical {
+function storedSite(db: Database): Physical | null {
 	const stored = db.query<Record, []>("SELECT value FROM site").get();
-	const state: Physical = stored
-		? JSON.parse(stored.value)
-		: { generation: row.generation, local: "running" };
+	return stored ? JSON.parse(stored.value) : null;
+}
+function physical(db: Database, row: Entry): Physical {
+	const state: Physical = storedSite(db) ?? { generation: row.generation, local: "running" };
 	assert(state.generation === row.generation);
 	return state;
 }
@@ -150,23 +159,40 @@ export function transport<T>(root: string, id: string, send: () => T) {
 		return send();
 	});
 }
+// Read the last committed owner without waiting for journal write access.
+// Lost custody can revoke a site generation but can never grant authority.
+function observedOwner(file: string) {
+	try {
+		privatePath(file);
+		using journal = new Database(file, { readonly: true });
+		journal.run("PRAGMA busy_timeout=1000");
+		return schema.parse(current(journal));
+	} catch {
+		return null;
+	}
+}
+function stillAuthorized(root: string, row: Entry | null, state: Physical) {
+	if (!row) return false;
+	try {
+		authorized(root, row, state);
+		return true;
+	} catch {
+		return false;
+	}
+}
 export function guardFixture(file: string, id: string) {
-	// Read the last committed owner without taking the writer's lock.
-	// The site transaction protects the exact publication through withdrawal.
-	using journal = new Database(file, { readonly: true });
+	const root = dirname(file);
 	using db = siteStore(file);
 	db.transaction(() => {
-		const row = current(journal);
-		if (row.generation !== id) return;
-		const state = physical(db, row);
-		if (state.isolated || state.fenced) return;
-		try {
-			authorized(dirname(file), row, state);
-			return;
-		} catch {
-			state.fenced = true;
-			state.clearedOnFence = withdraw(dirname(file), row, state);
-			save(db, state);
-		}
+		const stored = storedSite(db);
+		if (stored && (stored.generation !== id || stored.isolated || stored.fenced)) return;
+		const row = observedOwner(file);
+		if (row && row.generation !== id) return;
+		const state: Physical = stored ?? { generation: id, local: "running" };
+		if (!stored && !row && !ownsRegistration(root, state)) return;
+		if (stillAuthorized(root, row, state)) return;
+		state.fenced = true;
+		state.clearedOnFence = withdraw(root, row, state);
+		save(db, state);
 	}).immediate();
 }
