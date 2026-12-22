@@ -1,3 +1,5 @@
+import { RELAY_FRESHNESS_MS } from "./wire-actor.ts";
+
 /**
  * Runtime and worker wire vocabulary, re-exported by wire.ts (warren-c4be, warren-c80e).
  * Keep built-in runtime IDs shared between project config and the agent registry.
@@ -117,7 +119,7 @@ export function basicRelayPathState(mode: "direct" | "disabled", id: RelayCheck)
 	return mode === "direct" && (id === "api" || id === "callback") ? "unverified" : "disabled";
 }
 
-export const RELAY_FRESHNESS_MS = 300000;
+export { RELAY_FRESHNESS_MS };
 
 function validHistory({ id, checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {
 	if (checkedAt === null)

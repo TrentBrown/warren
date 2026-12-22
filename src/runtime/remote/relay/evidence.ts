@@ -82,7 +82,7 @@ export function observeRelay(
 	config: RelayConfig | WorkerConfig,
 	started: number,
 	now: () => number,
-	lostAt = 0,
+	memory = { lostAt: 0, cutoff: 0 },
 	verifiedAt = 0,
 ) {
 	let record: Evidence | undefined;
@@ -97,12 +97,16 @@ export function observeRelay(
 	if (rows.some((row) => row.at > asOf)) record = undefined;
 	// A confirmed loss invalidates earlier checks across the relay. The
 	// independent cloud account does not participate in that connection.
+	const { lostAt } = memory;
 	const cutoff = Math.max(
+		memory.cutoff,
 		lostAt,
 		...Object.entries(record?.checks ?? {}).map(([id, row]) => {
 			return id !== "cloud" && row.result === "lost" ? row.at : 0;
 		}),
 	);
+	// Preserve the last observed disconnect even when just that row is refreshed.
+	memory.cutoff = cutoff;
 	const paths = checks.map((id) => {
 		const node = observationNode(id, config.node);
 		if (id === "callback") {

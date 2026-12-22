@@ -89,6 +89,8 @@ Check the actual [Kubernetes requirements](https://kubernetes.io/docs/concepts/s
 
 Warren loads the session and binds its callback at boot. File replacement alone cannot rotate it. Restart during local work can lose runs and remove unpublished workspaces. Require a separately authorized idle maintenance window for initial installation, every recovery and rollback.
 
+For a live synthetic worker interrupted after reservation, use the [manual worker recovery procedure](relay-worker.md#interruption-and-rollback) and keep that one external owner isolated. The rehearsal adapter cannot do this. All other cases follow the zero-work procedure below.
+
 Before stopping Warren, block new submissions, scheduled work and local launches across the restart. Hold this exclusion through verification or a safe rollback. Independently confirm zero queued, active, starting or unresolved work and preserve unpublished changes. Stop if the host cannot guarantee that exclusion. On loss outside a safe window, invalidate relay observations and isolate the transport. Do not restart Warren, reap work or remove workspaces. Report unresolved cleanup and require operator help. A relay lease alone cannot exclude local work.
 
 In the window, stop the previous listeners and Warren cleanly. Verify exit before installing the fresh profiles. Restart Warren with the new session. Verify the authenticated callback, independent API read, console, database and local service health before restoring ordinary intake. Keep a protected copy of the prior local configuration for recovery. Do not restore a retired session or stale evidence.

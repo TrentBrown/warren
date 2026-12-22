@@ -84,6 +84,7 @@ export const DISPATCH_REASONS = {
 	],
 } as const;
 export type DispatchReason = keyof typeof DISPATCH_REASONS;
+export const RELAY_FRESHNESS_MS = 300000;
 export const DIRECT_DISPATCH_GRANT_MS = 30000;
 
 // Only the issuer can authorize a specific run. This projection can veto, never infer, a grant.
@@ -110,6 +111,11 @@ export function validRelayWorkerDecision(
 	if (d.reason === pending[0] || d.reason === consumed[0]) return true;
 	if (d.reason === evidence[0]) return until <= now;
 	if (until <= now) return false;
+	// A shortened healthy API interval reveals an earlier credential deadline.
+	// Even a full five minutes would fall short of the twelve-minute job window.
+	const api = paths.find((p) => p.id === "api");
+	if (api?.checkedAt && api.freshUntil !== api.checkedAt + RELAY_FRESHNESS_MS)
+		return d.reason === window[0];
 	if (d.reason === workerOpen[0]) return d.validUntil !== null && d.validUntil <= until;
 	return d.reason === locked[0] || d.reason === window[0];
 }

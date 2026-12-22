@@ -137,7 +137,10 @@ function consistentRecord(paths: RelayPath[]) {
 		if (state === "unconfigured") sources.add("missing");
 		else sources.add(reason === RELAY_REASONS.inconsistent ? "invalid" : "present");
 	}
-	return sources.size === 1;
+	return (
+		sources.size === 1 &&
+		(sources.has("present") || paths.some((p) => p.id === "callback" && p.state === "unverified"))
+	);
 }
 
 function consistentTimeline(paths: RelayPath[], asOf: number) {

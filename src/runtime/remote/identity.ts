@@ -18,7 +18,7 @@ export interface Descriptor {
 	attempt: string;
 	uid?: string;
 	observedExit?: "Failed" | "Succeeded";
-	refusal?: "Forbidden" | "Invalid";
+	refusal?: "Forbidden" | "Invalid" | "Withheld";
 	exit?: number;
 	accepted?: boolean;
 }

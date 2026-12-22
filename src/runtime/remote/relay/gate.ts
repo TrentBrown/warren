@@ -13,7 +13,7 @@ export const workerWindow = 720000;
 
 export class RelayGate {
 	private readonly started: number;
-	private lostAt = 0;
+	private readonly memory = { lostAt: 0, cutoff: 0 };
 	private verifiedAt = 0;
 	private reserved?: number;
 	constructor(
@@ -23,13 +23,13 @@ export class RelayGate {
 		this.started = now();
 	}
 	lost() {
-		this.lostAt = this.now();
+		this.memory.lostAt = Math.max(this.memory.lostAt, this.now());
 	}
 	returned() {
 		this.verifiedAt = this.now();
 	}
 	private snapshot() {
-		return observeRelay(this.config, this.started, this.now, this.lostAt, this.verifiedAt);
+		return observeRelay(this.config, this.started, this.now, this.memory, this.verifiedAt);
 	}
 	report(pending: boolean, consumed: boolean): RelayReport {
 		const started = this.started;

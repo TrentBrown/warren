@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { instanceRelay, RELAY_REASONS } from "../../../src/core/wire.ts";
+import { DISPATCH_REASONS, instanceRelay, RELAY_REASONS } from "../../../src/core/wire.ts";
 import { healthSamples } from "../../ui-visual/worker-health-fixture.ts";
 import { doctor, hostFixture } from "./host-fixture.ts";
 
@@ -78,3 +78,46 @@ test("operator doctor and console readers agree on worker decisions", async () =
 		await server.stop(true);
 	}
 });
+
+test("a clipped API lifetime cannot cover the worker window", () => {
+	const now = Date.now();
+	const { relay } = reports(now);
+	const api = relay.paths.find((p) => p.id === "api");
+	if (!api) throw Error("Missing API");
+	api.freshUntil = now + 60000;
+	expect(instanceRelay({ ...local, relay }, now)).toBeUndefined();
+});
+test.each(["pending", "consumed"] as const)(
+	"only a valid record can accompany %s worker returns",
+	(decision) => {
+		const now = Date.now();
+		const { relay } = reports(now);
+
+		for (const missing of [true, false]) {
+			const report = structuredClone(relay);
+			const [reason, action] = DISPATCH_REASONS[decision];
+			report.dispatch = { reason, action, allowed: false, validUntil: null };
+			for (const path of report.paths) {
+				if (path.id === "callback") {
+					Object.assign(path, {
+						state: "healthy",
+						reason: RELAY_REASONS.healthy,
+						checkedAt: now,
+						lastSuccess: now,
+						freshUntil: now + 300000,
+					});
+				} else
+					Object.assign(path, {
+						state: missing ? "unconfigured" : "failed",
+						reason: missing ? RELAY_REASONS.unconfigured : RELAY_REASONS.inconsistent,
+						checkedAt: null,
+						lastSuccess: null,
+						freshUntil: null,
+					});
+			}
+			expect(
+				instanceRelay({ runtime: "local", authMode: "token", relay: report }, now),
+			).toBeUndefined();
+		}
+	},
+);

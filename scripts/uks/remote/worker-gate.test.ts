@@ -190,7 +190,13 @@ for (const mode of ["withdraw", "lost response", "wrong UID"]) {
 			t.checks(++now);
 			await worker.tick();
 			expect(api.removed).toBe(0);
-			expect((await repos.runs.require(id)).reapedAt).toBeNull();
+			const owner = await repos.runs.require(id);
+			if (mode === "withdraw") {
+				expect(owner.state).toBe("failed");
+				expect(owner.reapedAt).toBeTruthy();
+				expect(await repos.runs.pendingWorker()).toBeFalsy();
+				expect(await worker.availableId()).toBeUndefined();
+			} else expect(owner.reapedAt).toBeNull();
 			const token = values(api.current?.spec?.containers[0]).WARREN_API_TOKEN;
 			if (token) {
 				const request = { op: "create", token, deadline: now + 2000 };
@@ -260,4 +266,65 @@ test("worker callback authentication requires a live matching run", async () => 
 	api.current.status = { phase: "Succeeded" };
 	await expect(worker.callback(token, "inbox")).rejects.toThrow();
 	expect((await worker.status()).paths.find((p) => p.id === "callback")?.state).toBe("unverified");
+});
+
+test("one replaced observation cannot erase a recorded disconnect", () => {
+	using t = setup();
+	let now = t.at;
+	const gate = new RelayGate(t.config, () => now);
+	t.grant();
+	t.checks();
+	gate.reserve();
+	for (const key of ["api", "host", "relay", "overlay", "fixture", "cluster"]) {
+		const before = now;
+		t.checks(before, { [key]: { at: ++now, result: "lost" } });
+		expect(gate.canRecover()).toBe(false);
+		t.checks(before, { [key]: { at: ++now, result: "healthy" } });
+		expect(gate.report(false, false).dispatch.allowed).toBe(false);
+		expect(gate.canRecover()).toBe(false);
+		expect(() => gate.deadline()).toThrow();
+		t.checks(++now);
+		expect(gate.canRecover()).toBe(true);
+		expect(gate.deadline()).toBeGreaterThan(now);
+	}
+});
+test("withdrawal during reservation remains distinguishable across restart and conflicting presence", async () => {
+	using t = setup();
+	await using db = await withDb();
+	const repos = createRepos(db.db);
+	const api = new ExternalApi();
+	let now = t.at;
+	const start = () =>
+		new RemoteWorker(
+			t.config,
+			repos,
+			new RunEventBroker(),
+			api,
+			undefined,
+			new RelayGate(t.config, () => now),
+		);
+	const worker = start();
+	const insert = repos.runs.create.bind(repos.runs);
+	repos.runs.create = async (...args) => {
+		const row = await insert(...args);
+		now += 30001;
+		unlinkSync(t.f.record);
+		return row;
+	};
+	t.checks();
+	t.grant();
+	const row = await worker.dispatch(t.runId);
+	expect(api.created).toBe(0);
+	expect(row.state).toBe("failed");
+	expect(row.reapedAt).toBeNull();
+	const recovery = start();
+	t.checks(++now);
+	api.current = { metadata: { uid: "unrelated" } };
+	await recovery.tick();
+	expect(await repos.runs.pendingWorker()).toBeTruthy();
+	expect(api.removed).toBe(0);
+	api.current = null;
+	await recovery.tick();
+	expect((await repos.runs.require(t.runId)).reapedAt).toBeTruthy();
+	expect(api.created + api.removed).toBe(0);
 });

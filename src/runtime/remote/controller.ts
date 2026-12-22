@@ -65,22 +65,29 @@ export class RemoteWorker {
 			const { row, inserted } = await this.identity.reserve(runs, id, this.gate);
 			if (!inserted) return row;
 			this.history.notify(row);
-			// Only the successful inserter submits. Even a lost response consumes the grant.
+			// Only a proven pre-send stop can follow refusal recovery. After handoff
+			// even a local parsing or identity failure must preserve uncertain ownership.
+			let handedOff = false;
 			try {
 				this.gate?.deadline();
-				const pod = await this.api.create(
-					workerPod(this.config.contract, this.identity.token(row)),
-				);
+				const podSpec = workerPod(this.config.contract, this.identity.token(row));
+				handedOff = true;
+				const pod = await this.api.create(podSpec);
 				return await this.pin(row, pod);
 			} catch (error) {
-				if (error instanceof PodCreateRefused) {
-					const failed = await this.refusal.record(row, error);
+				if (
+					!handedOff ||
+					error instanceof SubmissionWithheld ||
+					error instanceof PodCreateRefused
+				) {
+					const reason = error instanceof PodCreateRefused ? error.reason : "Withheld";
+					const failed = await this.refusal.record(row, reason);
 					await this.observe(failed);
 					return runs.require(row.id);
 				}
-				const withheld = error instanceof SubmissionWithheld || error instanceof ValidationError;
+
 				await this.history.record("worker.phase", {
-					phase: withheld ? "submission withheld" : "submission uncertain",
+					phase: "submission uncertain",
 				});
 			}
 			return runs.require(row.id);
