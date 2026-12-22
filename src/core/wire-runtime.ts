@@ -88,28 +88,11 @@ export const RELAY_REASONS = {
 	inconsistent: "The evidence is invalid or belongs to another configuration.",
 	expired: "The API identity has expired.",
 };
-export const DISPATCH_REASONS = {
-	disabled: ["External workers are disabled.", "Keep using local dispatch."],
-	direct: ["The direct profile controls dispatch.", "Check the direct profile and its grant."],
-	pending: [
-		"An earlier run needs reconciliation. Its outcome may be uncertain.",
-		"Restore the original identity and verify cleanup before another grant.",
-	],
-	rehearsal: [
-		"Relay rehearsal is read-only. Worker dispatch is disabled.",
-		"Use local jobs. No connection check enables relay dispatch.",
-	],
-	workerOpen: ["One synthetic relay worker is authorized.", "Submit the approved fixture once."],
-	evidence: ["Required relay evidence is unavailable.", "Recheck isolation and both relay paths."],
-	locked: ["No current worker grant.", "Keep admission closed until a new grant is approved."],
-	consumed: ["The worker grant was used.", "Inspect the original run and its cleanup."],
-	window: ["Insufficient relay lifetime for a worker.", "Renew the link and repeat qualification."],
-	directOpen: [
-		"The direct profile permits this fixture.",
-		"Confirm the direct grant before submitting once.",
-	],
-} as const;
-export type DispatchReason = keyof typeof DISPATCH_REASONS;
+export {
+	DIRECT_DISPATCH_GRANT_MS,
+	DISPATCH_REASONS,
+	type DispatchReason,
+} from "./wire-relay-decision.ts";
 export interface RelayPath {
 	id: RelayCheck;
 	name: string;
@@ -134,7 +117,6 @@ export function basicRelayPathState(mode: "direct" | "disabled", id: RelayCheck)
 	return mode === "direct" && (id === "api" || id === "callback") ? "unverified" : "disabled";
 }
 
-export const DIRECT_DISPATCH_GRANT_MS = 30000;
 export const RELAY_FRESHNESS_MS = 300000;
 
 function validHistory({ id, checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {

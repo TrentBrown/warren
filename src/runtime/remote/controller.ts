@@ -16,6 +16,7 @@ import { WorkerQueue } from "./queue.ts";
 import { WorkerRefusal } from "./refusal.ts";
 import type { RelayGate } from "./relay/gate.ts";
 import { SubmissionWithheld } from "./relay/worker-api.ts";
+import { workerReturn } from "./worker-return.ts";
 
 export class RemoteWorker {
 	readonly id: string;
@@ -176,39 +177,16 @@ export class RemoteWorker {
 	}
 	callback(token: string, route: string, exit?: number, body?: unknown) {
 		return this.operations.run(async () => {
-			const row = await this.liveWorker(token, route === "inbox");
-			this.gate?.requireRecovery();
-			if (route === "inbox") {
-				this.gate?.returned();
-				return { messages: [] };
-			}
-			const d = descriptor(row);
-			if (route === "finalize-intent" && exit !== undefined) {
-				const reply = await this.finalization.intent(row, d, exit);
-				this.gate?.returned();
-				return reply;
-			}
-			if (route !== "finalize-result" || d.exit === undefined)
-				throw new ValidationError("Missing worker intent");
-			// Final samples must be durable before stream readers see terminal state.
-			await this.sample();
-			const reply = await this.finalization.result(row, d, body);
-			this.gate?.returned();
-			return reply;
+			const row = await this.repos.runs.require(this.id);
+			const control = {
+				identity: this.identity,
+				api: this.api,
+				gate: this.gate,
+				finalization: this.finalization,
+				pin: this.pin.bind(this),
+				sample: this.sample.bind(this),
+			};
+			return workerReturn(control, row, { token, route, exit, body });
 		});
-	}
-	private async liveWorker(token: string, inbox: boolean) {
-		const row = this.identity.check(await this.repos.runs.require(this.id));
-		if (isTerminalRunState(row.state) || !this.identity.authenticated(row, token))
-			throw new ValidationError("Invalid worker");
-		this.gate?.requireRecovery();
-		const pod = await this.api.read();
-		if (
-			!pod ||
-			pod.metadata?.deletionTimestamp ||
-			(pod.status?.phase !== "Running" && !(inbox && pod.status?.phase === "Pending"))
-		)
-			throw new ValidationError("Worker unavailable");
-		return this.pin(row, pod);
 	}
 }

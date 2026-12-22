@@ -1,6 +1,9 @@
+import { consistentPermission, workerDecision } from "./wire-relay-decision.ts";
+
+export { relayEvidenceUntil } from "./wire-relay-decision.ts";
+
 import {
 	basicRelayPathState,
-	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
 	isRunId,
 	RELAY_CHECKS,
@@ -167,40 +170,6 @@ function ordered(paths: RelayPath[], asOf: number, interruption: number) {
 		if (row.id === "cloud" || row.checkedAt > interruption) return true;
 		return row.checkedAt === interruption && row.reason === RELAY_REASONS.lost;
 	});
-}
-
-// Only the issuer can authorize a specific run. This projection can veto, never infer, a grant.
-export function relayEvidenceUntil(paths: RelayPath[]) {
-	let deadline = Infinity;
-	for (const row of paths) {
-		if (row.id === "cloud") continue;
-		if (row.id === "callback" || row.id === "fixture") {
-			if (row.state === "failed") return 0;
-			continue;
-		}
-		if (row.state !== "healthy" || !row.freshUntil) return 0;
-		deadline = Math.min(deadline, row.freshUntil);
-	}
-	return deadline;
-}
-function workerDecision(paths: RelayPath[], d: RelayReport["dispatch"], now: number) {
-	const { pending, consumed, workerOpen, evidence, locked, window } = DISPATCH_REASONS;
-	const until = relayEvidenceUntil(paths);
-	if (d.reason === pending[0] || d.reason === consumed[0]) return true;
-	if (d.reason === evidence[0]) return until <= now;
-	if (until <= now) return false;
-	if (d.reason === workerOpen[0]) return d.validUntil !== null && d.validUntil <= until;
-	return d.reason === locked[0] || d.reason === window[0];
-}
-function consistentPermission({ mode, dispatch: d, asOf }: RelayReport) {
-	const open = mode === "relay" ? DISPATCH_REASONS.workerOpen[0] : DISPATCH_REASONS.directOpen[0];
-	if (d.reason !== open) return !d.allowed && d.validUntil === null;
-	return (
-		d.allowed &&
-		d.validUntil !== null &&
-		d.validUntil > asOf &&
-		d.validUntil - asOf <= DIRECT_DISPATCH_GRANT_MS
-	);
 }
 
 function expireObservation(row: RelayPath, now: number) {
