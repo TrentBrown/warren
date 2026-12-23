@@ -2,6 +2,8 @@
 
 Use this optional profile for a **fresh, isolated installation**. Keep Warren on its existing host. Keep dispatch disabled. Only a named API read and a disposable return are in scope. The [temporary fixture](external-relay.md) still uses temporary state. Do not change an existing Deployment selector or mix these profiles.
 
+See [one synthetic worker](relay-worker.md) for the separate opt-in worker profile on an isolated persistent relay.
+
 ## Review offline
 
 Use the repository's pinned Bun and locked dependencies. Run these tests without site access.
@@ -86,6 +88,8 @@ Check the actual [Kubernetes requirements](https://kubernetes.io/docs/concepts/s
 ## Protect local work before a restart
 
 Warren loads the session and binds its callback at boot. File replacement alone cannot rotate it. Restart during local work can lose runs and remove unpublished workspaces. Require a separately authorized idle maintenance window for initial installation, every recovery and rollback.
+
+For a live synthetic worker interrupted after reservation, use the [manual worker recovery procedure](relay-worker.md#interruption-and-rollback) and keep that one external owner isolated. The rehearsal adapter cannot do this. All other cases follow the zero-work procedure below.
 
 Before stopping Warren, block new submissions, scheduled work and local launches across the restart. Hold this exclusion through verification or a safe rollback. Independently confirm zero queued, active, starting or unresolved work and preserve unpublished changes. Stop if the host cannot guarantee that exclusion. On loss outside a safe window, invalidate relay observations and isolate the transport. Do not restart Warren, reap work or remove workspaces. Report unresolved cleanup and require operator help. A relay lease alone cannot exclude local work.
 

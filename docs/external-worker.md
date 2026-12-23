@@ -2,6 +2,8 @@
 
 **Offline integration only.** Keep one Warren server, console, database, history, forge and local provider. The Kubernetes side contains a disposable job. Do not install Warren, its database or the [separate in-cluster profile](uks-private-dev.md) there. This feature provides no general remote agent execution, real repository access, model sign-in, PR delivery, ingress or auto-scaling.
 
+See [one synthetic worker](relay-worker.md) for the separate opt-in worker profile on an isolated persistent relay.
+
 The combined profile below is for direct connections only, including direct APIs on port 16443. For SSH transport use the [isolated relay profile](relay-host.md) instead. Relay rehearsal accepts only a named read and a disposable return. It cannot dispatch or reconcile a worker.
 
 ## Rehearse locally

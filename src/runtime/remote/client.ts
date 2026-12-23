@@ -85,11 +85,19 @@ const podEnvelope = z.strictObject({
 	status: z.looseObject({}).optional(),
 });
 
+// Only a completed HTTPS response can establish this failure. Transport
+// errors leave the isolated service without an authenticated API result.
+export class WorkerApiResponseError extends Error {}
+
 function requirePod(text: string, name: string): V1Pod {
-	const value = parseRelayJson(text);
-	const pod = podEnvelope.safeParse(value);
-	if (!pod.success || pod.data.metadata.name !== name) throw new Error("invalid pod response");
-	return value as V1Pod;
+	try {
+		const value = parseRelayJson(text);
+		const pod = podEnvelope.safeParse(value);
+		if (pod.success && pod.data.metadata.name === name) return value as V1Pod;
+	} catch {
+		// Keep malformed response bodies out of diagnostics.
+	}
+	throw new WorkerApiResponseError("invalid pod response");
 }
 
 // The isolated service only imports this read capability. Never follow a
@@ -100,9 +108,9 @@ export function namedPodReader(config: ApiIdentity): Pick<WorkerApi, "read"> {
 	return {
 		async read() {
 			const result = await secureRequest(url, config.apiCa, config.apiToken, "GET");
-			if (!result.validUtf8) throw new Error("invalid pod response encoding");
+			if (!result.validUtf8) throw new WorkerApiResponseError("invalid pod response encoding");
 			if (result.status === 404 && podFailure(404, result.text, name) === "NotFound") return null;
-			if (result.status !== 200) throw new Error("worker API request failed");
+			if (result.status !== 200) throw new WorkerApiResponseError("worker API request failed");
 			return requirePod(result.text, name);
 		},
 	};
@@ -118,9 +126,10 @@ export function workerApi(config: ApiIdentity): WorkerApi {
 		const r = await secureRequest(origin + resource, config.apiCa, config.apiToken, method, body);
 		// Log tails can start mid-character. Only pod API responses establish ownership.
 		if (!r.validUtf8 && [pods, pod].includes(resource))
-			throw new Error("invalid pod response encoding");
+			throw new WorkerApiResponseError("invalid pod response encoding");
 		if (method === "POST" && resource === pods) checkRefusal(r.status, r.text, name);
-		if (r.status < 200 || r.status >= 300) throw new Error("worker API request failed");
+		if (r.status < 200 || r.status >= 300)
+			throw new WorkerApiResponseError("worker API request failed");
 		return r.text;
 	}
 
@@ -140,7 +149,12 @@ export function workerApi(config: ApiIdentity): WorkerApi {
 			return call(`${pod}/log?container=agent&limitBytes=65536`);
 		},
 		async metrics() {
-			return JSON.parse(await call(`/apis/metrics.k8s.io/v1beta1${path}/${name}`));
+			const text = await call(`/apis/metrics.k8s.io/v1beta1${path}/${name}`);
+			try {
+				return JSON.parse(text);
+			} catch {
+				return null;
+			}
 		},
 	};
 }

@@ -10,43 +10,11 @@ import type { ControllerConfig } from "../../runtime/remote/profile.ts";
 import { receiveDiagnostic } from "../../runtime/remote/relay/callback.ts";
 import { channel, listen } from "../../runtime/remote/relay/channel.ts";
 import { rehearsalStatus } from "../../runtime/remote/relay/evidence.ts";
+import { RelayGate } from "../../runtime/remote/relay/gate.ts";
+import { isolatedApi } from "../../runtime/remote/relay/worker-api.ts";
+import { callbacks, receiveCallback } from "../../runtime/remote/relay/worker-callback.ts";
 
-// This listener has no route table, operator auth, CORS, cookies or UI fallback.
-export function callbacks(worker: RemoteWorker) {
-	return async (request: Request) => {
-		const denied = () => Response.json({ error: "Worker callback refused" }, { status: 403 });
-		try {
-			const url = new URL(request.url);
-			const prefix = `/runs/${worker.id}/`;
-			const auth = request.headers.get("authorization");
-			if (!auth?.startsWith("Bearer ") || !url.pathname.startsWith(prefix)) return denied();
-			const token = auth.slice(7);
-			const route = url.pathname.slice(prefix.length);
-			if (request.method === "GET" && route === "inbox" && !url.search)
-				return Response.json(await worker.callback(token, route));
-			if (
-				request.method === "GET" &&
-				route === "finalize-intent" &&
-				/^\?agent_exit=\d{1,3}$/.test(url.search)
-			) {
-				const exit = Number(url.searchParams.get("agent_exit"));
-				return Response.json(await worker.callback(token, route, exit));
-			}
-			if (
-				request.method === "POST" &&
-				route === "finalize-result" &&
-				!url.search &&
-				request.headers.get("content-type") === "application/json"
-			) {
-				return Response.json(await worker.callback(token, route, undefined, await request.json()));
-			}
-			return denied();
-		} catch {
-			return denied();
-		}
-	};
-}
-
+export { callbacks };
 export async function startRemote(
 	config: ControllerConfig | undefined,
 	repos: Repos,
@@ -54,11 +22,12 @@ export async function startRemote(
 	logger: { warn: (obj: object, msg: string) => void },
 	stream: LifecycleStreamBroker,
 	callbackSocket?: string,
+	apiSocket?: string,
 ) {
 	const outstanding = await repos.runs.pendingWorker();
 	if (outstanding) {
 		try {
-			if (!config || "mode" in config) throw new Error();
+			if (!config || ("mode" in config && config.mode === "relay")) throw new Error();
 			new WorkerIdentity(config).check(outstanding);
 		} catch {
 			const history = new WorkerHistory(outstanding.id, repos, broker);
@@ -68,7 +37,7 @@ export async function startRemote(
 		}
 	}
 	if (!config) return;
-	if ("mode" in config) {
+	if ("mode" in config && config.mode === "relay") {
 		const status = rehearsalStatus(config);
 		const listener = await listen(
 			channel("callback", config.link, config.callbackKey, callbackSocket),
@@ -76,16 +45,23 @@ export async function startRemote(
 		);
 		return { rehearsal: status, stop: listener.stop };
 	}
-	const worker = new RemoteWorker(config, repos, broker, workerApi(config), stream);
-	const listener = Bun.serve({
-		hostname: config.contract.callbackIp,
-		port: callbackPort,
-		tls: { cert: config.cert, key: config.key },
-		maxRequestBodySize: 32768,
-		idleTimeout: 25,
-		development: false,
-		fetch: callbacks(worker),
-	});
+	const [api, gate] = transport(config, apiSocket);
+	const worker = new RemoteWorker(config, repos, broker, api, stream, gate);
+	const listener =
+		"mode" in config
+			? await listen(
+					channel("callback", config.link, config.callbackKey, callbackSocket),
+					(input) => receiveCallback(worker, input),
+				)
+			: Bun.serve({
+					hostname: config.contract.callbackIp,
+					port: callbackPort,
+					tls: { cert: config.cert, key: config.key },
+					maxRequestBodySize: 32768,
+					idleTimeout: 25,
+					development: false,
+					fetch: callbacks(worker),
+				});
 	let pending = false;
 	function poll() {
 		if (pending) return;
@@ -107,4 +83,13 @@ export async function startRemote(
 			await worker.drain();
 		},
 	};
+}
+
+function transport(
+	config: import("../../runtime/remote/profile.ts").ActiveConfig,
+	apiSocket?: string,
+) {
+	if (!("mode" in config)) return [workerApi(config), undefined] as const;
+	const gate = new RelayGate(config);
+	return [isolatedApi(channel("api", config.link, config.apiKey, apiSocket), gate), gate] as const;
 }

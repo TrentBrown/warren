@@ -37,5 +37,5 @@ export function burnValue(burnUsdPerHour: number | null): string {
 
 /** RUNTIME stat value off `GET /instance`; null renders the placeholder. */
 export function runtimeValue(runtime: ConsoleStats["runtime"]): string | null {
-	return runtime === null ? null : runtime.toUpperCase();
+	return typeof runtime === "string" ? runtime.toUpperCase() : null;
 }

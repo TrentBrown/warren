@@ -51,7 +51,9 @@ export function useDispatchFacts() {
 	// from the current report can make that ID a submission target.
 	const id = facts.isSuccess && !facts.isPaused && health ? facts.data.remoteFixture : undefined;
 	const fixture =
-		isRunId(id) && health && health.mode === "direct"
+		isRunId(id) &&
+		health &&
+		(health.mode === "direct" || (health.mode === "relay" && health.dispatch.allowed))
 			? { id, canSubmit: health.dispatch.allowed }
 			: undefined;
 	return { facts: facts.data, fixture };

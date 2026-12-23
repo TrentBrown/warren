@@ -1,4 +1,4 @@
-import { inputJson, linkSchema, scope } from "../../../src/runtime/remote/profile.ts";
+import { inputJson, scope, serviceLink } from "../../../src/runtime/remote/profile.ts";
 import { relayClient } from "./relay-client.ts";
 import { printOffline } from "./relay-input.ts";
 
@@ -63,7 +63,7 @@ function unit(role: Role, command: string) {
 // Even loopback is default-deny. Only the two service-to-service connects
 // can reach the aliases. The overlay must independently enforce the peer.
 export function hostLayout(input: string) {
-	const link = linkSchema.parse(inputJson(input));
+	const link = serviceLink.parse(inputJson(input));
 	const {
 		apiIp,
 		peer,

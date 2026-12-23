@@ -64,7 +64,11 @@ export function buildManifestLines(input: ManifestInput): readonly ManifestLine[
 		{ indent: true, key: "ref: ", value: ref },
 		{ indent: true, key: "branch: ", value: `${input.runBranchPrefix ?? "warren"}/<new run>` },
 		{ key: "runtime:" },
-		{ indent: true, key: "provider: ", value: input.runtime ?? "—" },
+		{
+			indent: true,
+			key: "provider: ",
+			value: typeof input.runtime === "string" ? input.runtime : "—",
+		},
 		{ indent: true, key: "adapter: ", value: input.agent.length > 0 ? input.agent : "—" },
 		{ indent: true, key: "model: ", value: modelValue(input.provider, input.model) },
 		{ key: "limits:" },

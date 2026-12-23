@@ -6,6 +6,9 @@ import { parseRelay, printOffline } from "./relay-input.ts";
 import { relayClaim, transport } from "./relay-pod.ts";
 
 const relay = "warren-relay";
+
+export { labels as relayLabels, relay as relayNamespace };
+
 const diagnostics = "warren-diagnostics";
 const verifier = "warren-verifier";
 const network = "networking.k8s.io/v1";

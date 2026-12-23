@@ -2,7 +2,7 @@
 
 See the [persistent relay](persistent-relay.md) for a separate installation with a stable identity.
 
-**Relay dispatch is always disabled.** Neither a successful read nor a diagnostic return opens a grant. The relay has no worker controller or run signing key.
+**Dispatch stays disabled in this rehearsal profile.** See [one synthetic worker](relay-worker.md) for the separate worker profile. Neither a successful read nor a diagnostic return opens a grant. The relay has no worker controller or run signing key.
 
 This is an offline installation plan for a separately approved Linux rehearsal. Keep Warren, the database, console and ordinary local jobs on the existing host. Keep the ordinary listener private. Leave `WARREN_REMOTE_WORKER_PROFILE` unset to disable external workers. The [direct profile](external-worker.md) remains available for direct routes only. Never put the [SSH relay](external-relay.md) in Warren's network namespace.
 
@@ -19,7 +19,7 @@ Both read the operator projection from `GET /instance`. The CLI accepts HTTPS or
 
 | Exit | Meaning |
 |---|---|
-| 0 | A direct profile permitted a submission at the recorded time |
+| 0 | A direct or relay worker profile permitted a submission at the recorded time |
 | 1 | Locked, disabled or unusable status |
 | 2 | Usage error |
 | 3 | Connection, response or configuration error |
@@ -119,6 +119,6 @@ Observations expire at age 300,000 ms. A restart invalidates older evidence. API
 
 On disconnect, suspect identity, changed topology or policy, revoke the record immediately. Stop the affected services and investigate without assuming a pod is absent. Preserve outstanding IDs, original profiles and evidence. Restore the matching direct profile to reconcile a direct run. Hold an unexpected legacy relay record for independent investigation. Do not replace, reap or retry it through this rehearsal.
 
-For a separately authorized restart, verify the old listeners are gone. Review the peer, backend, CAs, credential expiry and effective policies again. Generate a new session and scope, replace every copy of the link, and repeat the independent checks. There is no switch to enable relay dispatch. Worker authorization and recovery remain separate work in #63.
+For a separately authorized restart, verify the old listeners are gone. Review the peer, backend, CAs, credential expiry and effective policies again. Generate a new session and scope, replace every copy of the link, and repeat the independent checks. This read-only profile cannot authorize a job. See [the separate synthetic worker profile](relay-worker.md) for its grant and manual recovery procedure.
 
 To roll back, withdraw observations, stop the callback, API and forwarder, remove the optional profile from Warren's startup environment and restart with the original configuration. Verify that no role listener remains. Remove only the owned mounts, units, isolated namespace, credentials and site exceptions under change control. Preserve any unresolved records and storage. Confirm the console, database and local jobs remain available and external access is disabled or back on the verified direct configuration.

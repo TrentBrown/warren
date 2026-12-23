@@ -1,20 +1,21 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
-import { inputJson, type RelayLink, scope } from "../profile.ts";
+import { inputJson, type ServiceLink, scope } from "../profile.ts";
 
 const apiSocket = "/run/warren-api/worker.sock";
 const callbackSocket = "/run/warren-callback/worker.sock";
 
 export function channel(
 	role: "api" | "callback",
-	link: RelayLink,
+	link: ServiceLink,
 	key: string,
 	path = role === "api" ? apiSocket : callbackSocket,
 ) {
 	return {
 		path,
 		key,
+		worker: link.access === "worker",
 		context: JSON.stringify(["warren/1", role, scope(link), link.contract.runId]),
 	};
 }
@@ -78,8 +79,9 @@ export async function exchange(c: Channel, request: unknown, timeout = 20000): P
 		socket.write(`${client}\n`);
 		const server = challenge(unpack(c, "challenge", client, await read(160)));
 		const session = client + server;
-		socket.write(pack(c, "request", session, request));
-		return unpack(c, "response", session, await read(1024));
+		const body = typeof request === "function" ? request() : request;
+		socket.write(pack(c, "request", session, body));
+		return unpack(c, "response", session, await read(c.worker ? 65536 : 1024));
 	} catch {
 		throw refused();
 	} finally {
@@ -93,7 +95,7 @@ async function serveOne(socket: Socket, c: Channel, handle: (body: unknown) => P
 	const server = nonce();
 	socket.write(pack(c, "challenge", client, server));
 	const session = client + server;
-	const request = unpack(c, "request", session, await read(1024));
+	const request = unpack(c, "request", session, await read(c.worker ? 65536 : 1024));
 	const response = await handle(request);
 	socket.end(pack(c, "response", session, response));
 }

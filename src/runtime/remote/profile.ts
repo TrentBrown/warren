@@ -62,39 +62,45 @@ export function inputJson(input: string): unknown {
 }
 
 // Public inputs shared by the issuer and services. Change session on every reconnect.
-export const linkSchema = z
-	.strictObject({
-		contract: contractSchema,
-		apiIp: ip,
-		apiPort: z.literal(16443),
-		apiCa: certificate,
-		peer: transport.shape.peer,
-		podIp: ip,
-		backend: z.uuid(),
-		hostPin: hex,
-		policy: hex,
-		session: z.uuid(),
-		node: z.int().min(1).max(9999),
-		access: z.literal("read"),
-		expiresAt: z
-			.int()
-			.positive()
-			.max(8640000000000000 - 1),
-		cloud: z.boolean(),
-	})
-	.refine(
-		(v) =>
-			transport.safeParse({
-				apiIp: v.apiIp,
-				callbackIp: v.contract.callbackIp,
-				podIp: v.podIp,
-				peer: v.peer,
-			}).success && v.apiCa.trim() !== v.contract.callbackCa.trim(),
-	);
+function linkFor<T extends "read" | "worker">(access: T) {
+	return z
+		.strictObject({
+			contract: contractSchema,
+			apiIp: ip,
+			apiPort: z.literal(16443),
+			apiCa: certificate,
+			peer: transport.shape.peer,
+			podIp: ip,
+			backend: z.uuid(),
+			hostPin: hex,
+			policy: hex,
+			session: z.uuid(),
+			node: z.int().min(1).max(9999),
+			access: z.literal(access),
+			expiresAt: z
+				.int()
+				.positive()
+				.max(8640000000000000 - 1),
+			cloud: z.boolean(),
+		})
+		.refine(
+			(v) =>
+				transport.safeParse({
+					apiIp: v.apiIp,
+					callbackIp: v.contract.callbackIp,
+					podIp: v.podIp,
+					peer: v.peer,
+				}).success && v.apiCa.trim() !== v.contract.callbackCa.trim(),
+		);
+}
+export const linkSchema = linkFor("read");
+const workerLink = linkFor("worker");
+export const serviceLink = z.union([linkSchema, workerLink]);
+export type ServiceLink = z.infer<typeof serviceLink>;
 export type RelayLink = z.infer<typeof linkSchema>;
-export function scope(link: RelayLink) {
+export function scope(link: ServiceLink) {
 	return createHash("sha256")
-		.update(JSON.stringify(linkSchema.parse(link)))
+		.update(JSON.stringify(serviceLink.parse(link)))
 		.digest("hex");
 }
 export const channelKey = hex;
@@ -112,7 +118,22 @@ export function relayConfig(input: unknown, path: string) {
 	return { ...v, ...v.link, profilePath: path };
 }
 export type RelayConfig = ReturnType<typeof relayConfig>;
-export type ControllerConfig = RemoteConfig | RelayConfig;
+const workerSchema = z
+	.strictObject({
+		mode: z.literal("relay-worker"),
+		link: workerLink,
+		apiKey: hex,
+		callbackKey: hex,
+		signingKey: hex,
+	})
+	.refine((v) => new Set([v.apiKey, v.callbackKey, v.signingKey]).size === 3);
+export function workerConfig(input: unknown, path: string) {
+	const v = workerSchema.parse(input);
+	return { ...v, ...v.link, profilePath: path };
+}
+export type WorkerConfig = ReturnType<typeof workerConfig>;
+export type ActiveConfig = RemoteConfig | WorkerConfig;
+export type ControllerConfig = ActiveConfig | RelayConfig;
 
 const configSchema = z
 	.object({
@@ -140,7 +161,10 @@ export function loadProfile(path: string | undefined, allowed: boolean) {
 		if (!allowed) throw new Error();
 		const raw = readFileSync(path, "utf8");
 		const parsed = inputJson(raw);
-		if (parsed && typeof parsed === "object" && "mode" in parsed) return relayConfig(parsed, path);
+		if (parsed && typeof parsed === "object" && "mode" in parsed)
+			return parsed.mode === "relay-worker"
+				? workerConfig(parsed, path)
+				: relayConfig(parsed, path);
 		const value = configSchema.parse(parsed);
 		if (!new X509Certificate(value.cert).checkIP(value.contract.callbackIp)) throw new Error();
 		return value;
@@ -149,8 +173,16 @@ export function loadProfile(path: string | undefined, allowed: boolean) {
 	}
 }
 // Token rotation and admission close must not orphan the existing worker.
-export function binding(config: RemoteConfig) {
+export function binding(config: ActiveConfig) {
 	return createHash("sha256")
-		.update(JSON.stringify([config.contract, config.apiIp, config.apiPort, config.apiCa]))
+		.update(
+			JSON.stringify([
+				config.contract,
+				config.apiIp,
+				config.apiPort,
+				config.apiCa,
+				...("mode" in config ? [config.mode, config.signingKey] : []),
+			]),
+		)
 		.digest("hex");
 }

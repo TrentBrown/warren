@@ -1,7 +1,13 @@
 import {
+	consistentRelayPermission,
+	validRelayCallback,
+	validRelayWorkerDecision,
+} from "./wire-actor.ts";
+
+import {
 	basicRelayPathState,
-	DIRECT_DISPATCH_GRANT_MS,
 	DISPATCH_REASONS,
+	expireRelayObservation,
 	isRunId,
 	RELAY_CHECKS,
 	RELAY_REASONS,
@@ -28,7 +34,7 @@ export function safeRelayReport(input: unknown, now = Date.now()): RelayReport |
 	const clean = sanitize(input);
 	if (!clean || !Number.isSafeInteger(now) || clean.asOf > now) return;
 	if (clean.dispatch.allowed && (clean.dispatch.validUntil ?? 0) <= now) return;
-	for (const row of clean.paths) expireObservation(row, now);
+	for (const row of clean.paths) expireRelayObservation(row, now);
 	return clean;
 }
 
@@ -79,17 +85,20 @@ function sanitize(input: unknown): RelayReport | undefined {
 		)
 	)
 		return;
-	if (!consistentMode(report) || !consistentPermission(report)) return;
+	if (!consistentMode(report) || !consistentRelayPermission(report)) return;
 	return {
 		mode: report.mode,
+		...(report.lastLossAt ? { lastLossAt: report.lastLossAt } : {}),
 		asOf: report.asOf,
 		paths,
 		dispatch: { allowed: d.allowed, reason: d.reason, action: d.action, validUntil: d.validUntil },
 	};
 }
 
-function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport) {
+function consistentMode({ mode, dispatch, paths, asOf, lastLossAt }: RelayReport) {
+	const { reason } = dispatch;
 	const { pending, directOpen, rehearsal } = DISPATCH_REASONS;
+
 	if (mode !== "relay") {
 		const scope = mode === "direct" ? "Direct profile" : "Not configured";
 		if (
@@ -102,11 +111,11 @@ function consistentMode({ mode, dispatch: { reason }, paths, asOf }: RelayReport
 			(row) => row.scope === scope && row.state === basicRelayPathState(mode, row.id),
 		);
 	}
-	if (reason !== rehearsal[0]) return false;
+	const readOnly = reason === rehearsal[0];
+	if (!readOnly && !validRelayWorkerDecision(paths, dispatch, asOf)) return false;
 	const worker = paths.find((row) => row.id === "callback");
-	if (!worker || !/^Node [1-9][0-9]{0,3}$/.test(worker.scope) || worker.state !== "unverified")
-		return false;
-	if (!consistentRecord(paths) || !consistentTimeline(paths, asOf)) return false;
+	if (!worker || !validRelayCallback(worker, reason)) return false;
+	if (!consistentRecord(paths) || !consistentTimeline(paths, asOf, lastLossAt)) return false;
 	return paths.every((row) => {
 		const scope =
 			row.id === "cloud"
@@ -126,10 +135,13 @@ function consistentRecord(paths: RelayPath[]) {
 		if (state === "unconfigured") sources.add("missing");
 		else sources.add(reason === RELAY_REASONS.inconsistent ? "invalid" : "present");
 	}
-	return sources.size === 1;
+	return (
+		sources.size === 1 &&
+		(sources.has("present") || paths.some((p) => p.id === "callback" && p.state === "unverified"))
+	);
 }
 
-function consistentTimeline(paths: RelayPath[], asOf: number) {
+function consistentTimeline(paths: RelayPath[], asOf: number, cutoff?: number) {
 	let loss = 0;
 	let hidden = 0;
 	for (const row of paths) {
@@ -138,6 +150,14 @@ function consistentTimeline(paths: RelayPath[], asOf: number) {
 		if (row.reason === RELAY_REASONS.expired && row.lastSuccess !== row.checkedAt)
 			hidden = row.checkedAt;
 	}
+	if (cutoff !== undefined)
+		return (
+			Number.isSafeInteger(cutoff) &&
+			cutoff > 0 &&
+			cutoff <= asOf &&
+			cutoff >= loss &&
+			ordered(paths, asOf, cutoff)
+		);
 	// Credential expiry can mask a failed API read. If it was a loss,
 	// every participating path must respect that exact time together.
 	return ordered(paths, asOf, loss) || (hidden > loss && ordered(paths, asOf, hidden));
@@ -159,26 +179,7 @@ function ordered(paths: RelayPath[], asOf: number, interruption: number) {
 	});
 }
 
-function consistentPermission({ mode, dispatch: d, asOf }: RelayReport) {
-	if (d.reason !== DISPATCH_REASONS.directOpen[0]) return !d.allowed && d.validUntil === null;
-	return (
-		mode === "direct" &&
-		d.allowed &&
-		d.validUntil !== null &&
-		d.validUntil > asOf &&
-		d.validUntil - asOf <= DIRECT_DISPATCH_GRANT_MS
-	);
-}
-
-function expireObservation(row: RelayPath, now: number) {
-	if (row.freshUntil === null || now < row.freshUntil || row.reason === RELAY_REASONS.expired)
-		return;
-	row.state = "stale";
-	row.reason = RELAY_REASONS.stale;
-}
-
-// Both profiles require local token mode. Only a direct grant paired
-// with its run can be a submission target on either operator surface.
+// Only an explicit grant paired with a run in local token mode can be offered.
 export function instanceRelay(
 	facts:
 		| { runtime?: unknown; authMode?: unknown; remoteFixture?: unknown; relay?: unknown }

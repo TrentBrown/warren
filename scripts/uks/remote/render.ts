@@ -6,12 +6,12 @@ import { admission, controller } from "./admission.ts";
 
 const rbac = "rbac.authorization.k8s.io/v1";
 const metadata = { namespace, name: controller };
-function gate(c: WorkerContract, open: boolean) {
+export function gate(c: WorkerContract, open: boolean, quotaName: string = controller) {
 	const count = open ? "1" : "0";
 	const quota = {
 		apiVersion: "v1",
 		kind: "ResourceQuota",
-		metadata,
+		metadata: { namespace, name: quotaName },
 		spec: {
 			hard: {
 				pods: count,

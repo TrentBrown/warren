@@ -11,7 +11,7 @@ import {
 	type RelayReport,
 	type RelayState,
 } from "../../../core/wire.ts";
-import type { RelayConfig } from "../profile.ts";
+import type { RelayConfig, WorkerConfig } from "../profile.ts";
 import { checks, type Evidence, load, type Observation } from "./record.ts";
 
 function path(
@@ -38,10 +38,10 @@ function path(
 	};
 }
 
-function permission(reason: DispatchReason, validUntil: number | null = null) {
+export function permission(reason: DispatchReason, validUntil: number | null = null) {
 	const [why, action] = DISPATCH_REASONS[reason];
 	return {
-		allowed: reason === "directOpen",
+		allowed: reason === "directOpen" || reason === "workerOpen",
 		reason: why,
 		action,
 		validUntil,
@@ -72,42 +72,70 @@ export function basicReport(
 // decision here and no callback can write to the evidence file.
 export function rehearsalStatus(config: RelayConfig, now = Date.now) {
 	const started = now();
-	return (): RelayReport => {
-		let record: Evidence | undefined;
-		let missing = false;
-		try {
-			record = load(config);
-		} catch (error) {
-			missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+	return (): RelayReport => ({
+		mode: "relay",
+		...observeRelay(config, started, now),
+		dispatch: permission("rehearsal"),
+	});
+}
+export function observeRelay(
+	config: RelayConfig | WorkerConfig,
+	started: number,
+	now: () => number,
+	memory = { lostAt: 0, cutoff: 0, failedAt: 0 },
+	verifiedAt = 0,
+) {
+	let record: Evidence | undefined;
+	let missing = false;
+	try {
+		record = load(config);
+	} catch (error) {
+		missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+	const asOf = now();
+	const rows = Object.values(record?.checks ?? {});
+	if (rows.some((row) => row.at > asOf)) record = undefined;
+	// A confirmed loss invalidates earlier checks across the relay. The
+	// independent cloud account does not participate in that connection.
+	const { lostAt } = memory;
+	const cutoff = Math.max(
+		memory.cutoff,
+		lostAt,
+		...Object.entries(record?.checks ?? {}).map(([id, row]) => {
+			return id !== "cloud" && row.result === "lost" ? row.at : 0;
+		}),
+	);
+	// Preserve the last observed disconnect even when just that row is refreshed.
+	memory.cutoff = cutoff;
+	const paths = checks.map((id) => {
+		const node = observationNode(id, config.node);
+		if (id === "callback") {
+			if (!record || !verifiedAt || verifiedAt > asOf)
+				return path(id, "unverified", "unverified", undefined, node);
+			return observed(
+				id,
+				node,
+				{ at: verifiedAt, result: "healthy" },
+				config.expiresAt,
+				started,
+				asOf,
+				cutoff,
+			);
 		}
-		const asOf = now();
-		const rows = Object.values(record?.checks ?? {});
-		if (rows.some((row) => row.at > asOf)) record = undefined;
-		// A confirmed loss invalidates earlier checks across the relay. The
-		// independent cloud account does not participate in that connection.
-		const cutoff = Math.max(
-			0,
-			...Object.entries(record?.checks ?? {}).map(([id, row]) => {
-				return id !== "cloud" && row.result === "lost" ? row.at : 0;
-			}),
-		);
-		const paths = checks.map((id) => {
-			const node = observationNode(id, config.node);
-			if (id === "callback") return path(id, "unverified", "unverified", undefined, node);
-			if (id === "cloud" && !config.cloud) return path(id, "unconfigured");
-			if (!record) {
-				return missing
-					? path(id, "unconfigured", "unconfigured", undefined, node)
-					: path(id, "failed", "inconsistent", undefined, node);
-			}
-			return observed(id, node, record.checks[id], config.expiresAt, started, asOf, cutoff);
-		});
-		return { mode: "relay", asOf, paths, dispatch: permission("rehearsal") };
-	};
+		if (id === "cloud" && !config.cloud) return path(id, "unconfigured");
+		if (!record) {
+			return missing
+				? path(id, "unconfigured", "unconfigured", undefined, node)
+				: path(id, "failed", "inconsistent", undefined, node);
+		}
+		const row = observation(id, record.checks[id], memory, asOf);
+		return observed(id, node, row, config.expiresAt, started, asOf, cutoff);
+	});
+	return { asOf, paths };
 }
 
 function observed(
-	id: Exclude<RelayCheck, "callback">,
+	id: RelayCheck,
 	node: number | undefined,
 	row: Observation | undefined,
 	expiresAt: number,
@@ -131,4 +159,20 @@ function observed(
 
 function observationNode(id: RelayCheck, node: number) {
 	return id === "fixture" || id === "callback" ? node : undefined;
+}
+
+function observation(
+	id: RelayCheck,
+	row: Observation | undefined,
+	{ lostAt, failedAt, cutoff }: { lostAt: number; failedAt: number; cutoff: number },
+	asOf: number,
+): Observation | undefined {
+	if (id !== "api") return row;
+	if (lostAt && lostAt <= asOf && (!row || row.at <= lostAt) && lostAt >= failedAt)
+		return { at: lostAt, result: "lost" };
+	if (!failedAt || failedAt <= cutoff || (row && row.at > failedAt)) return row;
+	if (failedAt > asOf) return undefined;
+	const success = row?.result === "healthy" ? row.at : row?.lastSuccess;
+	const lastSuccess = success && success > cutoff && success < failedAt ? success : undefined;
+	return { at: failedAt, result: "failed", lastSuccess };
 }

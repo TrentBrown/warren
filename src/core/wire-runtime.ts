@@ -1,3 +1,5 @@
+import { RELAY_FRESHNESS_MS } from "./wire-actor.ts";
+
 /**
  * Runtime and worker wire vocabulary, re-exported by wire.ts (warren-c4be, warren-c80e).
  * Keep built-in runtime IDs shared between project config and the agent registry.
@@ -88,23 +90,11 @@ export const RELAY_REASONS = {
 	inconsistent: "The evidence is invalid or belongs to another configuration.",
 	expired: "The API identity has expired.",
 };
-export const DISPATCH_REASONS = {
-	disabled: ["External workers are disabled.", "Keep using local dispatch."],
-	direct: ["The direct profile controls dispatch.", "Check the direct profile and its grant."],
-	pending: [
-		"An earlier run needs reconciliation. Its outcome may be uncertain.",
-		"Restore the original identity and verify cleanup before another grant.",
-	],
-	rehearsal: [
-		"Relay rehearsal is read-only. Worker dispatch is disabled.",
-		"Use local jobs. No connection check enables relay dispatch.",
-	],
-	directOpen: [
-		"The direct profile permits this fixture.",
-		"Confirm the direct grant before submitting once.",
-	],
-} as const;
-export type DispatchReason = keyof typeof DISPATCH_REASONS;
+export {
+	DIRECT_DISPATCH_GRANT_MS,
+	DISPATCH_REASONS,
+	type DispatchReason,
+} from "./wire-actor.ts";
 export interface RelayPath {
 	id: RelayCheck;
 	name: string;
@@ -118,6 +108,8 @@ export interface RelayPath {
 	action: string;
 }
 export interface RelayReport {
+	// A refreshed API row can hide the disconnect that invalidated older checks.
+	lastLossAt?: number;
 	mode: "disabled" | "direct" | "relay";
 	asOf: number;
 	paths: RelayPath[];
@@ -129,8 +121,7 @@ export function basicRelayPathState(mode: "direct" | "disabled", id: RelayCheck)
 	return mode === "direct" && (id === "api" || id === "callback") ? "unverified" : "disabled";
 }
 
-export const DIRECT_DISPATCH_GRANT_MS = 30000;
-export const RELAY_FRESHNESS_MS = 300000;
+export { RELAY_FRESHNESS_MS };
 
 function validHistory({ id, checkedAt, lastSuccess, freshUntil, state }: RelayPath, asOf: number) {
 	if (checkedAt === null)
@@ -193,4 +184,11 @@ export function parseRelayJson(
 	}
 	if (members !== 0) throw new Error("ambiguous JSON");
 	return value;
+}
+
+export function expireRelayObservation(row: RelayPath, now: number) {
+	if (row.freshUntil === null || now < row.freshUntil || row.reason === RELAY_REASONS.expired)
+		return;
+	row.state = "stale";
+	row.reason = RELAY_REASONS.stale;
 }

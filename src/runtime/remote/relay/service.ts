@@ -1,17 +1,19 @@
 import { createPrivateKey, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { namedPodReader } from "../client.ts";
+import { namedPodReader, workerApi } from "../client.ts";
 import { callbackPort } from "../pod.ts";
-import { channelKey, inputJson, linkSchema } from "../profile.ts";
+import { channelKey, inputJson, serviceLink } from "../profile.ts";
 import { operations } from "./api.ts";
 import { callbackProxy } from "./callback.ts";
 import { channel, listen } from "./channel.ts";
+import { workerOperations } from "./worker-api.ts";
+import { workerProxy } from "./worker-callback.ts";
 
 const serviceSchema = z.discriminatedUnion("role", [
 	z.strictObject({
 		role: z.literal("api"),
-		link: linkSchema,
+		link: serviceLink,
 		apiKey: channelKey,
 		apiToken: z
 			.string()
@@ -21,7 +23,7 @@ const serviceSchema = z.discriminatedUnion("role", [
 	}),
 	z.strictObject({
 		role: z.literal("callback"),
-		link: linkSchema,
+		link: serviceLink,
 		callbackKey: channelKey,
 		cert: z.string(),
 		key: z.string(),
@@ -48,17 +50,25 @@ export function serviceConfig(role: string | undefined, input: string) {
 async function serve(config: ReturnType<typeof serviceConfig>) {
 	const { link } = config;
 	if (config.role === "api") {
-		const api = namedPodReader({ ...link, apiToken: config.apiToken });
-		return listen(channel("api", link, config.apiKey), operations(link, api));
+		const identity = { ...link, apiToken: config.apiToken };
+		const api =
+			link.access === "worker"
+				? workerOperations(link, workerApi(identity))
+				: operations(link, namedPodReader(identity));
+		return listen(channel("api", link, config.apiKey), api);
 	}
+	const c = channel("callback", link, config.callbackKey);
 	return Bun.serve({
 		hostname: link.contract.callbackIp,
 		port: callbackPort,
 		tls: { cert: config.cert, key: config.key },
-		maxRequestBodySize: 512,
+		maxRequestBodySize: link.access === "worker" ? 32768 : 512,
 		idleTimeout: 5,
 		development: false,
-		fetch: callbackProxy(channel("callback", link, config.callbackKey)),
+		fetch:
+			link.access === "worker"
+				? workerProxy(link.contract.runId, c, link.expiresAt)
+				: callbackProxy(c),
 		error: () => new Response(null, { status: 403 }),
 	});
 }

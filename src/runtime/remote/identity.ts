@@ -2,22 +2,23 @@ import { createHmac } from "node:crypto";
 import type { V1Pod } from "@kubernetes/client-node";
 import { StateTransitionError, ValidationError } from "../../core/errors.ts";
 import { generateId, isId } from "../../core/ids.ts";
+
 import type { Repos } from "../../db/repos/index.ts";
 import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
 import { createHmacRunTokenMinter, verifyRunScopedToken } from "../../runs/spawn/run-token.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import { branchFor, namespace } from "./pod.ts";
-import { binding, type RemoteConfig } from "./profile.ts";
-
+import { type ActiveConfig, binding } from "./profile.ts";
 import { basicReport } from "./relay/evidence.ts";
+import type { RelayGate } from "./relay/gate.ts";
 
 export interface Descriptor {
 	profile: string;
 	attempt: string;
 	uid?: string;
 	observedExit?: "Failed" | "Succeeded";
-	refusal?: "Forbidden" | "Invalid";
+	refusal?: "Forbidden" | "Invalid" | "Withheld";
 	exit?: number;
 	accepted?: boolean;
 }
@@ -28,7 +29,7 @@ export function descriptor(row: RunRow) {
 
 export class WorkerIdentity {
 	readonly id: string;
-	constructor(private readonly config: RemoteConfig) {
+	constructor(private readonly config: ActiveConfig) {
 		this.id = config.contract.runId;
 	}
 	newDescriptor(): Descriptor {
@@ -46,11 +47,14 @@ export class WorkerIdentity {
 			throw new StateTransitionError("Remote worker binding unavailable");
 		return row;
 	}
-	async reserve(runs: Repos["runs"], requested: unknown) {
+	async reserve(runs: Repos["runs"], requested: unknown, gate?: RelayGate) {
+		if ("mode" in this.config !== !!gate) throw new ValidationError("Worker admission mismatch");
 		const prior = await this.admission(runs, requested);
 		if (prior) {
+			if (gate) throw new ValidationError("Remote grant already consumed");
 			return { row: prior, inserted: false };
 		}
+		gate?.reserve();
 		const row = await runs.create({
 			id: this.id,
 			agentName: "warren-synthetic",
@@ -66,7 +70,13 @@ export class WorkerIdentity {
 	}
 	// Project permission and the optional replay link from the same decision.
 	// A matching row can appear between the first lookup and admission.
-	async snapshot(runs: Repos["runs"]) {
+	async snapshot(runs: Repos["runs"], gate?: RelayGate) {
+		if (gate) {
+			const pending = await runs.pendingWorker();
+			const row = await runs.get(this.id);
+			const relay = gate.report(!!pending, !!row);
+			return { relay, remoteFixture: relay.dispatch.allowed ? this.id : undefined };
+		}
 		const existing = await runs.get(this.id);
 		const pending = await runs.pendingWorker();
 		try {
@@ -87,8 +97,7 @@ export class WorkerIdentity {
 		observed?: { pending: RunRow | undefined; existing: RunRow | null },
 	) {
 		if (
-			"mode" in this.config ||
-			this.config.admit !== true ||
+			("mode" in this.config ? this.config.mode !== "relay-worker" : this.config.admit !== true) ||
 			requested !== this.id ||
 			this.config.contract.runId !== this.id
 		)
