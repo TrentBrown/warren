@@ -13,15 +13,15 @@ import { serviceConfig } from "../../../src/runtime/remote/relay/service.ts";
 import { isolatedApi, workerOperations } from "../../../src/runtime/remote/relay/worker-api.ts";
 import { receiveCallback } from "../../../src/runtime/remote/relay/worker-callback.ts";
 import { ExternalApi, values } from "../../synthetic-worker/test/external.ts";
-import { hostFixture } from "./host-fixture.ts";
+import { doctor, hostFixture } from "./host-fixture.ts";
 import { verifyApi } from "./verify-api.ts";
 
-function setup() {
+function setup(cloud = false, offset = 0) {
 	const f = hostFixture();
 	const { apiKey, callbackKey } = f.profile;
 	const profile = {
 		mode: "relay-worker",
-		link: { ...f.link, access: "worker" },
+		link: { ...f.link, access: "worker", cloud },
 		apiKey,
 		callbackKey,
 		signingKey: f.direct.signingKey,
@@ -29,7 +29,7 @@ function setup() {
 	const config = workerConfig(profile, f.profilePath);
 	const runId = config.contract.runId;
 	const file = `${f.profilePath}.grant`;
-	const at = Date.now();
+	const at = Date.now() - offset;
 	const hash = scope(config.link);
 	function grant(changes: object = {}) {
 		writeFileSync(
@@ -224,7 +224,7 @@ test("worker service refuses foreign inputs, overlong grants and a second create
 		deadline: Date.now() + 15000,
 	};
 	for (const bad of [
-		{ ...create, deadline: 1 },
+		{ ...create, deadline: 0 },
 		{ ...create, deadline: Date.now() + 60000 },
 		{ ...create, token: "bad" },
 		{ ...create, pod: {} },
@@ -328,3 +328,85 @@ test("withdrawal during reservation remains distinguishable across restart and c
 	expect((await repos.runs.require(t.runId)).reapedAt).toBeTruthy();
 	expect(api.created + api.removed).toBe(0);
 });
+
+test("the last observed loss still explains partial recovery to both readers", async () => {
+	using t = setup(true);
+	let now = t.at;
+	const gate = new RelayGate(t.config, () => now);
+	const cloud = { at: now, result: "healthy" };
+	t.grant();
+	t.checks(now, { cloud });
+	expect(gate.report(false, false).dispatch.allowed).toBe(true);
+	t.checks(t.at, { cloud, api: { at: ++now, result: "lost" } });
+	expect(gate.canRecover()).toBe(false);
+	const cutoff = now;
+	t.checks(t.at, { cloud, api: { at: ++now, result: "healthy" } });
+	const relay = gate.report(false, false);
+	const facts = { runtime: "local", authMode: "token", relay };
+	expect(instanceRelay(facts, now)?.dispatch.allowed).toBe(false);
+	expect(instanceRelay(facts, now)?.paths.find((p) => p.id === "cloud")?.state).toBe("healthy");
+	expect(instanceRelay(facts, now)?.paths.find((p) => p.id === "host")?.state).toBe("stale");
+	for (const lastLossAt of [cutoff + 1, now + 1, 0, null, {}, false, "private", 1.5]) {
+		expect(instanceRelay({ ...facts, relay: { ...relay, lastLossAt } }, now)).toBeUndefined();
+	}
+	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(facts) });
+	try {
+		const result = await doctor(t.f.root, server.url.origin, "fixture", "pretty");
+		expect(result.code).toBe(1);
+		for (const text of [
+			"Dispatch locked",
+			"Kubernetes API · healthy",
+			"UpCloud account · healthy",
+			"Host isolation · stale",
+		])
+			expect(result.out).toContain(text);
+	} finally {
+		await server.stop(true);
+	}
+	t.checks(++now, { cloud });
+	expect(gate.canRecover()).toBe(true);
+	expect(gate.report(false, false).dispatch.allowed).toBe(true);
+});
+for (const delivered of [true, false]) {
+	test(`service deadline releases only authenticated first withholding, delivered=${delivered}`, async () => {
+		using t = setup(false, 30001);
+		await using db = await withDb();
+		const api = new ExternalApi();
+		const repos = createRepos(db.db);
+		const c = channel("api", t.config.link, t.config.apiKey, join(t.f.root, "deadline"));
+		let now = t.at;
+		const gate = new RelayGate(t.config, () => now);
+		const worker = new RemoteWorker(
+			t.config,
+			repos,
+			new RunEventBroker(),
+			isolatedApi(c, gate),
+			undefined,
+			gate,
+		);
+		const handler = workerOperations(t.config.link, api);
+		let attempted: unknown;
+		const server = await listen(c, async (request) => {
+			if ((request as { op?: string }).op !== "create") return handler(request);
+			attempted = request;
+			const answer = await handler(request);
+			if (!delivered) throw Error("Lost reply");
+			return answer;
+		});
+		try {
+			t.checks();
+			t.grant();
+			const row = await worker.dispatch(t.runId);
+			expect(attempted).toBeTruthy();
+			expect(api.created).toBe(0);
+			await expect(handler(attempted)).rejects.toThrow();
+			t.checks(++now);
+			await worker.tick();
+			expect(!!(await repos.runs.require(t.runId)).reapedAt).toBe(delivered);
+			expect(row.state).toBe(delivered ? "failed" : "queued");
+			expect(api.created + api.removed).toBe(0);
+		} finally {
+			await server.stop();
+		}
+	});
+}

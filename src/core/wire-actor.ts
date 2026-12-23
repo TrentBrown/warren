@@ -119,7 +119,9 @@ export function validRelayWorkerDecision(
 	if (d.reason === workerOpen[0]) return d.validUntil !== null && d.validUntil <= until;
 	return d.reason === locked[0] || d.reason === window[0];
 }
-export function consistentRelayPermission({ mode, dispatch: d, asOf }: RelayReport) {
+export function consistentRelayPermission({ mode, dispatch: d, asOf, lastLossAt }: RelayReport) {
+	if (lastLossAt !== undefined && (mode !== "relay" || d.reason === DISPATCH_REASONS.rehearsal[0]))
+		return false;
 	const open = mode === "relay" ? DISPATCH_REASONS.workerOpen[0] : DISPATCH_REASONS.directOpen[0];
 	if (d.reason !== open) return !d.allowed && d.validUntil === null;
 	return (
@@ -128,4 +130,19 @@ export function consistentRelayPermission({ mode, dispatch: d, asOf }: RelayRepo
 		d.validUntil > asOf &&
 		d.validUntil - asOf <= DIRECT_DISPATCH_GRANT_MS
 	);
+}
+
+export function validRelayCallback(worker: RelayPath, reason: string) {
+	const readOnly = reason === DISPATCH_REASONS.rehearsal[0];
+	if (
+		!/^Node [1-9][0-9]{0,3}$/.test(worker.scope) ||
+		(worker.state !== "unverified" &&
+			(readOnly ||
+				![DISPATCH_REASONS.pending[0], DISPATCH_REASONS.consumed[0]].some((r) => r === reason) ||
+				!["healthy", "stale"].includes(worker.state) ||
+				worker.checkedAt !== worker.lastSuccess))
+	)
+		return false;
+
+	return true;
 }

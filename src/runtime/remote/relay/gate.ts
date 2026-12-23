@@ -52,7 +52,14 @@ export class RelayGate {
 				return permission("locked");
 			return permission("workerOpen", Math.min(grant.until, room, until));
 		}
-		return { mode: "relay", asOf, paths, dispatch: decision() };
+		const loss = this.memory.cutoff;
+		return {
+			mode: "relay",
+			asOf,
+			paths,
+			dispatch: decision(),
+			...(loss ? { lastLossAt: loss } : {}),
+		};
 	}
 	reserve() {
 		this.reserved = this.allowedUntil();

@@ -21,13 +21,24 @@ export function workerOperations(link: ServiceLink, api: WorkerApi) {
 		z.strictObject({
 			op: z.literal("create"),
 			token: runBearer(link.contract.runId),
-			deadline: z.int(),
+			deadline: z.int().positive(),
 		}),
 	]);
+	function submit(request: { token: string; deadline: number }, now: number) {
+		// Only the first request can prove that this service never sent a create.
+		if (submitted) throw new Error("Grant spent");
+		submitted = true;
+		if (now >= request.deadline) return { withheld: true };
+		return create(link, api, request, now);
+	}
 	return async (input: unknown) => {
 		const request = message.parse(input);
 		const now = Date.now();
-		if (now >= link.expiresAt || link.access !== "worker") throw new Error("Operation unavailable");
+		if (link.access !== "worker") throw new Error("Operation unavailable");
+		if (request.op === "create") {
+			return submit(request, now);
+		}
+		if (now >= link.expiresAt) throw new Error("Operation unavailable");
 		switch (request.op) {
 			case "read": {
 				const pod = await api.read();
@@ -46,10 +57,6 @@ export function workerOperations(link: ServiceLink, api: WorkerApi) {
 			case "remove":
 				await api.remove(request.uid);
 				return { removed: true };
-			case "create":
-				if (submitted) throw new Error("Grant spent");
-				submitted = true;
-				return create(link, api, request, now);
 		}
 	};
 }
@@ -93,6 +100,8 @@ export function isolatedApi(
 				(e) => e.name === "WARREN_API_TOKEN",
 			)?.value;
 			const response = await call({ op: "create", token });
+			if (z.strictObject({ withheld: z.literal(true) }).safeParse(response).success)
+				throw new SubmissionWithheld();
 			const refusal = z
 				.strictObject({ refusal: z.enum(["Forbidden", "Invalid"]) })
 				.safeParse(response);
@@ -123,7 +132,6 @@ async function create(
 	now: number,
 ) {
 	if (
-		now >= request.deadline ||
 		request.deadline > now + DIRECT_DISPATCH_GRANT_MS ||
 		request.deadline > link.expiresAt - workerWindow
 	)

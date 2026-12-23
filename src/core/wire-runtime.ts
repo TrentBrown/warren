@@ -108,6 +108,8 @@ export interface RelayPath {
 	action: string;
 }
 export interface RelayReport {
+	// A refreshed API row can hide the disconnect that invalidated older checks.
+	lastLossAt?: number;
 	mode: "disabled" | "direct" | "relay";
 	asOf: number;
 	paths: RelayPath[];
@@ -182,4 +184,11 @@ export function parseRelayJson(
 	}
 	if (members !== 0) throw new Error("ambiguous JSON");
 	return value;
+}
+
+export function expireRelayObservation(row: RelayPath, now: number) {
+	if (row.freshUntil === null || now < row.freshUntil || row.reason === RELAY_REASONS.expired)
+		return;
+	row.state = "stale";
+	row.reason = RELAY_REASONS.stale;
 }
