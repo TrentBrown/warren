@@ -149,7 +149,12 @@ export function workerApi(config: ApiIdentity): WorkerApi {
 			return call(`${pod}/log?container=agent&limitBytes=65536`);
 		},
 		async metrics() {
-			return JSON.parse(await call(`/apis/metrics.k8s.io/v1beta1${path}/${name}`));
+			const text = await call(`/apis/metrics.k8s.io/v1beta1${path}/${name}`);
+			try {
+				return JSON.parse(text);
+			} catch {
+				return null;
+			}
 		},
 	};
 }

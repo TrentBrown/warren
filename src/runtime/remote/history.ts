@@ -5,7 +5,7 @@ import type { RunEventBroker } from "../../runs/events.ts";
 import type { LifecycleStreamBroker } from "../../runs/lifecycle-stream.ts";
 import { tryParse } from "../k8s/log-parse.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
-import type { WorkerApi } from "./client.ts";
+import { type WorkerApi, WorkerApiResponseError } from "./client.ts";
 
 function usage(id: string, body: unknown) {
 	const metric = body as {
@@ -69,6 +69,11 @@ export class WorkerHistory {
 			payload,
 		});
 		this.broker.publish(this.id, row);
+	}
+	cleanupPending(error: unknown) {
+		const detail =
+			error instanceof WorkerApiResponseError ? { reason: "delete request failed" } : {};
+		return this.record("worker.cleanup", { state: "delete pending", ...detail }, true);
 	}
 	async sample(api: WorkerApi) {
 		const [logs, metrics] = await Promise.all([

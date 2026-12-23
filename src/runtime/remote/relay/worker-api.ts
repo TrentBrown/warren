@@ -8,6 +8,13 @@ import { type channel, exchange } from "./channel.ts";
 import { type RelayGate, workerWindow } from "./gate.ts";
 import { runBearer } from "./worker-callback.ts";
 
+// A completed error response can mean optional data is unavailable.
+// An interrupted sample must still close the channel and fence recovery.
+function optionalFailure(error: unknown) {
+	if (error instanceof WorkerApiResponseError) return null;
+	throw error;
+}
+
 // The API identity accepts no paths, method names, pod bodies, or selectors.
 export function workerOperations(link: ServiceLink, api: WorkerApi) {
 	if (link.access !== "worker") throw new Error("Worker profile required");
@@ -51,9 +58,9 @@ export function workerOperations(link: ServiceLink, api: WorkerApi) {
 				return api
 					.logs()
 					.then((logs) => logs.slice(-8000))
-					.catch(() => null);
+					.catch(optionalFailure);
 			case "metrics":
-				return api.metrics().catch(() => null);
+				return api.metrics().catch(optionalFailure);
 			case "remove":
 				await api.remove(request.uid);
 				return { removed: true };
@@ -95,7 +102,9 @@ export function isolatedApi(
 			input.op !== "metrics" &&
 			z.strictObject({ apiFailure: z.literal(true) }).safeParse(reply).success
 		) {
-			gate.failed();
+			// Only inspect measures the named read. Write failures belong
+			// to the durable submission or cleanup on the original row.
+			if (input.op === "inspect") gate.failed();
 			throw new WorkerApiResponseError("worker API request failed");
 		}
 		return reply;

@@ -176,10 +176,7 @@ export class RemoteWorker {
 		}
 		if ((ended || isTerminalRunState(row.state)) && !pod.metadata?.deletionTimestamp) {
 			const uid = descriptor(row).uid;
-			if (uid)
-				await this.api
-					.remove(uid)
-					.catch(() => this.history.record("worker.cleanup", { state: "delete pending" }, true));
+			if (uid) await this.api.remove(uid).catch((error) => this.history.cleanupPending(error));
 		}
 	}
 	callback(token: string, route: string, exit?: number, body?: unknown) {
