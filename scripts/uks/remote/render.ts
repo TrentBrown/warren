@@ -16,7 +16,7 @@ export function gate(c: WorkerContract, open: boolean, quotaName: string = contr
 			hard: {
 				pods: count,
 				"count/pods": count,
-				secrets: "0",
+				secrets: quotaName === "hold" && c.pullSecret ? "1" : "0",
 				services: "0",
 				persistentvolumeclaims: "1",
 				"limits.cpu": "1",

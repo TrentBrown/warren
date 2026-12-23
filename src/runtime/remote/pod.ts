@@ -46,6 +46,7 @@ export function workerPod(c: WorkerContract, token: string): V1Pod {
 		metadata: { namespace, name: podNameForRun(c.runId), labels: { "warren.io/run-id": c.runId } },
 		spec: {
 			serviceAccountName: "default",
+			...(c.pullSecret && { imagePullSecrets: [{ name: c.pullSecret }] }),
 			automountServiceAccountToken: false,
 			enableServiceLinks: false,
 			restartPolicy: "Never",

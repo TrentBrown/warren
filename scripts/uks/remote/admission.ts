@@ -35,10 +35,14 @@ export function admission(contract: WorkerContract) {
 	const init = pod.spec?.initContainers?.[0],
 		agent = pod.spec?.containers[0];
 	if (!init || !agent) throw new Error("Invalid worker template");
+	const pulls = "object.spec.imagePullSecrets";
+	const reference = contract.pullSecret
+		? `has(${pulls}) && size(${pulls}) == 1 && ${pulls}[0].name == ${literal(contract.pullSecret)}`
+		: `!has(${pulls})`;
 	const expressions = [
 		`request.operation=="CREATE" && request.userInfo.username=="system:serviceaccount:${namespace}:${controller}"`,
 		`object.metadata.name==${literal(pod.metadata?.name)} && object.metadata.labels["warren.io/run-id"]==${literal(contract.runId)}`,
-		'object.spec.serviceAccountName=="default" && !object.spec.automountServiceAccountToken && !object.spec.enableServiceLinks && !has(object.spec.imagePullSecrets)',
+		`object.spec.serviceAccountName=="default" && !object.spec.automountServiceAccountToken && !object.spec.enableServiceLinks && ${reference}`,
 		'object.spec.restartPolicy=="Never" && object.spec.activeDeadlineSeconds==600 && !has(object.spec.runtimeClassName) && !has(object.spec.nodeName)',
 		'object.spec.dnsPolicy=="None" && object.spec.dnsConfig.nameservers==["127.0.0.1"] && !has(object.spec.dnsConfig.searches) && !has(object.spec.hostAliases)',
 		"size(object.spec.initContainers)==1 && size(object.spec.containers)==1 && !has(object.spec.ephemeralContainers)",
