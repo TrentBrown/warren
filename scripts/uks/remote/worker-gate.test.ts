@@ -8,6 +8,7 @@ import { RunEventBroker } from "../../../src/runs/events.ts";
 import { podNameForRun } from "../../../src/runtime/k8s/pod-name.ts";
 import { workerApi } from "../../../src/runtime/remote/client.ts";
 import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
+import { namespace } from "../../../src/runtime/remote/pod.ts";
 import { binding, loadProfile, scope, workerConfig } from "../../../src/runtime/remote/profile.ts";
 import { channel, listen } from "../../../src/runtime/remote/relay/channel.ts";
 import { RelayGate, workerWindow } from "../../../src/runtime/remote/relay/gate.ts";
@@ -413,70 +414,86 @@ for (const delivered of [true, false]) {
 	});
 }
 
-test("named API rate limit blocks only the API until a fresh successful check", async () => {
-	using t = setup();
-	const tls = tlsFixture(t.f.root);
-	const name = podNameForRun(t.runId);
-	let limited = true;
-	const server = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		tls,
-		fetch() {
-			if (limited) return new Response("private diagnostic", { status: 429 });
-			return Response.json(
-				{
-					apiVersion: "v1",
-					kind: "Status",
-					status: "Failure",
-					code: 404,
-					reason: "NotFound",
-					details: { kind: "pods", name },
-				},
-				{ status: 404 },
-			);
-		},
-	});
-	let now = t.at;
-	const gate = new RelayGate(t.config, () => now);
-	const c = channel("api", t.config.link, t.config.apiKey, join(t.f.root, "rate"));
-	const api = workerApi({
-		...t.f.direct,
-		apiIp: "127.0.0.1",
-		apiPort: Number(server.url.port),
-		apiCa: tls.cert,
-	});
-	const listener = await listen(c, workerOperations(t.config.link, api));
-	const client = isolatedApi(c, gate);
-	const report = () => gate.report(false, false);
-	try {
-		t.grant();
-		t.checks();
+for (const reason of ["rate limit", "null UID", "invalid UID", "empty containers"]) {
+	test(`named API ${reason} blocks only the API until a fresh successful check`, async () => {
+		using t = setup();
+		const tls = tlsFixture(t.f.root);
+		const name = podNameForRun(t.runId);
+		let limited = true;
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			tls,
+			fetch() {
+				if (limited && reason === "rate limit")
+					return new Response("private diagnostic", { status: 429 });
+				if (limited)
+					return Response.json({
+						apiVersion: "v1",
+						kind: "Pod",
+						metadata: {
+							name,
+							namespace,
+							uid: reason === "null UID" ? null : reason === "invalid UID" ? "x/y" : "valid",
+						},
+						spec: { containers: reason === "empty containers" ? [] : [{ name: "agent" }] },
+					});
+				return Response.json(
+					{
+						apiVersion: "v1",
+						kind: "Status",
+						status: "Failure",
+						code: 404,
+						reason: "NotFound",
+						details: { kind: "pods", name },
+					},
+					{ status: 404 },
+				);
+			},
+		});
+		let now = t.at;
+		const gate = new RelayGate(t.config, () => now);
+		const c = channel("api", t.config.link, t.config.apiKey, join(t.f.root, "rate"));
+		const api = workerApi({
+			...t.f.direct,
+			apiIp: "127.0.0.1",
+			apiPort: Number(server.url.port),
+			apiCa: tls.cert,
+		});
+		const listener = await listen(c, workerOperations(t.config.link, api));
+		const client = isolatedApi(c, gate);
+		const report = () => gate.report(false, false);
+		try {
+			t.grant();
+			t.checks();
+			now++;
+			await expect(client.read()).rejects.toThrow();
+			expect(report().paths.find((p) => p.id === "api")?.reason).toBe(RELAY_REASONS.failed);
+			expect(report().paths.find((p) => p.id === "api")?.lastSuccess).toBe(t.at);
+			expect(report().paths.find((p) => p.id === "host")?.state).toBe("healthy");
+			expect(report().lastLossAt).toBeUndefined();
+			expect(
+				instanceRelay({ runtime: "local", authMode: "token", relay: report() }, now)?.dispatch
+					.allowed,
+			).toBe(false);
+			expect(gate.canRecover()).toBe(false);
+			t.checks(t.at, { api: { at: now, result: "healthy" } });
+			expect(gate.canRecover()).toBe(false);
+			await expect(verifyApi(t.config.link, t.config.apiKey, c.path)).rejects.toThrow();
+			await expect(client.read()).rejects.toThrow();
+			limited = false;
+			expect(await verifyApi(t.config.link, t.config.apiKey, c.path)).toContain("not found");
+			t.checks(t.at, { api: { at: ++now, result: "healthy" } });
+			expect(gate.canRecover()).toBe(true);
+			expect(report().dispatch.allowed).toBe(true);
+		} finally {
+			await listener.stop();
+			server.stop(true);
+		}
 		now++;
 		await expect(client.read()).rejects.toThrow();
-		expect(report().paths.find((p) => p.id === "api")?.reason).toBe(RELAY_REASONS.failed);
-		expect(report().paths.find((p) => p.id === "api")?.lastSuccess).toBe(t.at);
-		expect(report().paths.find((p) => p.id === "host")?.state).toBe("healthy");
-		expect(report().lastLossAt).toBeUndefined();
-		expect(
-			instanceRelay({ runtime: "local", authMode: "token", relay: report() }, now)?.dispatch
-				.allowed,
-		).toBe(false);
+		expect(report().lastLossAt).toBe(now);
+		expect(report().paths.find((p) => p.id === "host")?.state).toBe("stale");
 		expect(gate.canRecover()).toBe(false);
-		t.checks(t.at, { api: { at: now, result: "healthy" } });
-		expect(gate.canRecover()).toBe(false);
-		limited = false;
-		expect(await verifyApi(t.config.link, t.config.apiKey, c.path)).toContain("not found");
-		t.checks(t.at, { api: { at: ++now, result: "healthy" } });
-		expect(gate.canRecover()).toBe(true);
-		expect(report().dispatch.allowed).toBe(true);
-	} finally {
-		await listener.stop();
-		server.stop(true);
-	}
-	now++;
-	await expect(client.read()).rejects.toThrow();
-	expect(report().lastLossAt).toBe(now);
-	expect(report().paths.find((p) => p.id === "host")?.state).toBe("stale");
-	expect(gate.canRecover()).toBe(false);
-});
+	});
+}

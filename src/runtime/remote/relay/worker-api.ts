@@ -8,6 +8,20 @@ import { type channel, exchange } from "./channel.ts";
 import { type RelayGate, workerWindow } from "./gate.ts";
 import { runBearer } from "./worker-callback.ts";
 
+// The worker preflight and live inspection must agree on what can be
+// inspected. Identity and ownership checks still apply to a valid Pod.
+const pod = z
+	.object({
+		apiVersion: z.literal("v1"),
+		kind: z.literal("Pod"),
+		metadata: z.object({ uid: z.string().regex(/^[a-zA-Z0-9-]{1,128}$/) }).passthrough(),
+		spec: z
+			.object({ containers: z.array(z.looseObject({ name: z.string().min(1) })).min(1) })
+			.passthrough(),
+	})
+	.passthrough();
+const inspection = pod.nullable();
+
 // A completed error response can mean optional data is unavailable.
 // An interrupted sample must still close the channel and fence recovery.
 function optionalFailure(error: unknown) {
@@ -50,6 +64,8 @@ export function workerOperations(link: ServiceLink, api: WorkerApi) {
 			case "read": {
 				const pod = await api.read();
 				if (Date.now() >= link.expiresAt) throw new Error("Credential expired");
+				if (!inspection.safeParse(pod).success)
+					throw new WorkerApiResponseError("invalid inspection");
 				return presence(link, pod);
 			}
 			case "inspect":
@@ -109,14 +125,6 @@ export function isolatedApi(
 		}
 		return reply;
 	}
-	const pod = z
-		.object({
-			apiVersion: z.literal("v1"),
-			kind: z.literal("Pod"),
-			metadata: z.object({ uid: z.string().regex(/^[a-zA-Z0-9-]{1,128}$/) }).passthrough(),
-			spec: z.object({ containers: z.array(z.looseObject({ name: z.string() })) }).passthrough(),
-		})
-		.passthrough();
 	return {
 		async create(body) {
 			const token = body.spec?.containers[0]?.env?.find(
@@ -134,9 +142,12 @@ export function isolatedApi(
 			>;
 		},
 		async read() {
-			return pod.nullable().parse(await call({ op: "inspect" })) as Awaited<
-				ReturnType<WorkerApi["read"]>
-			>;
+			const result = inspection.safeParse(await call({ op: "inspect" }));
+			if (!result.success) {
+				gate.failed();
+				throw new WorkerApiResponseError("invalid inspection");
+			}
+			return result.data as Awaited<ReturnType<WorkerApi["read"]>>;
 		},
 		async remove(uid) {
 			z.strictObject({ removed: z.literal(true) }).parse(await call({ op: "remove", uid }));
