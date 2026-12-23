@@ -40,7 +40,16 @@ export const contractSchema = z
 	})
 	.strict()
 	.refine((v) => v.init.slice(-64) !== v.worker.slice(-64));
-export type WorkerContract = z.infer<typeof contractSchema>;
+// Only the persistent worker link and its policy accept a registry reference.
+export function imageParent(ref: string) {
+	return ref.slice(0, ref.lastIndexOf("/"));
+}
+export const relayWorkerContract = contractSchema
+	.safeExtend({
+		pullSecret: z.enum(["worker-pull-a", "worker-pull-b"]).optional(),
+	})
+	.refine((c) => !c.pullSecret || imageParent(c.init) === imageParent(c.worker));
+export type WorkerContract = z.infer<typeof relayWorkerContract>;
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
 export const transport = z
 	.strictObject({
@@ -65,7 +74,7 @@ export function inputJson(input: string): unknown {
 function linkFor<T extends "read" | "worker">(access: T) {
 	return z
 		.strictObject({
-			contract: contractSchema,
+			contract: access === "worker" ? relayWorkerContract : contractSchema,
 			apiIp: ip,
 			apiPort: z.literal(16443),
 			apiCa: certificate,

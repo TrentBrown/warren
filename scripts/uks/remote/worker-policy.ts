@@ -1,5 +1,5 @@
 import { callbackPort, namespace } from "../../../src/runtime/remote/pod.ts";
-import { contractSchema, inputJson } from "../../../src/runtime/remote/profile.ts";
+import { inputJson, relayWorkerContract } from "../../../src/runtime/remote/profile.ts";
 import { relayLabels, relayNamespace } from "./persistent.ts";
 import { printOffline } from "./relay-input.ts";
 import { gate, locked } from "./render.ts";
@@ -14,7 +14,7 @@ function peer(ns: string, matchLabels: Record<string, string>) {
 // Review sections for the existing persistent installation. Never an apply list.
 // The hold quota already exists. A second quota cannot raise its limits.
 export function workerPolicy(input: string) {
-	const c = contractSchema.parse(inputJson(input));
+	const c = relayWorkerContract.parse(inputJson(input));
 	const run = { "warren.io/run-id": c.runId };
 	const baseline = locked(c, peer(relayNamespace, relayLabels));
 	const ingress = {

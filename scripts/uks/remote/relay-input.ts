@@ -2,6 +2,7 @@ import { z } from "zod";
 import { privateIp } from "../../../src/runtime/remote/https.ts";
 import {
 	contractSchema,
+	imageParent,
 	imageReference,
 	inputJson,
 	transport,
@@ -16,10 +17,6 @@ const relay = z.strictObject({
 	pullSecret: z.enum(["relay-pull-a", "relay-pull-b"]).optional(),
 });
 export type Relay = z.infer<typeof relay>;
-
-function imageParent(ref: string) {
-	return ref.slice(0, ref.lastIndexOf("/"));
-}
 
 export function parseRelay(input: string): Relay {
 	const r = relay.parse(inputJson(input));
