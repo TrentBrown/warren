@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { instanceRelay } from "../../../src/core/wire.ts";
+import { instanceRelay, RELAY_REASONS } from "../../../src/core/wire.ts";
 import { createRepos } from "../../../src/db/repos/index.ts";
 import { withDb } from "../../../src/db/testing.ts";
 import { RunEventBroker } from "../../../src/runs/events.ts";
+import { podNameForRun } from "../../../src/runtime/k8s/pod-name.ts";
+import { workerApi } from "../../../src/runtime/remote/client.ts";
 import { RemoteWorker } from "../../../src/runtime/remote/controller.ts";
 import { binding, loadProfile, scope, workerConfig } from "../../../src/runtime/remote/profile.ts";
 import { channel, listen } from "../../../src/runtime/remote/relay/channel.ts";
@@ -12,7 +14,7 @@ import { RelayGate, workerWindow } from "../../../src/runtime/remote/relay/gate.
 import { serviceConfig } from "../../../src/runtime/remote/relay/service.ts";
 import { isolatedApi, workerOperations } from "../../../src/runtime/remote/relay/worker-api.ts";
 import { receiveCallback } from "../../../src/runtime/remote/relay/worker-callback.ts";
-import { ExternalApi, values } from "../../synthetic-worker/test/external.ts";
+import { ExternalApi, tlsFixture, values } from "../../synthetic-worker/test/external.ts";
 import { doctor, hostFixture } from "./host-fixture.ts";
 import { verifyApi } from "./verify-api.ts";
 
@@ -410,3 +412,71 @@ for (const delivered of [true, false]) {
 		}
 	});
 }
+
+test("named API rate limit blocks only the API until a fresh successful check", async () => {
+	using t = setup();
+	const tls = tlsFixture(t.f.root);
+	const name = podNameForRun(t.runId);
+	let limited = true;
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		tls,
+		fetch() {
+			if (limited) return new Response("private diagnostic", { status: 429 });
+			return Response.json(
+				{
+					apiVersion: "v1",
+					kind: "Status",
+					status: "Failure",
+					code: 404,
+					reason: "NotFound",
+					details: { kind: "pods", name },
+				},
+				{ status: 404 },
+			);
+		},
+	});
+	let now = t.at;
+	const gate = new RelayGate(t.config, () => now);
+	const c = channel("api", t.config.link, t.config.apiKey, join(t.f.root, "rate"));
+	const api = workerApi({
+		...t.f.direct,
+		apiIp: "127.0.0.1",
+		apiPort: Number(server.url.port),
+		apiCa: tls.cert,
+	});
+	const listener = await listen(c, workerOperations(t.config.link, api));
+	const client = isolatedApi(c, gate);
+	const report = () => gate.report(false, false);
+	try {
+		t.grant();
+		t.checks();
+		now++;
+		await expect(client.read()).rejects.toThrow();
+		expect(report().paths.find((p) => p.id === "api")?.reason).toBe(RELAY_REASONS.failed);
+		expect(report().paths.find((p) => p.id === "api")?.lastSuccess).toBe(t.at);
+		expect(report().paths.find((p) => p.id === "host")?.state).toBe("healthy");
+		expect(report().lastLossAt).toBeUndefined();
+		expect(
+			instanceRelay({ runtime: "local", authMode: "token", relay: report() }, now)?.dispatch
+				.allowed,
+		).toBe(false);
+		expect(gate.canRecover()).toBe(false);
+		t.checks(t.at, { api: { at: now, result: "healthy" } });
+		expect(gate.canRecover()).toBe(false);
+		limited = false;
+		expect(await verifyApi(t.config.link, t.config.apiKey, c.path)).toContain("not found");
+		t.checks(t.at, { api: { at: ++now, result: "healthy" } });
+		expect(gate.canRecover()).toBe(true);
+		expect(report().dispatch.allowed).toBe(true);
+	} finally {
+		await listener.stop();
+		server.stop(true);
+	}
+	now++;
+	await expect(client.read()).rejects.toThrow();
+	expect(report().lastLossAt).toBe(now);
+	expect(report().paths.find((p) => p.id === "host")?.state).toBe("stale");
+	expect(gate.canRecover()).toBe(false);
+});

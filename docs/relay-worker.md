@@ -39,6 +39,8 @@ After startup the trusted operator must publish [protected observations](relay-h
 
 ## Interruption and rollback
 
+A completed API request can fail even when the connection works. For example, a rate-limited Pod read blocks reconciliation until a newer successful independent named read is recorded. Other current checks stay valid. A failed read never proves absence, and an ambiguous create still spends the run ID.
+
 On loss, revoke the grant, relock and invalidate observations. Preserve the database, Pod identity, disk and original ID. Never replay a create. A confirmed pre-send withdrawal is recorded durably as a failed launch. Release it only after the qualified API verifies the named Pod is absent. Preserve a conflicting Pod for investigation. Any uncertainty after sending remains unresolved even on absence unless terminal ownership and UID have already been established.
 
 ### Manual recovery with one external owner

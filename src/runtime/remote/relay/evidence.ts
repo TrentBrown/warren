@@ -82,7 +82,7 @@ export function observeRelay(
 	config: RelayConfig | WorkerConfig,
 	started: number,
 	now: () => number,
-	memory = { lostAt: 0, cutoff: 0 },
+	memory = { lostAt: 0, cutoff: 0, failedAt: 0 },
 	verifiedAt = 0,
 ) {
 	let record: Evidence | undefined;
@@ -128,7 +128,7 @@ export function observeRelay(
 				? path(id, "unconfigured", "unconfigured", undefined, node)
 				: path(id, "failed", "inconsistent", undefined, node);
 		}
-		const row = observation(id, record.checks[id], lostAt, asOf);
+		const row = observation(id, record.checks[id], memory, asOf);
 		return observed(id, node, row, config.expiresAt, started, asOf, cutoff);
 	});
 	return { asOf, paths };
@@ -164,10 +164,15 @@ function observationNode(id: RelayCheck, node: number) {
 function observation(
 	id: RelayCheck,
 	row: Observation | undefined,
-	lostAt: number,
+	{ lostAt, failedAt, cutoff }: { lostAt: number; failedAt: number; cutoff: number },
 	asOf: number,
 ): Observation | undefined {
-	if (id === "api" && lostAt && lostAt <= asOf && (!row || row.at <= lostAt))
+	if (id !== "api") return row;
+	if (lostAt && lostAt <= asOf && (!row || row.at <= lostAt) && lostAt >= failedAt)
 		return { at: lostAt, result: "lost" };
-	return row;
+	if (!failedAt || failedAt <= cutoff || (row && row.at > failedAt)) return row;
+	if (failedAt > asOf) return undefined;
+	const success = row?.result === "healthy" ? row.at : row?.lastSuccess;
+	const lastSuccess = success && success > cutoff && success < failedAt ? success : undefined;
+	return { at: failedAt, result: "failed", lastSuccess };
 }

@@ -13,7 +13,7 @@ export const workerWindow = 720000;
 
 export class RelayGate {
 	private readonly started: number;
-	private readonly memory = { lostAt: 0, cutoff: 0 };
+	private readonly memory = { lostAt: 0, cutoff: 0, failedAt: 0 };
 	private verifiedAt = 0;
 	private reserved?: number;
 	constructor(
@@ -21,6 +21,9 @@ export class RelayGate {
 		private readonly now = Date.now,
 	) {
 		this.started = now();
+	}
+	failed() {
+		this.memory.failedAt = Math.max(this.memory.failedAt, this.now());
 	}
 	lost() {
 		this.memory.lostAt = Math.max(this.memory.lostAt, this.now());

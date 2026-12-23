@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DIRECT_DISPATCH_GRANT_MS } from "../../../core/wire.ts";
-import { PodCreateRefused, type WorkerApi } from "../client.ts";
+import { PodCreateRefused, type WorkerApi, WorkerApiResponseError } from "../client.ts";
 import { workerPod } from "../pod.ts";
 import type { ServiceLink } from "../profile.ts";
 import { presence } from "./api.ts";
@@ -31,7 +31,7 @@ export function workerOperations(link: ServiceLink, api: WorkerApi) {
 		if (now >= request.deadline) return { withheld: true };
 		return create(link, api, request, now);
 	}
-	return async (input: unknown) => {
+	async function execute(input: unknown) {
 		const request = message.parse(input);
 		const now = Date.now();
 		if (link.access !== "worker") throw new Error("Operation unavailable");
@@ -58,20 +58,26 @@ export function workerOperations(link: ServiceLink, api: WorkerApi) {
 				await api.remove(request.uid);
 				return { removed: true };
 		}
-	};
+	}
+	return (input: unknown) =>
+		execute(input).catch((error) => {
+			if (error instanceof WorkerApiResponseError) return { apiFailure: true };
+			throw error;
+		});
 }
 
 export class SubmissionWithheld extends Error {}
 
 export function isolatedApi(
 	c: ReturnType<typeof channel>,
-	gate: Pick<RelayGate, "deadline" | "lost" | "requireRecovery">,
+	gate: Pick<RelayGate, "deadline" | "failed" | "lost" | "requireRecovery">,
 ): WorkerApi {
 	async function call(input: { op: string; uid?: string; token?: string | undefined }) {
+		let reply: unknown;
 		let prepared = false;
 		let checking = false;
 		try {
-			return await exchange(c, () => {
+			reply = await exchange(c, () => {
 				checking = true;
 				if (input.op !== "create") gate.requireRecovery();
 				const request = input.op === "create" ? { ...input, deadline: gate.deadline() } : input;
@@ -85,6 +91,14 @@ export function isolatedApi(
 			if (!prepared && input.op === "create") throw new SubmissionWithheld();
 			throw error;
 		}
+		if (
+			input.op !== "metrics" &&
+			z.strictObject({ apiFailure: z.literal(true) }).safeParse(reply).success
+		) {
+			gate.failed();
+			throw new WorkerApiResponseError("worker API request failed");
+		}
+		return reply;
 	}
 	const pod = z
 		.object({
