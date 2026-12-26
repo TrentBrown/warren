@@ -14,22 +14,13 @@ import {
 } from "../src/server/handlers/coordinators.test-helpers.ts";
 import { SOURCE_SKILL } from "./coordinator-plugin-packages.ts";
 
+import { CHECKPOINT, DECISION, PR, status } from "./coordinator-recovery-fixture.ts";
+
 const ROOT = resolve(import.meta.dir, "..");
 const HELPER = join(ROOT, SOURCE_SKILL, "scripts/recover.mjs");
 const WF = `wf-${"a".repeat(32)}`;
 const OTHER = `wf-${"b".repeat(32)}`;
 const LEGACY = `wf-${"c".repeat(32)}`;
-const PARK = `sha256:${"1".repeat(64)}`;
-const ADMISSION = `sha256:${"2".repeat(64)}`;
-const CHECKPOINT = `sha256:${"3".repeat(64)}`;
-const PR = "https://github.com/example/demo/pull/1";
-const DECISION = {
-	parkId: PARK,
-	replacements: 1,
-	question: "Continue with the revised plan?",
-	options: [{ id: "retry", label: "Retry once" }],
-	recommended: { option: "retry", reason: "The fixture is ready." },
-};
 const dirs: string[] = [];
 afterEach(() => {
 	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -55,52 +46,6 @@ ${body}
 		);
 	}
 	return dir;
-}
-
-// GateReeve warren status returns the admission, ordered lifecycle and checkpoint projection.
-function status(
-	workflowId: string,
-	coordinatorId: string | undefined,
-	runs: string[],
-	projectId: string,
-) {
-	const context = { workflowId, runId: runs.at(-1), checkpointId: CHECKPOINT };
-	const park = {
-		parkId: PARK,
-		replacements: 1,
-		closed: null,
-		answer: null,
-		effect: null,
-		needsT3: false,
-		record: {
-			...DECISION,
-			context,
-			options: DECISION.options.map((option) => ({
-				...option,
-				authorizes: { kind: "retry", text: "PRIVATE" },
-			})),
-		},
-	};
-	return {
-		admission: {
-			workflowId,
-			coordinatorId,
-			admissionId: ADMISSION,
-			warren: { projectId, instanceId: "fixture" },
-			authority: "PRIVATE",
-		},
-		lifecycle: {
-			workflowId,
-			admissionId: ADMISSION,
-			active: null,
-			pending: null,
-			cancelled: false,
-			checkpoint: { checkpointId: CHECKPOINT },
-			workloads: runs.map((runId) => ({ runId, projectId, instanceId: "fixture" })),
-			parks: [{ ...park, closed: { reason: "superseded" }, record: { question: "PRIVATE" } }, park],
-		},
-		workflow: { status: "parked", pullRequest: { url: PR } },
-	};
 }
 
 async function recover(
@@ -294,7 +239,28 @@ describe("recovery uncertainty", () => {
 			undefined,
 			"PRIVATE",
 			{ ...ledger, workflow: null },
-			{ ...ledger, workflow: { status: "recorded-ready-pr", pullRequest: { url: "unavailable" } } },
+			{ ...ledger, workflowId: OTHER },
+			{ ...ledger, workflow: { ...ledger.workflow, runId: "wrong-retained-run" } },
+			{
+				...ledger,
+				lifecycle: {
+					...lifecycle,
+					checkpoint: { ...lifecycle.checkpoint, runId: "wrong-retained-run" },
+				},
+			},
+			{ ...ledger, workflow: { ...ledger.workflow, workflowId: OTHER } },
+			{
+				...ledger,
+				workflow: { ...ledger.workflow, handback: { runId: NORMAL, checkpointId: CHECKPOINT } },
+			},
+			{
+				...ledger,
+				workflow: {
+					...ledger.workflow,
+					status: "recorded-ready-pr",
+					pullRequest: { url: "unavailable" },
+				},
+			},
 			{ ...ledger, admission: { ...admission, coordinatorId: "crd_000000000002" } },
 			{ ...ledger, admission: { ...admission, workflowId: OTHER } },
 			{ ...ledger, lifecycle: { ...lifecycle, workflowId: OTHER } },
@@ -372,6 +338,19 @@ describe("recovery uncertainty", () => {
 		}
 	}, 15000);
 
+	test("flags a current escalation even when status no longer says parked", async () => {
+		const { dir, ledger } = snapshotFixture();
+		ledger.workflow.status = "not-ready";
+		const park = ledger.lifecycle.parks.at(-1);
+		if (!park) throw new Error("missing fixture park");
+		park.needsT3 = true;
+		writeFileSync(join(dir, WF), JSON.stringify(ledger));
+		const { report } = await recover(dir, PARENT, [], undefined, 1);
+		expect(report.workflows).toEqual([]);
+		expect(report.unresolved[0].reason).toContain("manual attention");
+		expect(JSON.stringify(report)).not.toContain(DECISION.question);
+	});
+
 	test("uses ledger status over historical parks and worker attention", async () => {
 		const { dir, ledger } = snapshotFixture();
 		writeFileSync(
@@ -379,7 +358,7 @@ describe("recovery uncertainty", () => {
 			JSON.stringify({
 				...ledger,
 				lifecycle: { ...ledger.lifecycle, active: RUN },
-				workflow: { status: "running" },
+				workflow: { runId: ledger.workflow.runId, status: "running" },
 			}),
 		);
 		const { report } = await recover(dir, PARENT);
@@ -413,7 +392,18 @@ describe("recovery uncertainty", () => {
 			lifecycle: { ...other.lifecycle, checkpoint: null },
 			workflow: null,
 		};
-		for (const conflict of [other, noCheckpoint, status(WF, PARENT, [RUN, id], PROJECT)]) {
+		const { lifecycle } = ledger;
+		const park = lifecycle.parks.at(-1);
+		const context = { workflowId: WF, runId: id, checkpointId: CHECKPOINT };
+		const disputed = { ...park, record: { ...park?.record, context } };
+		for (const conflict of [
+			other,
+			noCheckpoint,
+			status(WF, PARENT, [RUN, id], PROJECT),
+			{ ...ledger, lifecycle: { ...lifecycle, active: id } },
+			{ ...ledger, lifecycle: { ...lifecycle, parks: [disputed] } },
+			{ ...ledger, lifecycle: { ...lifecycle, handback: context } },
+		]) {
 			const tagged = conflict.admission.workflowId === WF;
 			writeFileSync(join(dir, WF), JSON.stringify(tagged ? conflict : ledger));
 			writeFileSync(join(dir, OTHER), JSON.stringify(conflict));

@@ -38,9 +38,8 @@ function recover(parent, legacy, ledger) {
 	const parentIds = new Set(data.runs.map((worker) => worker.id));
 	const seen = new Set();
 	const conflicts = new Set();
-	function trackHistory(workloads) {
-		for (const workload of workloads) {
-			const id = workload?.runId;
+	function trackHistory(ids) {
+		for (const id of ids) {
 			if (seen.has(id)) conflicts.add(id);
 			seen.add(id);
 		}

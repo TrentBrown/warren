@@ -41,14 +41,16 @@ function verifyWorkloads(admission, lifecycle, group) {
 	return workloads.at(-1).runId;
 }
 
-function pendingDecision(lifecycle, runId) {
-	const park = Array.isArray(lifecycle.parks) && lifecycle.parks.at(-1);
+function pendingDecision(lifecycle, runId, park, status) {
+	if (park && !park.closed && !park.answer && !park.effect) {
+		check(park.needsT3 === false, "Park needs manual attention");
+	}
+	if (status !== "parked") return null;
 	check(park, "Parked without a current decision record");
 	check(
 		park.answer === null && park.effect === null && park.closed === null,
 		"Park already answered, closed or awaiting reconciliation",
 	);
-	check(park.needsT3 === false, "Park needs manual attention");
 	const { parkId, replacements, record } = park;
 	check(
 		present(parkId) &&
@@ -84,21 +86,61 @@ function pendingDecision(lifecycle, runId) {
 	};
 }
 
-export function reconcile(workflowId, group, parent, ledger, trackHistory) {
-	const { admission, lifecycle, workflow } = read("gatereeve", [
-		"warren",
-		"status",
-		workflowId,
-		...ledger,
-	]);
-	if (Array.isArray(lifecycle?.workloads)) trackHistory(lifecycle.workloads);
+// Register every current Warren run claim before checking the join. The same run
+// can appear in several fields of one record, but never in two workflow histories.
+function registerClaims(lifecycle, workflow, trackHistory) {
+	const park = Array.isArray(lifecycle?.parks) && lifecycle.parks.at(-1);
+	const workloads = Array.isArray(lifecycle?.workloads) ? lifecycle.workloads : [];
+	const claims = new Set(workloads.map((w) => w?.runId));
+	claims.add(lifecycle?.active);
+	claims.add(lifecycle?.handback?.runId);
+	claims.add(workflow?.handback?.runId);
+	claims.add(park?.record?.context?.runId);
+	trackHistory(claims);
+	return park;
+}
+
+function verifyIdentity(record, workflowId) {
+	const { admission, lifecycle, workflow } = record;
 	check(
-		admission?.workflowId === workflowId &&
+		[record, workflow].every(
+			(item) => !item || !Object.hasOwn(item, "workflowId") || item.workflowId === workflowId,
+		) &&
+			admission?.workflowId === workflowId &&
 			lifecycle?.workflowId === workflowId &&
 			present(admission.admissionId) &&
 			admission.admissionId === lifecycle.admissionId,
 		"Conflicting workflow or admission identity",
 	);
+	// The retained GateReeve run is distinct from a Warren workload.
+	const authority = admission.preparation?.authority?.runId;
+	if (authority !== undefined) {
+		check(
+			present(authority) &&
+				workflow?.runId === authority &&
+				(lifecycle.checkpoint?.runId === undefined || lifecycle.checkpoint.runId === authority),
+			"Conflicting retained workflow run",
+		);
+	}
+}
+
+function verifyHandback(lifecycle, workflow, runId) {
+	for (const handback of [lifecycle.handback, workflow.handback]) {
+		if (handback == null) continue;
+		check(
+			handback.runId === runId &&
+				handback.checkpointId === lifecycle.checkpoint.checkpointId &&
+				["parked", "cancelled"].includes(workflow.status),
+			"Conflicting workflow handback",
+		);
+	}
+}
+
+export function reconcile(workflowId, group, parent, ledger, trackHistory) {
+	const record = read("gatereeve", ["warren", "status", workflowId, ...ledger]);
+	const { admission, lifecycle, workflow } = record;
+	const park = registerClaims(lifecycle, workflow, trackHistory);
+	verifyIdentity(record, workflowId);
 	check(
 		group ? admission.coordinatorId === parent : !Object.hasOwn(admission, "coordinatorId"),
 		"Coordinator conflicts with admission or explicit legacy request",
@@ -115,9 +157,10 @@ export function reconcile(workflowId, group, parent, ledger, trackHistory) {
 				: lifecycle.active === runId && ["running", "cancelled"].includes(status)),
 		"Pending dispatch or conflicting active workload",
 	);
+	verifyHandback(lifecycle, workflow, runId);
+	const decision = pendingDecision(lifecycle, runId, park, status);
 	const prUrl = workflow.pullRequest?.url ?? null;
 	check(workflow.pullRequest == null || validLink(prUrl), "Invalid PR URL");
 	check(status !== "recorded-ready-pr" || prUrl, "Recorded PR has no URL");
-	const decision = status === "parked" ? pendingDecision(lifecycle, runId) : null;
 	return { row: { workflowId, runId, status, prUrl, decision }, workloads: lifecycle.workloads };
 }
