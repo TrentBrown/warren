@@ -18,7 +18,10 @@ questions, failures, ready PRs, restarts and quiet waits.
 ## Bind a session
 
 1. Bind one trusted session to one Warren client and coordinator ID. Use
-   one subscription and one writer for that pair. The host must keep its
+   one canonical base URL per server. The adapter rejects a second subscription
+   for the same URL and coordinator in this process until the first is
+   aborted and its poll settles. Use a single host process for each pair.
+   The host must keep its
    private checkpoint store separate for each server and account. The test
    uses a Map keyed by coordinator ID and copies it to simulate a restart.
    A persistent host would load that map before subscribing and durably

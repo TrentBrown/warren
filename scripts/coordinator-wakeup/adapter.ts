@@ -54,14 +54,36 @@ async function poll<Statuses>(session: Subscription<Statuses>): Promise<void> {
 	await checkpoints.set(id, workers.cursor);
 }
 
+// One owner per canonical server URL and coordinator in this host process.
+const owners = new Set<string>();
+
 /** The host schedules the next poll after this one settles. Concurrent calls share one wait. */
 export function subscribe<Statuses>(session: Subscription<Statuses>) {
 	if (session.enabled !== true) return undefined;
+	const { signal, coordinatorId, client } = session;
+	signal.throwIfAborted();
+	const server = new URL(client.config.baseUrl).href.replace(/\/$/, "");
+	const key = JSON.stringify([server, coordinatorId]);
+	if (owners.has(key)) throw new Error("Coordinator already subscribed");
+	owners.add(key);
+
 	let pending: Promise<void> | undefined;
+	signal.addEventListener(
+		"abort",
+		() => {
+			if (!pending) owners.delete(key);
+		},
+		{ once: true },
+	);
 	return () => {
-		pending ??= poll(session).finally(() => {
-			pending = undefined;
-		});
+		if (signal.aborted) return Promise.reject(signal.reason);
+		// Reserve the wait before invoking host code, including checkpoint reads.
+		pending ??= Promise.resolve()
+			.then(() => poll(session))
+			.finally(() => {
+				pending = undefined;
+				if (signal.aborted) owners.delete(key);
+			});
 		return pending;
 	};
 }
