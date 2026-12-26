@@ -59,6 +59,9 @@ class PinTests(unittest.TestCase):
             "168.63.129.16",
             "192.0.0.9",
             "192.0.2.3",
+            "192.31.196.1",
+            "192.52.193.1",
+            "192.175.48.1",
             "192.88.99.1",
             "198.18.0.1",
             "224.1.1.1",
@@ -160,6 +163,15 @@ class PinTests(unittest.TestCase):
         self.assertEqual(pod["imagePullSecrets"], [{"name": "proxy-pull-a"}])
         (container,) = pod["containers"]
         self.assertEqual(container["image"], IMAGE)
+        self.assertEqual(
+            container["startupProbe"]["exec"]["command"],
+            [
+                "/usr/local/bin/python3",
+                "-IB",
+                "-c",
+                "import socket; socket.create_connection(('127.0.0.1',3128),timeout=1).close()",
+            ],
+        )
         self.assertEqual(snapshot.parse(container["env"][0]["value"]), p)
         self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
         self.assertEqual(container["securityContext"]["runAsUser"], 1000)

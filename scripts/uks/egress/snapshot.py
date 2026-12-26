@@ -29,7 +29,10 @@ def validate_address(value):
     # addresses, platform virtual services or shared address space here.
     require(str(addr) == value and addr.is_global and not addr.is_multicast)
     require(
-        not value.startswith(("192.0.0.", "192.88.99.")) and value != "168.63.129.16"
+        not value.startswith(
+            ("192.0.0.", "192.88.99.", "192.31.196.", "192.52.193.", "192.175.48.")
+        )
+        and value != "168.63.129.16"
     )
 
 

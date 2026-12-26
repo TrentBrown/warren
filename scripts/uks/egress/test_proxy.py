@@ -1,6 +1,7 @@
 """Protocol, timeout and continuity tests for the real proxy listener."""
 
 import asyncio
+import ssl
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,19 @@ from loopback import API, WIRE, Loopback, certificate, client_bytes
 
 
 class Transport(Loopback):
+    async def test_preface_budget_even_if_parser_needs_more(self):
+        # Simulate an incomplete handshake without relying on OpenSSL's
+        # independent buffer limits. A peer must not hold us until timeout.
+        self.assertEqual(tunnel.HELLO_LIMIT, 65536)
+        with patch.object(ssl, "SSLContext") as context:
+            observer = context.return_value.wrap_bio.return_value
+            observer.do_handshake.side_effect = ssl.SSLWantReadError()
+            r, w = await self.start()
+            w.write(b"x" * 65536)
+            self.assertEqual(await asyncio.wait_for(r.read(1), 2), b"")
+            self.assertTrue(observer.do_handshake.called)
+        self.assertFalse(self.calls)
+
     async def test_pending_dial_times_out(self):
         cancelled = asyncio.Event()
 

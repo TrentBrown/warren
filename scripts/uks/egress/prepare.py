@@ -85,6 +85,19 @@ def proxy_pod(namespace, label, plan, image, pull):
                     "name": "proxy",
                     "image": image,
                     "imagePullPolicy": "Always",
+                    "startupProbe": {
+                        "exec": {
+                            "command": [
+                                "/usr/local/bin/python3",
+                                "-IB",
+                                "-c",
+                                "import socket; socket.create_connection(('127.0.0.1',3128),timeout=1).close()",
+                            ]
+                        },
+                        "periodSeconds": 2,
+                        "timeoutSeconds": 2,
+                        "failureThreshold": 10,
+                    },
                     "env": [
                         {
                             "name": "SNAPSHOT",

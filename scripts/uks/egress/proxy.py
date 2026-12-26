@@ -100,6 +100,9 @@ async def serve(listener, pins, window):
 
 
 def main():
+    # CPython can report non-ASCII SNI bytes before calling sni_callback.
+    # This dedicated process must never send peer-controlled bytes to logs.
+    sys.unraisablehook = lambda _event: None
     require(len(sys.argv) == 1)
     plan = parse(os.environ.get("SNAPSHOT", ""))
     window = Window(plan["issued"])
