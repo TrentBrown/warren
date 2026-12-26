@@ -162,7 +162,13 @@ describe("questions CLI lifecycle", () => {
 	}, 20000);
 
 	test("preserves separate dash-prefixed text without applying list filters", async () => {
-		for (const note of ["--state", "--run", "--unexpected", "- keep both headers"]) {
+		for (const note of [
+			"--state",
+			"--run",
+			"--unexpected",
+			"- keep both headers",
+			"-V enables verbose output",
+		]) {
 			const q = await ask(note);
 			await cli(["answer", q.id, "--option", "custom", "--note", note]);
 			expect((await read(q.id)).answer?.note).toBe(note);

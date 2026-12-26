@@ -1,5 +1,5 @@
 /** Operator inbox. Only the posting controller consumes a recorded answer. */
-import { Command, InvalidArgumentError } from "commander";
+import { type Command, InvalidArgumentError } from "commander";
 import type { WarrenClient } from "../../client/index.ts";
 import { WarrenError } from "../../core/errors.ts";
 import { isId } from "../../core/ids.ts";
@@ -124,41 +124,42 @@ function once(value: string, previous?: string): string {
 	return value;
 }
 
-// Commander parses group options before it dispatches a subcommand. Bind
-// dash-prefixed note text here, before --run or --state can be taken as
-// filters. Leave actual answer flags and help for Commander to process.
-class QuestionsCommand extends Command {
-	override parseOptions(argv: string[]) {
-		const args: string[] = [];
-		for (let i = 0; i < argv.length; i++) {
-			const arg = argv[i];
-			const next = argv[i + 1];
-			if (
-				arg === "--note" &&
-				next?.startsWith("-") &&
-				!/^(-h|--help|--|--(?:note|option|url|token)(?:=.*)?)$/s.test(next)
-			) {
-				args.push(`--note=${next}`);
-				i++;
-			} else if (arg !== undefined) {
-				args.push(arg);
-			}
-		}
-		return super.parseOptions(args);
+// Bind a note before Commander can take its text for a global option (such
+// as the -V prefix) or a list filter. Keep help and answer flags separate.
+// Only the root's --json and --output options can precede the command.
+export function bindQuestionNotes(argv: string[]): string[] {
+	let start = 0;
+	while (
+		argv[start] === "--json" ||
+		argv[start]?.startsWith("--output=") ||
+		argv[start] === "--output"
+	) {
+		start += argv[start] === "--output" ? 2 : 1;
 	}
+	if (argv[start] !== "questions") return argv;
+	const args = [...argv];
+	for (let i = start + 1; i < args.length && args[i] !== "--"; i++) {
+		const next = args[i + 1];
+		if (args[i] !== "--note" || !next?.startsWith("-")) continue;
+		if (
+			/^(-h|-V|--version|--help|--|--json|--(?:note|option|url|token|output)(?:=.*)?)$/s.test(next)
+		)
+			continue;
+		args.splice(i, 2, `--note=${next}`);
+	}
+	return args;
 }
 
 export function registerQuestionCommands(program: Command, context: CliContext): void {
 	const group = addClientFlags(
-		new QuestionsCommand("questions")
-			.copyInheritedSettings(program)
+		program
+			.command("questions")
 			.description(
 				`list the first ${QUESTION_LIMITS.listRows} questions before --run, oldest first (GET /questions)`,
 			)
 			.option("--run <id>", "select a run within the returned inbox window", once)
 			.option("--state <state>", `filter by state (${QUESTION_STATES.join("|")})`, once),
 	);
-	program.addCommand(group);
 	const list = async () => {
 		const opts = group.opts<Filters>();
 		const { client, context: ctx } = resolveCommandClient(context, opts);

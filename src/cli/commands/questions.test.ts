@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { STEER_GRANT_KEY_PREFIX } from "../../core/wire-steer.ts";
 import { QUESTION_LIMITS } from "../../questions/parse.ts";
 import { captureContext, routedClient } from "./coordinator.test-helpers.ts";
-import { runQuestion, runQuestions } from "./questions.ts";
+import { bindQuestionNotes, runQuestion, runQuestions } from "./questions.ts";
 
 const run = {
 	id: "run_000000000001",
@@ -44,6 +44,37 @@ function setup(q = {}, worker = {}) {
 }
 
 describe("questions", () => {
+	test("binds notes before global parsing only for questions and respects the delimiter", () => {
+		const args = ["--note", "-V enables verbose output"];
+		for (const prefix of [[], ["--json"], ["--output", "json"], ["--output=pretty"]]) {
+			const command = [...prefix, "questions", "answer", question.id];
+			expect(bindQuestionNotes([...command, ...args])).toEqual([
+				...command,
+				"--note=-V enables verbose output",
+			]);
+			for (const flag of [
+				"--help",
+				"-h",
+				"-V",
+				"--version",
+				"--json",
+				"--token",
+				"--url",
+				"--option",
+				"--note",
+			]) {
+				const tokens = [...command, "--note", flag];
+				expect(bindQuestionNotes(tokens)).toEqual(tokens);
+			}
+		}
+		for (const prefix of [
+			["questions", "--"],
+			["steer", "questions"],
+		]) {
+			expect(bindQuestionNotes([...prefix, ...args])).toEqual([...prefix, ...args]);
+		}
+	});
+
 	test("reports a full window even when the run filter finds nothing", async () => {
 		const rows = Array.from({ length: QUESTION_LIMITS.listRows }, () => question);
 		const deps = routedClient({ "GET /questions": [200, { questions: rows }] });
