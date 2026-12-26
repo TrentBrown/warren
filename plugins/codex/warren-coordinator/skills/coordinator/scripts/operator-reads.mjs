@@ -36,13 +36,31 @@ export function read(command, args) {
 	return record.data;
 }
 
+// c1 cursors contain one eight-byte fingerprint per worker in the full snapshot.
+function validCursor(cursor, total) {
+	if (!present(cursor) || !cursor.startsWith("c1.") || total > 500) return false;
+	const payload = cursor.slice(3);
+	const bytes = Buffer.from(payload, "base64url");
+	return bytes.length === total * 8 && bytes.toString("base64url") === payload;
+}
+
+export function validLink(value) {
+	if (!present(value) || !/^https?:\/\//.test(value) || /\s/.test(value)) return false;
+	try {
+		const url = new URL(value);
+		return Boolean(url.hostname) && !url.username && !url.password;
+	} catch {
+		return false;
+	}
+}
+
 export function snapshot(parent) {
 	const data = read("warren", ["runs", "--parent", parent]);
 	check(
 		data?.coordinatorId === parent &&
 			Array.isArray(data.runs) &&
 			data.runs.length === data.total &&
-			present(data.cursor),
+			validCursor(data.cursor, data.total),
 		"Incomplete or mismatched coordinator listing",
 	);
 	const ids = new Set();
@@ -69,18 +87,38 @@ export function detail(id, parent) {
 	return run;
 }
 
+// Validate the operator projection before an empty attention list can give an all-clear.
+function ordinarySummary(worker) {
+	const { state, attention, failureReason, prState, prUrl } = worker;
+	check(
+		["queued", "running", "succeeded", "failed", "cancelled"].includes(state) &&
+			[null, "open", "merged", "closed_unmerged"].includes(prState) &&
+			(failureReason === null || present(failureReason)) &&
+			(prUrl === null || validLink(prUrl)),
+		"Invalid ordinary worker summary",
+	);
+	const ready = state === "succeeded" && prState === "open";
+	check(
+		Array.isArray(attention) &&
+			attention.every((reason) => ["question", "failed", "pr_ready", "stalled"].includes(reason)) &&
+			new Set(attention).size === attention.length &&
+			attention.includes("failed") === (state === "failed") &&
+			attention.includes("pr_ready") === ready &&
+			(!ready || prUrl) &&
+			(!attention.includes("stalled") || ["queued", "running"].includes(state)),
+		"Invalid ordinary worker attention",
+	);
+}
+
 export function classify(worker, parent, groups, report) {
 	const run = detail(worker.id, parent);
+	check(
+		(worker.projectId === null || present(worker.projectId)) && worker.projectId === run.projectId,
+		"Missing or conflicting Warren project ID",
+	);
 	if (run.deliveryMode === "standard") {
+		ordinarySummary(worker);
 		const { id, state, attention, failureReason, prUrl } = worker;
-		check(
-			present(state) &&
-				Array.isArray(attention) &&
-				attention.every(present) &&
-				(failureReason == null || present(failureReason)) &&
-				(prUrl == null || present(prUrl)),
-			"Invalid ordinary worker summary",
-		);
 		report.ordinary.push({ id, state, attention, failureReason, prUrl });
 		return;
 	}

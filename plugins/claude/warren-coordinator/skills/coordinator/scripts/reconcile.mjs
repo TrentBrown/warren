@@ -1,5 +1,5 @@
 // GateReeve owns workflow identity, workload order and pending decisions.
-import { check, detail, present, RUN, read } from "./operator-reads.mjs";
+import { check, detail, present, RUN, read, validLink } from "./operator-reads.mjs";
 
 const STATUS = new Set([
 	"running",
@@ -84,7 +84,7 @@ function pendingDecision(lifecycle, runId) {
 	};
 }
 
-export function reconcile(workflowId, group, parent, ledger) {
+export function reconcile(workflowId, group, parent, ledger, trackLegacy) {
 	const { admission, lifecycle, workflow } = read("gatereeve", [
 		"warren",
 		"status",
@@ -102,6 +102,8 @@ export function reconcile(workflowId, group, parent, ledger) {
 		group ? admission.coordinatorId === parent : !Object.hasOwn(admission, "coordinatorId"),
 		"Coordinator conflicts with admission or explicit legacy request",
 	);
+	// An unresolved status cannot erase another workflow's claim on these runs.
+	if (!group && Array.isArray(lifecycle.workloads)) trackLegacy(lifecycle.workloads);
 	const runId = verifyWorkloads(admission, lifecycle, group);
 	check(present(lifecycle.checkpoint?.checkpointId), "Missing GateReeve checkpoint");
 	const status = workflow?.status;
@@ -115,7 +117,7 @@ export function reconcile(workflowId, group, parent, ledger) {
 		"Pending dispatch or conflicting active workload",
 	);
 	const prUrl = workflow.pullRequest?.url ?? null;
-	check(prUrl === null || present(prUrl), "Invalid PR URL");
+	check(workflow.pullRequest == null || validLink(prUrl), "Invalid PR URL");
 	check(status !== "recorded-ready-pr" || prUrl, "Recorded PR has no URL");
 	const decision = status === "parked" ? pendingDecision(lifecycle, runId) : null;
 	return { row: { workflowId, runId, status, prUrl, decision }, workloads: lifecycle.workloads };

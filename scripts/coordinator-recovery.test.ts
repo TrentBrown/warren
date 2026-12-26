@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { encodeCursor } from "../src/coordinators/cursor.ts";
 import {
 	COORDINATOR_TEST_TOKEN,
 	type CoordinatorServer,
@@ -247,6 +248,7 @@ function stub(dir: string, command: string, data: unknown, file = command) {
 	);
 }
 
+const CURSOR = encodeCursor(["0".repeat(16), "1".repeat(16)]);
 function snapshotFixture() {
 	const dir = fixture(
 		'case "$1" in runs) cat "$HOME/runs";; show) cat "$HOME/$2";; *) exit 2;; esac',
@@ -259,19 +261,28 @@ function snapshotFixture() {
 		deliveryMode: "governed",
 		prompt: "PRIVATE",
 	};
-	stub(dir, "runs", {
+	const snapshot = {
 		coordinatorId: PARENT,
 		total: 2,
-		cursor: "c1.resume",
+		cursor: CURSOR,
 		runs: [
-			{ id: RUN, attention: ["question"] },
-			{ id: NORMAL, state: "failed", attention: ["failed"], failureReason: "unknown" },
+			{ id: RUN, projectId: PROJECT, attention: ["question"] },
+			{
+				id: NORMAL,
+				projectId: PROJECT,
+				state: "failed",
+				attention: ["failed"],
+				failureReason: "unknown",
+				prState: null,
+				prUrl: null,
+			},
 		],
-	});
+	};
+	stub(dir, "runs", snapshot);
 	stub(dir, "show", detail, RUN);
 	stub(dir, "show", { ...detail, id: NORMAL, deliveryMode: "standard", workflowId: null }, NORMAL);
 	const ledger = status(WF, PARENT, [RUN], PROJECT);
-	return { dir, detail, ledger };
+	return { dir, detail, ledger, snapshot };
 }
 
 describe("recovery uncertainty", () => {
@@ -282,6 +293,7 @@ describe("recovery uncertainty", () => {
 			undefined,
 			"PRIVATE",
 			{ ...ledger, workflow: null },
+			{ ...ledger, workflow: { status: "recorded-ready-pr", pullRequest: { url: "unavailable" } } },
 			{ ...ledger, admission: { ...admission, coordinatorId: "crd_000000000002" } },
 			{ ...ledger, admission: { ...admission, workflowId: OTHER } },
 			{ ...ledger, lifecycle: { ...lifecycle, workflowId: OTHER } },
@@ -297,7 +309,13 @@ describe("recovery uncertainty", () => {
 				writeFileSync(join(dir, WF), typeof record === "string" ? record : JSON.stringify(record));
 			const { report } = await recover(dir, PARENT, [], undefined, 1);
 			expect(report.ordinary).toEqual([
-				{ id: NORMAL, state: "failed", attention: ["failed"], failureReason: "unknown" },
+				{
+					id: NORMAL,
+					state: "failed",
+					attention: ["failed"],
+					failureReason: "unknown",
+					prUrl: null,
+				},
 			]);
 			expect(report.workflows).toEqual([]);
 			expect(report.unresolved).toEqual([
@@ -367,7 +385,7 @@ describe("recovery uncertainty", () => {
 		expect(report.workflows).toEqual([
 			{ workflowId: WF, runId: RUN, status: "running", prUrl: null, decision: null },
 		]);
-		expect(report.cursor).toBe("c1.resume");
+		expect(report.cursor).toBe(CURSOR);
 	});
 
 	test("refuses incomplete parent snapshots before consulting the ledger", async () => {
@@ -401,6 +419,58 @@ describe("recovery uncertainty", () => {
 		expect(report.legacy).toEqual([]);
 		expect(report.workflows).toHaveLength(1);
 		expect(report.unresolved).toHaveLength(2);
+	});
+
+	test("withholds an ambiguous legacy decision even without a second checkpoint", async () => {
+		const { dir, detail, ledger } = snapshotFixture();
+		const id = "run_000000000003";
+		stub(dir, "show", { ...detail, id, coordinatorId: null, workflowId: null }, id);
+		writeFileSync(join(dir, WF), JSON.stringify(ledger));
+		writeFileSync(join(dir, LEGACY), JSON.stringify(status(LEGACY, undefined, [id], PROJECT)));
+		const unknown = status(OTHER, undefined, [id], PROJECT);
+		writeFileSync(
+			join(dir, OTHER),
+			JSON.stringify({
+				...unknown,
+				lifecycle: { ...unknown.lifecycle, checkpoint: null },
+				workflow: null,
+			}),
+		);
+		const { report } = await recover(
+			dir,
+			PARENT,
+			["--legacy", LEGACY, "--legacy", OTHER],
+			undefined,
+			1,
+		);
+		expect(report.legacy).toEqual([]);
+		expect(report.unresolved).toHaveLength(2);
+	});
+
+	test("refuses legacy recovery for a run in the parent snapshot despite conflicting detail", async () => {
+		const { dir, detail } = snapshotFixture();
+		stub(dir, "show", { ...detail, coordinatorId: null, workflowId: null }, RUN);
+		writeFileSync(join(dir, LEGACY), JSON.stringify(status(LEGACY, undefined, [RUN], PROJECT)));
+		const { report } = await recover(dir, PARENT, ["--legacy", LEGACY], undefined, 1);
+		expect(report.legacy).toEqual([]);
+		expect(report.unresolved).toHaveLength(2);
+	});
+
+	test("reports project, attention and cursor mismatches", async () => {
+		const { dir, snapshot, ledger } = snapshotFixture();
+		writeFileSync(join(dir, WF), JSON.stringify(ledger));
+		const [worker, ordinary] = snapshot.runs;
+		stub(dir, "runs", {
+			...snapshot,
+			runs: [{ ...worker, projectId: "prj_000000000002" }, ordinary],
+		});
+		expect((await recover(dir, PARENT, [], undefined, 1)).report.workflows).toEqual([]);
+		for (const patch of [{ attention: [] }, { attention: ["unknown"] }, { state: "unknown" }]) {
+			stub(dir, "runs", { ...snapshot, runs: [worker, { ...ordinary, ...patch }] });
+			expect((await recover(dir, PARENT, [], undefined, 1)).report.ordinary).toEqual([]);
+		}
+		stub(dir, "runs", { ...snapshot, cursor: "c1.resume" });
+		expect((await recover(dir, PARENT, [], undefined, 1)).report.cursor).toBeUndefined();
 	});
 
 	test("checks legacy null tags against Warren and rejects a tagged worker", async () => {

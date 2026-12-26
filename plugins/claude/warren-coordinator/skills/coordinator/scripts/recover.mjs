@@ -25,24 +25,27 @@ function recover(parent, legacy, ledger) {
 	for (const worker of data.runs) {
 		attempt({ runId: worker.id }, () => classify(worker, parent, groups, report));
 	}
+	// Parent membership is positive evidence even when the detail read fails.
+	const seen = new Set(data.runs.map((worker) => worker.id));
+	const conflicts = new Set();
+	function trackLegacy(workloads) {
+		for (const workload of workloads) {
+			const id = workload?.runId;
+			if (seen.has(id)) conflicts.add(id);
+			seen.add(id);
+		}
+	}
 	const explicit = [];
 	for (const workflowId of new Set([...groups.keys(), ...legacy])) {
 		const group = groups.get(workflowId);
-		const result = attempt({ workflowId }, () => reconcile(workflowId, group, parent, ledger));
+		const result = attempt({ workflowId }, () =>
+			reconcile(workflowId, group, parent, ledger, trackLegacy),
+		);
 		if (!result) continue;
 		if (group) report.workflows.push(result.row);
 		else explicit.push(result);
 	}
-	// A pre-tag Warren run can have a null workflow ID. Two explicit histories
-	// naming that same run are ambiguous, even if their latest runs differ.
-	const seen = new Set();
-	const conflicts = new Set();
-	for (const { workloads } of explicit) {
-		for (const { runId } of workloads) {
-			if (seen.has(runId)) conflicts.add(runId);
-			seen.add(runId);
-		}
-	}
+	// Resolve overlaps only after reading every explicit history, independent of order.
 	for (const { row, workloads } of explicit) {
 		attempt({ workflowId: row.workflowId }, () => {
 			check(
