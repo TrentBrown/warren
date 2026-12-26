@@ -32,8 +32,9 @@ Stop and tell the human when `warren coordinator list` exits non-zero. Exit
 2 (`unknown command 'coordinator'`) means the CLI predates the coordinator
 commands: point them to the install doc (`docs/coordinator-skill.md` in the
 Warren repository). For exit 3 or 4, report each failed doctor check's
-`name`, `message` and `hint`. A missing `gatereeve` is not an error: it only
-means every dispatch is ungoverned.
+`name`, `message` and `hint`. The recovery helper requires Node.js 20 or later.
+If GateReeve is unavailable, report governed work as unknown. Never fall
+back to ordinary dispatch for a governed request.
 
 ## 2. Identity
 
@@ -55,16 +56,21 @@ and report no worker state until they answer.
 ```bash
 warren coordinator list --json             # data.coordinators[]: id, label, createdAt
 warren coordinator show "$CRD" --json
-warren runs --parent "$CRD" --json         # the baseline: data.runs[], data.cursor
+<this-skill-dir>/scripts/recover.mjs "$CRD"
 ```
 
-Keep `data.cursor` as `$CURSOR`. A lost cursor only repeats workers; it never
-misses one. Also reload the governed workflows this coordinator dispatched
-(section 3) and read each one's status before you report:
+Use the same Warren instance and authorized GateReeve ledger. Add
+`--ledger-root "$LEDGER"` to every recovery when the operator specifies it.
+Repeat `--legacy "$WF"` for each untagged workflow explicitly identified by
+the operator. Retain those arguments on every refresh. Neither a project
+nor the old `.workflows` file proves ownership. If legacy IDs are unknown,
+ask for them. An untagged workflow cannot be discovered by parent ID alone.
 
-```bash
-cat "${XDG_STATE_HOME:-$HOME/.local/state}/warren-coordinator/$CRD.workflows"
-```
+The helper reads a full parent list, then operator details for each run,
+then one GateReeve status per distinct governed workflow. It checks the
+admission and workload history against Warren. Keep its `cursor` as
+`$CURSOR`. A lost cursor only repeats workers. Use section 5 to interpret
+the report. Recovery is read-only.
 
 ## 3. Dispatch
 
@@ -78,7 +84,7 @@ Constraints: open a PR; do not merge it. <others>
 The human said: "<their exact words>"
 ```
 
-**Ungoverned** (no GateReeve, or no prepared and granted issue). Run the
+**Ungoverned** (the human requested ordinary work). Run the
 helper next to this file; it adds `--json`, returns once the run is spawned,
 and leaves the run going:
 
@@ -99,31 +105,14 @@ a background command; it prints JSON lines and refuses `--json`:
 gatereeve warren dispatch "$PREPARED" --host-config "$CFG" --grant "$GRANT" --request-id "$REQ"
 ```
 
-Read `workflowId` from the first line and record it:
-
-```bash
-STATE="${XDG_STATE_HOME:-$HOME/.local/state}/warren-coordinator"
-mkdir -p "$STATE" && echo "$WF" >> "$STATE/$CRD.workflows"
-```
-
-Governed runs are not tagged with your coordinator, so they are not in
-`warren runs --parent`. Track them by workflow:
-
-```bash
-gatereeve warren status "$WF" --json   # add --ledger-root "$LEDGER" if the human named one
-```
-
-Read `.workflow.status` (`running`, `parked`, `recorded-ready-pr`,
-`blocked-ci`, `awaiting-ci`, `cancelled`, `not-ready`),
-`.workflow.pullRequest.url`, the current workload run
-`.lifecycle.workloads[-1].runId`, and for a park `.lifecycle.parks[-1].record`
-(`question`, `options[].id` and `label`, `recommended`). A workflow has ended
-when its status is `cancelled`, or when the human has decided its ready PR.
-Then remove it from the file, so a resume does not report it again:
-
-```bash
-grep -vx "$WF" "$STATE/$CRD.workflows" > "$STATE/$CRD.tmp"; mv "$STATE/$CRD.tmp" "$STATE/$CRD.workflows"
-```
+The operator can name your exact `coordinatorId` in the grant before
+dispatch. GateReeve sends the workflow ID and, when admitted, that
+coordinator ID to Warren. Never read, write or retag a grant. Retain
+the returned `workflowId` and request ID. If a result is ambiguous, refresh
+and reconcile with the operator before considering another dispatch.
+A missing row does not prove the request failed. If a known tagged workflow
+is absent from the report, flag that ID as unresolved. For a known untagged
+dispatch confirm the ID with the operator and use explicit legacy recovery.
 
 ## 4. Wait
 
@@ -139,45 +128,55 @@ warren wait --parent "$CRD" --changed-since "$CURSOR" --timeout 30m --json
 `data.timedOut`; keep the new cursor. `wait-workflow.sh` returns the status
 record when `.workflow.status` differs from `$LAST_STATUS` (pass `""` the
 first time), or `{"status", "timedOut": true}` after 30 minutes; keep the new
-status. If the human named a ledger directory, append
+status. Treat the raw result as private. Do not relay it. If the human named a ledger directory, append
 `-- --ledger-root "$LEDGER"`. After you act, start each wait again.
 
 **Codex.** There is no background wake. Once per turn, before you reply:
 
 ```bash
 warren runs --parent "$CRD" --changed-since "$CURSOR" --json
-gatereeve warren status "$WF" --json   # each workflow in $STATE/$CRD.workflows that has not ended
 ```
 
 Keep `data.cursor`. Do not sleep in a loop to wait.
 
 ## 5. On every return
 
-The change list tells you when to look. Report from a full read of both
-kinds of worker, in both harnesses:
+Wake signals only tell you when to look. Before reporting in either
+harness, repeat the full recovery from section 2 including ledger and
+legacy arguments. Keep its cursor. On exit 1 read the partial report and
+flag every `unresolved` entry by ID and reason. On exit 2 or no usable
+report, stop and report the failed read. A failure or missing checkpoint
+means unknown, never done. Do not act on incomplete evidence.
 
-```bash
-warren runs --parent "$CRD" --json     # every worker, its attention, data.needsAttention
-gatereeve warren status "$WF" --json   # each governed workflow in $STATE/$CRD.workflows that has not ended
-```
+Use `ordinary` for Warren attention. Report each entry in `workflows`
+once, using its `workflowId`, latest `runId`, GateReeve `status` and
+`prUrl`. Identify `legacy` separately as explicitly supplied, unowned
+work. Do not report superseded runs, their attention or duplicate inbox
+questions. GateReeve owns governed status and decisions.
 
-Act on each worker's `attention`, in this order:
+For ordinary workers, handle `attention` in this order. Map governed status as below.
 
 | Attention | Do |
 |---|---|
-| `question` | Governed: relay the park's `question`, each option's `id` and `label`, and `recommended`, word for word. Ungoverned: tell the human the worker has an open question on the Warren console's Questions page. |
+| `question` | Governed: give the decision's `parkId` and `replacements`, relay `question`, each option's `id` and `label`, and `recommended` option and reason word for word. Ordinary: tell the human the worker has an open question on the Warren console's Questions page. |
 | `failed` | `warren show "$RUN" --summary --json`; report `failureReason`. Offer a re-dispatch. |
 | `pr_ready` | Report `prUrl`. Wait for the human's merge decision; do not merge. |
 | `stalled` | `warren tail "$RUN" --no-follow --json`; report the last events. Offer: wait, steer, or cancel. |
 
-Governed workflows: `.workflow.status` `parked` is a `question`,
-`recorded-ready-pr` a `pr_ready`, `blocked-ci` a `failed`. `running`,
+For governed and legacy rows map `status` `parked` to `question` and
+`recorded-ready-pr` to `pr_ready`. Report `blocked-ci` through GateReeve
+without suggesting a new dispatch. `running`,
 `awaiting-ci`, `not-ready` and `cancelled` need nothing.
 
-A read that fails (a `warren` command exits non-zero, `gatereeve warren
-status` fails, `wait-workflow.sh` prints an `error` line) means that
-worker's or workflow's state is unknown. Report it, with the error, as
-needing the human.
+A failed wait also requires a fresh read. Escalated parks require manual
+attention. Do not offer an answer for a resolved or uncertain decision.
+
+**Before acting**, even after a successful report, refresh from section 2.
+Verify the same coordinator, workflow, latest run and, for a decision,
+park ID, replacement count, question and options. Verify legacy work
+remains untagged. Confirm the host configuration targets the same ledger
+with the operator. If anything changed or conflicts, stop and ask for a
+new instruction. A recommendation grants no authority.
 
 Answer a park only with the human's answer, in their exact words:
 
@@ -194,7 +193,7 @@ warren cancel "$RUN" --reason "$THEIR_EXACT_WORDS" --json
 ## 6. Steer
 
 Send the human's exact words on stdin from a quoted heredoc, so nothing is
-rewritten. For your own workers:
+rewritten. For ordinary workers:
 
 ```bash
 warren steer "$RUN" - --parent "$CRD" --kind guidance --json <<'EOF'
@@ -202,18 +201,20 @@ warren steer "$RUN" - --parent "$CRD" --kind guidance --json <<'EOF'
 EOF
 ```
 
-A governed worker is not tagged with your coordinator, so `--parent` is
-refused (`steer_not_coordinator_worker`). Steer its current workload run
-(`.lifecycle.workloads[-1].runId`) as the operator, naming yourself:
+For a verified governed worker use its latest run and workflow ID:
 
 ```bash
-warren steer "$WORKLOAD_RUN" - --from "$CRD" --kind guidance --json <<'EOF'
+warren steer "$WORKLOAD_RUN" - --parent "$CRD" --workflow "$WF" --kind guidance --json <<'EOF'
 <the human's exact words>
 EOF
 ```
 
-A decision for a governed worker usually belongs in its park answer
-(section 5), not a steer.
+Only for explicitly confirmed untagged legacy work, use the operator
+form with `--from "$CRD"` instead of `--parent "$CRD"`. This display
+name confers no membership. Never switch forms to bypass a rejection.
+
+Use the park answer path in section 5 for a governed decision. Never
+substitute a steer.
 
 Choose the kind:
 
@@ -231,8 +232,8 @@ Read the result:
 - Exit 1, `disposition: refused`: Warren refused the scope change and filed a
   grant request (`data.grantRequest`). Tell the human. Act only on their
   answer: a new dispatch with the wider brief, or a GateReeve amendment.
-- `error.code: steer_not_coordinator_worker` (409): the run is not your
-  worker; use the operator form above for a governed worker.
+- `error.code: steer_not_coordinator_worker` (409): stop and refresh.
+  Report the conflict. Treat `steer_workflow_mismatch` the same way.
 - `error.code: state_transition_error` (409): this worker's harness reads
   steering only at spawn. Tell the human; offer to wait for it to finish, or
   to cancel and re-dispatch with their words in the new brief.
@@ -246,9 +247,10 @@ status of every active governed workflow. Plain lines, no padding:
 <run or workflow> — <what happened> — needs: <the decision> — <PR or link>
 ```
 
-When `data.needsAttention` is 0, no governed workflow is `parked`,
+When ordinary attention and `unresolved` are empty, no governed or legacy workflow is `parked`,
 `recorded-ready-pr` or `blocked-ci`, and no read failed, say: "Nothing needs
-you. <N> workers running."
+you. <N> workers running." Count running ordinary workers and running
+logical workflows once each. Do not count past workloads.
 
 ## 8. T3 Code (only when its tools are present)
 

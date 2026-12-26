@@ -60,6 +60,19 @@ describe("planPlugins", () => {
 		expect(plan.get("plugins/codex/warren-coordinator/README.md")?.executable).toBe(false);
 	});
 
+	test("regenerates the same wire values for the shared skill and both harnesses", () => {
+		const root = fixture();
+		const path = "skills/coordinator/scripts";
+		const source = `plugin-src/plugins/warren-coordinator/shared/${path}`;
+		writeFileSync(join(root, source, "operator-reads.mjs"), "");
+		writeFileSync(join(root, source, "wire.mjs"), "stale");
+		const plan = planPlugins(root);
+		const wire = plan.get(`${source}/wire.mjs`)?.content.toString();
+		expect(wire).toContain("RUN_FAILURE_REASONS");
+		for (const dir of ownedDirectories()) {
+			expect(plan.get(`${dir}/${path}/wire.mjs`)?.content.toString()).toBe(wire);
+		}
+	});
 	test("refuses a plugin without a harness manifest directory", () => {
 		const root = fixture();
 		rmSync(join(root, "plugin-src/plugins/warren-coordinator/codex"), { recursive: true });
