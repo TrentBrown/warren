@@ -92,7 +92,7 @@ function verifyHandback(lifecycle, workflow, runId) {
 export function reconcile(workflowId, group, parent, ledger, trackHistory) {
 	const record = read("gatereeve", ["warren", "status", workflowId, ...ledger]);
 	const { admission, lifecycle, workflow } = record;
-	const park = verifyHistory(record, workflowId, trackHistory);
+	const history = verifyHistory(record, workflowId, trackHistory);
 	check(
 		group ? admission.coordinatorId === parent : !Object.hasOwn(admission, "coordinatorId"),
 		"Coordinator conflicts with admission or explicit legacy request",
@@ -110,9 +110,17 @@ export function reconcile(workflowId, group, parent, ledger, trackHistory) {
 		"Pending dispatch or conflicting active workload",
 	);
 	verifyHandback(lifecycle, workflow, runId);
-	const decision = pendingDecision(lifecycle, runId, park, status);
 	const prUrl = workflow.pullRequest?.url ?? null;
 	check(workflow.pullRequest == null || validLink(prUrl), "Invalid PR URL");
 	check(status !== "recorded-ready-pr" || prUrl, "Recorded PR has no URL");
-	return { row: { workflowId, runId, status, prUrl, decision }, workloads: lifecycle.workloads };
+	const { workloads } = lifecycle;
+	if (history.missing) {
+		return {
+			row: { workflowId, runId, status },
+			workloads,
+			reason: "GateReeve omitted park history. Decision state needs manual attention",
+		};
+	}
+	const decision = pendingDecision(lifecycle, runId, history.latest, status);
+	return { row: { workflowId, runId, status, prUrl, decision }, workloads };
 }

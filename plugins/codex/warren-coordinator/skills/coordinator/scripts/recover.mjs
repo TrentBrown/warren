@@ -6,16 +6,19 @@ import { reconcile } from "./reconcile.mjs";
 
 function recover(parent, legacy, ledger) {
 	const report = { coordinatorId: parent, ordinary: [], workflows: [], legacy: [], unresolved: [] };
+	function unresolved(identity, reason) {
+		report.unresolved.push({
+			...identity,
+			reason,
+			action: "Refresh the full report before acting",
+		});
+	}
 	function attempt(identity, fn) {
 		try {
 			return fn();
 		} catch (error) {
 			const reason = error instanceof ReadError ? error.message : "Malformed operator response";
-			report.unresolved.push({
-				...identity,
-				reason,
-				action: "Refresh the full report before acting",
-			});
+			unresolved(identity, reason);
 		}
 	}
 	const data = attempt({ coordinatorId: parent }, () => snapshot(parent));
@@ -44,24 +47,25 @@ function recover(parent, legacy, ledger) {
 			seen.add(id);
 		}
 	}
-	const verified = [];
+	const candidates = [];
 	for (const workflowId of new Set([...groups.keys(), ...legacy])) {
 		const group = groups.get(workflowId);
 		const result = attempt({ workflowId }, () =>
 			reconcile(workflowId, group, parent, ledger, trackHistory),
 		);
 		if (!result) continue;
-		verified.push(result);
+		candidates.push(result);
 	}
 	// Resolve overlaps only after reading every history, independent of order.
-	for (const { row, workloads } of verified) {
+	for (const { row, workloads, reason } of candidates) {
 		attempt({ workflowId: row.workflowId }, () => {
 			const tagged = groups.has(row.workflowId);
 			check(
 				!workloads.some((w) => conflicts.has(w.runId) || (!tagged && parentIds.has(w.runId))),
 				"Conflicting workload histories",
 			);
-			(tagged ? report.workflows : report.legacy).push(row);
+			if (reason) unresolved({ ...row, legacy: !tagged }, reason);
+			else (tagged ? report.workflows : report.legacy).push(row);
 		});
 	}
 	return report;

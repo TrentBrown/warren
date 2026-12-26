@@ -1,10 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { describe, expect, test } from "bun:test";
+import { unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { encodeCursor } from "../src/coordinators/cursor.ts";
 import {
-	COORDINATOR_TEST_TOKEN,
 	type CoordinatorServer,
 	coordinatorAuth,
 	dispatch,
@@ -12,7 +10,6 @@ import {
 	startCoordinator,
 	startCoordinatorServer,
 } from "../src/server/handlers/coordinators.test-helpers.ts";
-import { SOURCE_SKILL } from "./coordinator-plugin-packages.ts";
 import {
 	CHECKPOINT,
 	conflicts,
@@ -21,71 +18,23 @@ import {
 	PR,
 	status,
 } from "./coordinator-recovery-fixture.ts";
+import {
+	CURSOR,
+	disputedReferences,
+	fixture,
+	NORMAL,
+	neverParked,
+	PARENT,
+	PROJECT,
+	RUN,
+	recover,
+	snapshotFixture,
+	stub,
+	WF,
+} from "./coordinator-recovery-harness.ts";
 
-const ROOT = resolve(import.meta.dir, "..");
-const HELPER = join(ROOT, SOURCE_SKILL, "scripts/recover.mjs");
-const WF = `wf-${"a".repeat(32)}`;
 const OTHER = `wf-${"b".repeat(32)}`;
 const LEGACY = `wf-${"c".repeat(32)}`;
-const dirs: string[] = [];
-afterEach(() => {
-	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function fixture(warren: string) {
-	const dir = mkdtempSync(join(tmpdir(), "warren-recovery-"));
-	dirs.push(dir);
-	mkdirSync(join(dir, "warren-coordinator"));
-	for (const [name, body] of Object.entries({
-		warren,
-		gatereeve: `
-[ "$1 $2" = "warren status" ] && [ "$4" = "--ledger-root" ] && [ "$5" = "$HOME" ] && [ "$6" = "--json" ] || exit 2
-cat "$HOME/$3"`,
-	})) {
-		writeFileSync(
-			join(dir, name),
-			`#!/bin/sh
-echo "${name} $*" >> "$HOME/reads"
-${body}
-`,
-			{ mode: 0o755 },
-		);
-	}
-	return dir;
-}
-
-async function recover(
-	dir: string,
-	parent: string,
-	extra: string[] = [],
-	base = "http://127.0.0.1:1",
-	code = 0,
-) {
-	writeFileSync(join(dir, "reads"), "");
-	const proc = Bun.spawn(["node", HELPER, parent, "--ledger-root", dir, ...extra], {
-		cwd: dir,
-		env: {
-			PATH: `${dir}:${process.env.PATH}`,
-			HOME: dir,
-			XDG_STATE_HOME: dir,
-			WARREN_BASE_URL: base,
-			WARREN_API_TOKEN: COORDINATOR_TEST_TOKEN,
-			CLI: join(ROOT, "src/cli/main.ts"),
-		},
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	const [out, err, exit] = await Promise.all([
-		new Response(proc.stdout).text(),
-		new Response(proc.stderr).text(),
-		proc.exited,
-	]);
-	expect(err).toBe("");
-	expect(out).not.toContain("PRIVATE");
-	expect(exit, out).toBe(code);
-	const reads = readFileSync(join(dir, "reads"), "utf8").trim().split("\n");
-	return { report: JSON.parse(out), reads };
-}
 
 async function spawnWorker(
 	server: CoordinatorServer,
@@ -187,56 +136,6 @@ describe("recover.mjs", () => {
 	}, 60000);
 });
 
-const PARENT = "crd_000000000001";
-const RUN = "run_000000000001";
-const NORMAL = "run_000000000002";
-const PROJECT = "prj_000000000001";
-
-function stub(dir: string, command: string, data: unknown, file = command) {
-	writeFileSync(
-		join(dir, file),
-		JSON.stringify({ schema: "warren.cli/v1", command, type: "result", data }),
-	);
-}
-
-const CURSOR = encodeCursor(["0".repeat(16), "1".repeat(16)]);
-function snapshotFixture() {
-	const dir = fixture(
-		'case "$1" in runs) cat "$HOME/runs";; show) cat "$HOME/$2";; *) exit 2;; esac',
-	);
-	const detail = {
-		id: RUN,
-		projectId: PROJECT,
-		coordinatorId: PARENT,
-		workflowId: WF,
-		deliveryMode: "governed",
-		prompt: "PRIVATE",
-	};
-	const snapshot = {
-		coordinatorId: PARENT,
-		total: 2,
-		cursor: CURSOR,
-		needsAttention: 2,
-		runs: [
-			{ id: RUN, projectId: PROJECT, attention: ["question"] },
-			{
-				id: NORMAL,
-				projectId: PROJECT,
-				state: "failed",
-				attention: ["failed"],
-				failureReason: "crashed",
-				prState: null,
-				prUrl: null,
-			},
-		],
-	};
-	stub(dir, "runs", snapshot);
-	stub(dir, "show", detail, RUN);
-	stub(dir, "show", { ...detail, id: NORMAL, deliveryMode: "standard", workflowId: null }, NORMAL);
-	const ledger = status(WF, PARENT, [RUN], PROJECT);
-	return { dir, detail, ledger, snapshot };
-}
-
 describe("recovery uncertainty", () => {
 	test("keeps ordinary attention through ledger outages and conflicting or missing associations", async () => {
 		const { dir, detail, ledger } = snapshotFixture();
@@ -314,6 +213,75 @@ describe("recovery uncertainty", () => {
 		}
 	}, 15000);
 
+	for (const active of [RUN, null]) {
+		const phase = active ? "running" : "not-ready";
+		test(`keeps ${phase} work unresolved without explicit park history`, async () => {
+			const { dir, ledger, snapshot } = snapshotFixture();
+			stub(dir, "runs", {
+				...snapshot,
+				total: 1,
+				needsAttention: 0,
+				cursor: encodeCursor(["0".repeat(16)]),
+				runs: [{ id: RUN, projectId: PROJECT, attention: [] }],
+			});
+			const record = neverParked(ledger, active);
+			expect(Object.hasOwn(record.lifecycle, "parks")).toBe(false);
+			writeFileSync(join(dir, WF), JSON.stringify(record));
+			const { report, reads } = await recover(dir, PARENT, [], undefined, 1);
+			expect(report.workflows).toEqual([]);
+			expect(report.unresolved).toEqual([
+				expect.objectContaining({
+					workflowId: WF,
+					runId: RUN,
+					status: phase,
+					reason: expect.stringContaining("park history"),
+					action: expect.stringContaining("Refresh"),
+				}),
+			]);
+			expect(reads).toEqual([
+				`warren runs --parent ${PARENT} --json`,
+				`warren show ${RUN} --json`,
+				`gatereeve warren status ${WF} --ledger-root ${dir} --json`,
+			]);
+		});
+
+		test(`accepts explicit empty park history on ${phase} work`, async () => {
+			const { dir, ledger } = snapshotFixture();
+			const record = neverParked(ledger, active);
+			writeFileSync(
+				join(dir, WF),
+				JSON.stringify({ ...record, lifecycle: { ...record.lifecycle, parks: [] } }),
+			);
+			const { report } = await recover(dir, PARENT);
+			expect(report.unresolved).toEqual([]);
+			expect(report.workflows).toEqual([
+				{ workflowId: WF, runId: RUN, status: phase, decision: null, prUrl: null },
+			]);
+		});
+	}
+
+	test("refuses an explicitly empty park list when the workflow is parked", async () => {
+		const { dir, ledger } = snapshotFixture();
+		ledger.lifecycle.parks = [];
+		writeFileSync(join(dir, WF), JSON.stringify(ledger));
+		const { report } = await recover(dir, PARENT, [], undefined, 1);
+		expect(report.workflows).toEqual([]);
+		expect(report.unresolved[0].reason).toContain("without a current decision");
+	});
+
+	test("keeps an unclosed escalation visible when a later park is present", async () => {
+		const { dir, ledger } = snapshotFixture();
+		const [prior, current] = ledger.lifecycle.parks;
+		const parks = [{ ...prior, needsT3: true, closed: null }, current];
+		writeFileSync(
+			join(dir, WF),
+			JSON.stringify({ ...ledger, lifecycle: { ...ledger.lifecycle, parks } }),
+		);
+		const { report } = await recover(dir, PARENT, [], undefined, 1);
+		expect(report.unresolved[0].reason).toContain("manual attention");
+		expect(report.workflows).toEqual([]);
+	});
+
 	test("flags a current escalation even when status no longer says parked", async () => {
 		const { dir, ledger } = snapshotFixture();
 		ledger.workflow.status = "not-ready";
@@ -386,6 +354,42 @@ describe("recovery uncertainty", () => {
 		const { report, reads } = await recover(dir, PARENT, [], undefined, 1);
 		expect(report.unresolved[0].coordinatorId).toBe(PARENT);
 		expect(reads).toHaveLength(1);
+	});
+
+	const disputedId = "run_000000000003";
+	for (const [shape, patch] of Object.entries(disputedReferences(WF, disputedId))) {
+		test(`withholds a legacy decision disputed inside a malformed ${shape} reference`, async () => {
+			const { dir, detail, ledger } = snapshotFixture();
+			const id = disputedId;
+			stub(dir, "show", { ...detail, id, coordinatorId: null, workflowId: null }, id);
+			writeFileSync(join(dir, LEGACY), JSON.stringify(status(LEGACY, undefined, [id], PROJECT)));
+			writeFileSync(
+				join(dir, WF),
+				JSON.stringify({ ...ledger, lifecycle: { ...ledger.lifecycle, ...patch } }),
+			);
+			const { report, reads } = await recover(dir, PARENT, ["--legacy", LEGACY], undefined, 1);
+			expect(report.legacy).toEqual([]);
+			expect(report.workflows).toEqual([]);
+			expect(
+				report.unresolved.map((entry: { workflowId: string }) => entry.workflowId).sort(),
+			).toEqual([WF, LEGACY]);
+			expect(report.ordinary[0].id).toBe(NORMAL);
+			expect(reads.filter((line) => line.startsWith("gatereeve"))).toHaveLength(2);
+		});
+	}
+
+	test("ignores run IDs inside question and authority data during conflict checks", async () => {
+		const { dir, detail, ledger } = snapshotFixture();
+		const id = disputedId;
+		stub(dir, "show", { ...detail, id, coordinatorId: null, workflowId: null }, id);
+		writeFileSync(join(dir, LEGACY), JSON.stringify(status(LEGACY, undefined, [id], PROJECT)));
+		const ref = { runId: id };
+		const record = { question: ref, options: [{ ...ref, authorizes: ref }], authority: ref };
+		const lifecycle = { ...ledger.lifecycle, parks: [{ record }] };
+		writeFileSync(join(dir, WF), JSON.stringify({ ...ledger, lifecycle }));
+		const { report } = await recover(dir, PARENT, ["--legacy", LEGACY], undefined, 1);
+		expect(report.legacy[0].runId).toBe(id);
+		expect(report.unresolved).toEqual([expect.objectContaining({ workflowId: WF })]);
 	});
 
 	test("withholds disputed legacy runs even if the other history is unresolved or tagged", async () => {

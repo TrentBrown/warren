@@ -1,38 +1,61 @@
 // Identity checks apply to the entire ledger history. Only the latest park can
 // supply an answerable decision. Historical checkpoints may differ from today's.
-import { check, present } from "./operator-reads.mjs";
+import { check, present, RUN } from "./operator-reads.mjs";
 
 const MANUAL = "Unreadable park history needs manual attention";
 
-// A malformed singleton or keyed collection can still dispute a claim. Validate the collections
-// separately after all run IDs have reached the cross-workflow check.
-function rows(value) {
-	if (Array.isArray(value)) return value;
-	return value && typeof value === "object" ? [value, ...Object.values(value)] : [];
+// These fields contain question text, decisions and grants outside the workload history.
+const CONTENT = new Set([
+	"question",
+	"options",
+	"recommended",
+	"answer",
+	"effect",
+	"rejections",
+	"posts",
+	"reports",
+	"authority",
+	"authorization",
+	"authorizes",
+	"grant",
+	"mandate",
+	"evidence",
+	"blockers",
+]);
+
+function isRunReference(key, value) {
+	return (key === "runId" || key === "warrenRunId") && typeof value === "string" && RUN.test(value);
 }
 
+// A malformed array or keyed wrapper can mention several runs, including a
+// direct runId beside further references. Collect claims before rejecting a
+// malformed history. A claim can dispute ownership but never establish it.
 function registerClaims({ lifecycle, workflow, correlation }, trackHistory) {
-	const workers = rows(lifecycle?.workloads);
-	const workloads = new Set(workers.map((w) => w?.runId));
-	const claims = new Set(workloads);
-	function collect(reference) {
-		for (const item of rows(reference)) claims.add(item?.runId);
+	const pending = [
+		lifecycle?.workloads,
+		lifecycle?.hostFinalization,
+		lifecycle?.checkpoint?.writer,
+		lifecycle?.handback,
+		workflow?.handback,
+		lifecycle?.parks,
+		correlation,
+	];
+	const claims = new Set();
+	const active = lifecycle?.active;
+	if (typeof active === "string") claims.add(active);
+	else pending.push(active);
+	while (pending.length) {
+		const item = pending.pop();
+		if (!item || typeof item !== "object") continue;
+		for (const [key, value] of Object.entries(item)) {
+			if (CONTENT.has(key)) continue;
+			if (isRunReference(key, value)) claims.add(value);
+			if (value && typeof value === "object") pending.push(value);
+		}
 	}
-	claims.add(lifecycle?.active);
-	collect(lifecycle?.hostFinalization);
-	collect(lifecycle?.handback);
-	collect(workflow?.handback);
-	collect(lifecycle?.checkpoint?.writer);
-	for (const worker of workers) collect(worker?.delivery?.proof);
-	for (const event of rows(correlation)) claims.add(event?.warrenRunId);
-	for (const park of rows(lifecycle?.parks)) {
-		claims.add(park?.runId);
-		collect(park?.record);
-		collect(park?.record?.context);
-	}
-	claims.delete(null);
-	claims.delete(undefined);
 	trackHistory(claims);
+	const workers = Array.isArray(lifecycle?.workloads) ? lifecycle.workloads : [];
+	const workloads = new Set(workers.map((w) => w?.runId));
 	for (const id of claims) check(workloads.has(id), "Run outside admitted workload history");
 }
 
@@ -81,18 +104,20 @@ function validClosure(closed) {
 	return Number.isFinite(date.getTime()) && date.toISOString() === closed.at;
 }
 
-function verifyParks({ parks = [] }, binding) {
+function verifyParks({ parks }, binding) {
+	// GateReeve may omit this field before the first park. A partial read
+	// with a missing history looks identical, so keep that uncertainty.
+	if (parks === undefined) return { missing: true };
 	check(Array.isArray(parks), MANUAL);
 	const seen = new Set();
 	for (const park of parks) {
 		verifyPark(park, binding);
 		check(!seen.has(park.parkId), MANUAL);
 		seen.add(park.parkId);
+		// Later records, answers and attempted effects do not prove closure.
+		if (park.needsT3) check(validClosure(park.closed), "Park needs manual attention");
 	}
-	const latest = parks.at(-1);
-	// An answer or attempted effect is not proof that an escalation was cleared.
-	if (latest?.needsT3) check(validClosure(latest.closed), "Park needs manual attention");
-	return latest;
+	return { missing: false, latest: parks.at(-1) };
 }
 
 export function verifyHistory(record, workflowId, trackHistory) {
@@ -106,7 +131,7 @@ export function verifyHistory(record, workflowId, trackHistory) {
 		"Conflicting workflow or admission identity",
 	);
 	const identity = { workflowId, admissionId: admission.admissionId };
-	const park = verifyParks(lifecycle, identity);
+	const history = verifyParks(lifecycle, identity);
 	check(
 		Array.isArray(lifecycle.workloads) && Array.isArray(correlation),
 		"Missing workload history or malformed correlation",
@@ -161,5 +186,5 @@ export function verifyHistory(record, workflowId, trackHistory) {
 			ids.every((id) => present(id) && id === ids[0]),
 		"Conflicting retained workflow run",
 	);
-	return park;
+	return history;
 }
