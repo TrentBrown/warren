@@ -20,13 +20,14 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runGit } from "../../workspace/git/exec.ts";
 import { fixtureGit, fixtureGitOrThrow, gitFixtureEnv } from "../../workspace/git/test-fixture.ts";
 import { collectFinalizeResult, type FinalizeGitRunner } from "./finalize-collect.ts";
 import type { InPodFinalizeIntent } from "./finalize-wire.ts";
-import { collectSalvage } from "./salvage.ts";
+import { collectSalvage, type InPodSalvage } from "./salvage.ts";
 import { runWorkspaceInit } from "./workspace-init.ts";
 
 describe("workspace-init partial clone (warren-3b44) — finalize operations from a blobless clone", () => {
@@ -126,7 +127,7 @@ describe("workspace-init partial clone (warren-3b44) — finalize operations fro
 		}
 	});
 
-	test("finalize collection + salvage path work from the partial clone", async () => {
+	test("finalizes and salvages a partial clone despite a stale run-ID bundle lock", async () => {
 		const root = mkdtempSync(join(tmpdir(), "warren-partial-finalize-"));
 		try {
 			const origin = await makeOrigin(root);
@@ -168,20 +169,24 @@ describe("workspace-init partial clone (warren-3b44) — finalize operations fro
 			// Salvage (no_intent window, no token): the dirty-tree fold-in +
 			// `<base>..HEAD` bundle capture still work from the partial clone.
 			writeFileSync(join(ws, "uncommitted.txt"), "lost work\n");
-			const salvage = await collectSalvage(
-				{ runId: "run_x1", workspacePath: ws, baseBranch: "main", gitToken: undefined },
-				{
-					git: cleanGit,
-					readFileBytes: (p) => import("node:fs/promises").then((m) => m.readFile(p)),
-					rm: (p) => import("node:fs/promises").then((m) => m.rm(p)),
-				},
-			);
+			const runId = `run_${crypto.randomUUID()}`;
+			const legacyLock = join(tmpdir(), `warren-salvage-${runId}.bundle.lock`);
+			await writeFile(legacyLock, "stale", { flag: "wx" });
+			let salvage: InPodSalvage;
+			try {
+				salvage = await collectSalvage(
+					{ runId, workspacePath: ws, baseBranch: "main", gitToken: undefined },
+					{ git: cleanGit, readFileBytes: readFile, rm: (p) => rm(p, { force: true }) },
+				);
+				expect(await readFile(legacyLock, "utf8")).toBe("stale");
+			} finally {
+				await rm(legacyLock, { force: true });
+			}
 			expect(salvage.rescueRef).toBeNull(); // no credential in this window
 			expect(salvage.bundleBase64).not.toBeNull();
 			expect(salvage.notes.join("\n")).toContain("folded into a warren bookkeeping commit");
 			// The bundle carries the run's commits (base..HEAD) — decode + list heads.
 			const bundlePath = join(root, "salvage.bundle");
-			const { writeFile } = await import("node:fs/promises");
 			const bytes = Buffer.from(salvage.bundleBase64 ?? "", "base64");
 			await writeFile(bundlePath, bytes);
 			const heads = await cleanGit(["bundle", "list-heads", bundlePath], { cwd: ws });
