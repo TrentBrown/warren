@@ -7,7 +7,7 @@ This page enumerates every `warren` command with its arguments, flags, and the s
 
 To refresh: `bun run gen:cli-ref`. To check (CI mode): `bun run gen:cli-ref:check`.
 
-Total commands: **32**.
+Total commands: **36**.
 
 ## Global options
 
@@ -475,6 +475,66 @@ warren coordinator list [options]
 | `--limit <n>` |  |  | how many to list (default 50, at most 500) |
 | `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
 | `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
+
+### `warren questions`
+
+list operator questions, oldest first (GET /questions)
+
+**`--json`:** one `result` record; `data`: `{questions: [question records], possiblyTruncated}`. Failures end with an `error` record. Oldest first. Warren applies `--state` before returning up to 500 questions. The CLI matches `--run` within that window. At the limit, `possiblyTruncated` is true even if the run has no visible matches.
+
+```bash
+warren questions [options] [command]
+```
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--run <id>` |  |  | select a run within the returned inbox window |
+| `--state <state>` |  |  | filter by state (open\|answered\|withdrawn) |
+| `--url <url>` |  |  | warren server base URL (env WARREN_BASE_URL) |
+| `--token <token>` |  |  | bearer token (env WARREN_API_TOKEN) |
+
+### `warren questions list`
+
+list questions with the same flags as questions
+
+**`--json`:** one `result` record; `data`: `{questions: [question records], possiblyTruncated}`. Failures end with an `error` record. Oldest first. Warren applies `--state` before returning up to 500 questions. The CLI matches `--run` within that window. At the limit, `possiblyTruncated` is true even if the run has no visible matches.
+
+```bash
+warren questions list [options]
+```
+
+### `warren questions show`
+
+show a question, its options and outcomes
+
+**`--json`:** one `result` record; `data`: `{question: {id, projectId, runId, externalKey, title, body, options, recommendedOptionId, labels, links, state, answer, withdrawal, outcomes, createdAt, updatedAt}}`. Failures end with an `error` record. Each option has an ID and label and may include a description and `noteRequired`.
+
+```bash
+warren questions show [options] <id>
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<id>` | yes | question ID (qst_xxx) |
+
+### `warren questions answer`
+
+relay a human's explicit choice for an ordinary worker question
+
+**`--json`:** one `result` record; `data`: `{question} as in questions show, with the recorded answer`. Failures end with an `error` record. Relay only the human's explicit `--option` and optional `--note`. Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting.
+
+```bash
+warren questions answer [options] <id>
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<id>` | yes | question ID (qst_xxx) |
+
+| Flag | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--option <id>` | yes |  | option ID chosen by the human |
+| `--note <text>` |  |  | human's note, required for some options |
 
 ### `warren runs`
 

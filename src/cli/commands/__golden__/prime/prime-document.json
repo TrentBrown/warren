@@ -528,6 +528,52 @@
       ]
     },
     {
+      "name": "questions",
+      "description": "list operator questions, oldest first (GET /questions)",
+      "options": [
+        {
+          "flags": "--run <id>",
+          "description": "select a run within the returned inbox window"
+        },
+        {
+          "flags": "--state <state>",
+          "description": "filter by state (open|answered|withdrawn)"
+        },
+        {
+          "flags": "--url <url>",
+          "description": "warren server base URL (env WARREN_BASE_URL)"
+        },
+        {
+          "flags": "--token <token>",
+          "description": "bearer token (env WARREN_API_TOKEN)"
+        }
+      ]
+    },
+    {
+      "name": "questions list",
+      "description": "list questions with the same flags as questions",
+      "options": []
+    },
+    {
+      "name": "questions show",
+      "description": "show a question, its options and outcomes",
+      "options": []
+    },
+    {
+      "name": "questions answer",
+      "description": "relay a human's explicit choice for an ordinary worker question",
+      "options": [
+        {
+          "flags": "--option <id>",
+          "description": "option ID chosen by the human"
+        },
+        {
+          "flags": "--note <text>",
+          "description": "human's note, required for some options"
+        }
+      ]
+    },
+    {
       "name": "runs",
       "description": "list runs (GET /runs), or a coordinator's workers and next cursor with --parent",
       "options": [
@@ -898,6 +944,38 @@
         "progress": [],
         "events": false,
         "result": "{coordinators: [...]}, newest first"
+      },
+      {
+        "command": "questions",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{questions: [question records], possiblyTruncated}",
+        "notes": "Oldest first. Warren applies `--state` before returning up to 500 questions. The CLI matches `--run` within that window. At the limit, `possiblyTruncated` is true even if the run has no visible matches."
+      },
+      {
+        "command": "questions list",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{questions: [question records], possiblyTruncated}",
+        "notes": "Oldest first. Warren applies `--state` before returning up to 500 questions. The CLI matches `--run` within that window. At the limit, `possiblyTruncated` is true even if the run has no visible matches."
+      },
+      {
+        "command": "questions show",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{question: {id, projectId, runId, externalKey, title, body, options, recommendedOptionId, labels, links, state, answer, withdrawal, outcomes, createdAt, updatedAt}}",
+        "notes": "Each option has an ID and label and may include a description and `noteRequired`."
+      },
+      {
+        "command": "questions answer",
+        "kind": "one-shot",
+        "progress": [],
+        "events": false,
+        "result": "{question} as in questions show, with the recorded answer",
+        "notes": "Relay only the human's explicit `--option` and optional `--note`. Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting."
       },
       {
         "command": "runs",

@@ -1,0 +1,161 @@
+/** Exercise the real CLI and Warren routes without dispatching a worker. */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import type { QuestionView } from "../../core/wire.ts";
+import {
+	call,
+	type QuestionsServer,
+	seedQuestion,
+	startQuestionsServer,
+} from "../../server/handlers/questions.test-helpers.ts";
+
+const projectId = "prj_000000000000";
+let server: QuestionsServer;
+let runId: string;
+
+beforeEach(async () => {
+	server = await startQuestionsServer();
+	await server.repos.projects.create({
+		id: projectId,
+		gitUrl: "https://example.org/fixture.git",
+		localPath: "/fixture",
+		defaultBranch: "main",
+	});
+	const run = await server.repos.runs.create({
+		projectId,
+		agentName: "fixture",
+		prompt: "fixture",
+		trigger: "cli",
+		renderedAgentJson: {},
+	});
+	runId = run.id;
+});
+
+afterEach(async () => {
+	await server.stop();
+});
+
+function ask(key: string, worker: string | null = runId) {
+	return seedQuestion(server.base, {
+		projectId,
+		runId: worker ?? undefined,
+		externalKey: key,
+		title: "Choose a format",
+		body: "How should the report be formatted?",
+		options: [
+			{ id: "csv", label: "CSV" },
+			{ id: "custom", label: "Custom", description: "Describe the format", noteRequired: true },
+		],
+		recommendedOptionId: "csv",
+		labels: [],
+		links: [],
+	});
+}
+
+async function cli(args: string[], errorCode?: string, exit = 1) {
+	const proc = Bun.spawn(
+		[
+			"bun",
+			"--env-file=/dev/null",
+			join(import.meta.dir, "../main.ts"),
+			"questions",
+			...args,
+			"--url",
+			server.base,
+			"--json",
+		],
+		{
+			env: {
+				PATH: process.env.PATH,
+				WARREN_CLIENT_CONFIG: "/nonexistent/warren-fixture-client.json",
+			},
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+	);
+	const [code, out, err] = await Promise.all([
+		proc.exited,
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text(),
+	]);
+	expect(code, err).toBe(errorCode ? exit : 0);
+	const record = JSON.parse(out);
+	expect(record.schema).toBe("warren.cli/v1");
+	if (errorCode) {
+		expect(record).toMatchObject({ type: "error", exitCode: exit, error: { code: errorCode } });
+	} else {
+		expect(record.type).toBe("result");
+	}
+	return record.data as unknown;
+}
+
+async function read(id: string): Promise<QuestionView> {
+	const response = await call<{ question: QuestionView }>(server.base, `/questions/${id}`);
+	expect(response.status).toBe(200);
+	return response.body.question;
+}
+
+// The fixture controller's sole effect is publishing a format decision. The
+// (question, revision) key makes a second poll a replay, including after restart.
+async function consume(id: string) {
+	const { answer } = await read(id);
+	if (answer === null) throw new Error("No decision to consume");
+	const reply = await call(server.base, `/questions/${id}/outcome`, {
+		body: {
+			key: `format-${answer.revision}`,
+			body: `${answer.optionId}: ${answer.note}`,
+			links: [],
+		},
+	});
+	return reply.status;
+}
+
+describe("questions CLI lifecycle", () => {
+	test("relays a specific choice and shows one controller outcome after two polls", async () => {
+		const first = await ask("one");
+		await ask("unlinked", null);
+		await ask("unrelated", "run_000000000002");
+		const other = await ask("two");
+		expect(await cli(["--state", "open", "--run", runId])).toEqual({
+			questions: [first, other],
+			possiblyTruncated: false,
+		});
+		expect(await cli(["show", first.id])).toEqual({ question: first });
+		const note = "  Markdown\nwith headers  ";
+		const args = ["answer", first.id, "--option", "custom", "--note", note];
+		const result = await cli(args);
+		const stored = await read(first.id);
+		expect(result).toEqual({ question: stored });
+		expect(stored.answer).toMatchObject({ optionId: "custom", note, revision: 1 });
+		await cli(args, "state_transition_error");
+		await cli(["answer", first.id, "--option", "csv"], "state_transition_error");
+		expect(await consume(first.id)).toBe(201);
+		expect(await consume(first.id)).toBe(200);
+		const final = await read(first.id);
+		expect(final.answer).toEqual(stored.answer);
+		expect(final.outcomes).toHaveLength(1);
+		expect(final.outcomes[0]).toMatchObject({ key: "format-1", body: `custom: ${note}` });
+		expect(await cli(["show", first.id])).toEqual({ question: final });
+		expect(await cli(["list", "--run", runId, "--state", "open"])).toEqual({
+			questions: [other],
+			possiblyTruncated: false,
+		});
+	}, 20000);
+
+	test("leaves rejected inputs open and refuses a stale choice after withdrawal", async () => {
+		const q = await ask("stale");
+		const args = ["answer", q.id];
+		await cli(args, "usage_error", 2);
+		await cli([...args, "--option", "csv", "--option", "custom"], "usage_error", 2);
+		await cli([...args, "--option", "unknown"], "question_input_rejected");
+		await cli([...args, "--option", "custom"], "question_input_rejected");
+		expect(await read(q.id)).toEqual(q);
+		const withdrawal = await call(server.base, `/questions/${q.id}/withdraw`, {
+			body: { by: "controller" },
+		});
+		expect(withdrawal.status).toBe(200);
+		await cli([...args, "--option", "csv"], "state_transition_error");
+		expect(await read(q.id)).toMatchObject({ state: "withdrawn", answer: null });
+		await cli(["show", "qst_000000000000"], "not_found");
+	}, 20000);
+});
