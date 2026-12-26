@@ -79,7 +79,8 @@ does not withdraw an already loaded identity.
   files. The [client][client] caches the token for 30 minutes and expires
   it on a 401 for a later request. Verify rotation and failure handling.
   Keep the socket, process namespace and mounts isolated from the forwarder.
-  RBAC authenticates the account. It cannot tell which container used a token.
+  The API server authenticates the token. RBAC authorizes requests for
+  the account and cannot tell which container used the token.
 - **Object scope.** A namespaced Role with `resourceNames: ["relay-state"]`
   can limit the Secret verbs above. Exclude list, watch, delete and create.
   [Top-level create cannot be name-limited](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources).
