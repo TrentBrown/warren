@@ -23,8 +23,10 @@ const CONTENT = new Set([
 	"blockers",
 ]);
 
-function isRunReference(key, value) {
-	return (key === "runId" || key === "warrenRunId") && typeof value === "string" && RUN.test(value);
+const RUN_KEYS = new Set(["runId", "warrenRunId"]);
+
+function isRunId(value) {
+	return typeof value === "string" && RUN.test(value);
 }
 
 // A malformed array or keyed wrapper can mention several runs, including a
@@ -49,14 +51,15 @@ function registerClaims({ lifecycle, workflow, correlation }, trackHistory) {
 		if (!item || typeof item !== "object") continue;
 		for (const [key, value] of Object.entries(item)) {
 			if (CONTENT.has(key)) continue;
-			if (isRunReference(key, value)) claims.add(value);
+			if (RUN_KEYS.has(key) && isRunId(value)) claims.add(value);
 			if (value && typeof value === "object") pending.push(value);
 		}
 	}
 	trackHistory(claims);
 	const workers = Array.isArray(lifecycle?.workloads) ? lifecycle.workloads : [];
-	const workloads = new Set(workers.map((w) => w?.runId));
-	for (const id of claims) check(workloads.has(id), "Run outside admitted workload history");
+	const workloadIds = new Set(workers.map((w) => w?.runId).filter(isRunId));
+	for (const id of claims) check(workloadIds.has(id), "Run outside admitted workload history");
+	return workloadIds;
 }
 
 function agrees(item, expected) {
@@ -65,11 +68,11 @@ function agrees(item, expected) {
 	);
 }
 
-function verifyPark(park, binding) {
+function verifyPark(park, binding, workloadIds) {
 	const context = park?.record?.context;
 	check(
 		context?.workflowId === binding.workflowId &&
-			present(context.runId) &&
+			workloadIds.has(context.runId) &&
 			present(context.checkpointId) &&
 			typeof park.needsT3 === "boolean" &&
 			[park.closed, park.answer, park.effect].every(
@@ -104,14 +107,14 @@ function validClosure(closed) {
 	return Number.isFinite(date.getTime()) && date.toISOString() === closed.at;
 }
 
-function verifyParks({ parks }, binding) {
+function verifyParks({ parks }, binding, workloadIds) {
 	// GateReeve may omit this field before the first park. A partial read
 	// with a missing history looks identical, so keep that uncertainty.
 	if (parks === undefined) return { missing: true };
 	check(Array.isArray(parks), MANUAL);
 	const seen = new Set();
 	for (const park of parks) {
-		verifyPark(park, binding);
+		verifyPark(park, binding, workloadIds);
 		check(!seen.has(park.parkId), MANUAL);
 		seen.add(park.parkId);
 		// Later records, answers and attempted effects do not prove closure.
@@ -121,7 +124,9 @@ function verifyParks({ parks }, binding) {
 }
 
 export function verifyHistory(record, workflowId, trackHistory) {
-	registerClaims(record, trackHistory);
+	// The overlap scan ignores malformed IDs. Each structured reference must still
+	// name an admitted workload, even when it cannot dispute another workflow.
+	const workloadIds = registerClaims(record, trackHistory);
 	const { admission, lifecycle, workflow, correlation = [] } = record;
 	check(
 		admission?.workflowId === workflowId &&
@@ -131,13 +136,13 @@ export function verifyHistory(record, workflowId, trackHistory) {
 		"Conflicting workflow or admission identity",
 	);
 	const identity = { workflowId, admissionId: admission.admissionId };
-	const history = verifyParks(lifecycle, identity);
+	const history = verifyParks(lifecycle, identity, workloadIds);
 	check(
 		Array.isArray(lifecycle.workloads) && Array.isArray(correlation),
 		"Missing workload history or malformed correlation",
 	);
 	for (const ref of [lifecycle.hostFinalization, lifecycle.checkpoint?.writer]) {
-		check(ref == null || present(ref.runId), "Invalid workload reference");
+		check(ref == null || workloadIds.has(ref.runId), "Invalid workload reference");
 	}
 	const references = [
 		record,
@@ -164,7 +169,7 @@ export function verifyHistory(record, workflowId, trackHistory) {
 	}
 	for (const event of correlation) {
 		check(
-			present(event?.warrenRunId) &&
+			workloadIds.has(event?.warrenRunId) &&
 				event.workflowId === workflowId &&
 				agrees(event, {
 					projectId: admission.warren.projectId,
