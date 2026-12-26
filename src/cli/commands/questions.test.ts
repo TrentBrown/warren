@@ -62,6 +62,13 @@ describe("questions", () => {
 				"--url",
 				"--option",
 				"--note",
+				"--note=another note",
+				"--state=open",
+				"--run=run_000000000001",
+				"--output=json",
+				"--token=fixture",
+				"--url=http://localhost",
+				"--option=csv",
 			]) {
 				const tokens = [...command, "--note", flag];
 				expect(bindQuestionNotes(tokens)).toEqual(tokens);

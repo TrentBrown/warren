@@ -141,10 +141,10 @@ export function bindQuestionNotes(argv: string[]): string[] {
 	for (let i = start + 1; i < args.length && args[i] !== "--"; i++) {
 		const next = args[i + 1];
 		if (args[i] !== "--note" || !next?.startsWith("-")) continue;
-		if (
-			/^(-h|-V|--version|--help|--|--json|--(?:note|option|url|token|output)(?:=.*)?)$/s.test(next)
-		)
-			continue;
+		// A complete switch is ambiguous. Keep it as a switch, but bind a
+		// sentence like "--output=json is useful" as a single note operand.
+		if (/^(?:-h|-V|--|--(?:version|help|json|note|option|url|token|output))$/.test(next)) continue;
+		if (/^--[\w-]+=\S*$/.test(next) || next.startsWith("--note=")) continue;
 		args.splice(i, 2, `--note=${next}`);
 	}
 	return args;

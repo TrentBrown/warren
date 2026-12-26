@@ -65,10 +65,7 @@ async function invoke(args: string[]) {
 			"--json",
 		],
 		{
-			env: {
-				PATH: process.env.PATH,
-				WARREN_CLIENT_CONFIG: "/nonexistent/warren-fixture-client.json",
-			},
+			env: { PATH: process.env.PATH, WARREN_CLIENT_CONFIG: "/nonexistent/client.json" },
 			stdout: "pipe",
 			stderr: "pipe",
 		},
@@ -155,10 +152,12 @@ describe("questions CLI lifecycle", () => {
 		expect(help.out).toContain("Usage: warren questions answer");
 		await cli([...args, "--note"], "usage_error", 2);
 		await cli([...args, "--unexpected"], "usage_error", 2);
-		await cli([...args, "--note", "--option", "csv"], "usage_error", 2);
+		for (const flag of ["--option=csv", "--state=open", `--run=${runId}`]) {
+			await cli([...args, "--note", flag], "usage_error", 2);
+		}
 		expect(await read(q.id)).toEqual(q);
-		await cli([...args, "--note=--state"]);
-		expect((await read(q.id)).answer?.note).toBe("--state");
+		await cli([...args, "--note=--state=open"]);
+		expect((await read(q.id)).answer?.note).toBe("--state=open");
 	}, 20000);
 
 	test("preserves separate dash-prefixed text without applying list filters", async () => {
@@ -168,6 +167,7 @@ describe("questions CLI lifecycle", () => {
 			"--unexpected",
 			"- keep both headers",
 			"-V enables verbose output",
+			"--output=json keeps the output machine-readable",
 		]) {
 			const q = await ask(note);
 			await cli(["answer", q.id, "--option", "custom", "--note", note]);
