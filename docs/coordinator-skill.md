@@ -219,7 +219,9 @@ The plugin source is in `plugin-src/` and uses GateReeve's layout:
 
 `bun run gen:plugins` writes the marketplace tree that the harnesses
 install: `.claude-plugin/`, `.agents/plugins/` and `plugins/`. Commit the
-source and the output together. `bun run gen:plugins:check` runs inside
+source and the output together. The generator also writes the shared
+`scripts/wire.mjs` in the skill from Warren’s wire definitions. Keep it
+with the generated harness copies. `bun run gen:plugins:check` runs inside
 `bun run lint` and fails when the output is out of date.
 
 `scripts/check-coordinator-plugin.ts` runs in `bun test`. It checks that the

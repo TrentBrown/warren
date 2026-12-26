@@ -1,6 +1,15 @@
 // Read only the CLI projections needed by the coordinator report.
 import { spawnSync } from "node:child_process";
 
+import {
+	ATTENTION_REASONS,
+	COORDINATOR_CURSOR_PREFIX,
+	COORDINATOR_WORKER_LIMIT,
+	PULL_REQUEST_LIFECYCLES,
+	RUN_FAILURE_REASONS,
+	RUN_STATES,
+} from "./wire.mjs";
+
 export const RUN = /^run_[0-9a-hjkmnp-tv-z]{12}$/;
 export const WORKFLOW = /^wf-[a-f0-9]{32}$/;
 export const present = (value) => typeof value === "string" && value.trim().length > 0;
@@ -38,8 +47,13 @@ export function read(command, args) {
 
 // c1 cursors contain one eight-byte fingerprint per worker in the full snapshot.
 function validCursor(cursor, total) {
-	if (!present(cursor) || !cursor.startsWith("c1.") || total > 500) return false;
-	const payload = cursor.slice(3);
+	if (
+		!present(cursor) ||
+		!cursor.startsWith(COORDINATOR_CURSOR_PREFIX) ||
+		total > COORDINATOR_WORKER_LIMIT
+	)
+		return false;
+	const payload = cursor.slice(COORDINATOR_CURSOR_PREFIX.length);
 	const bytes = Buffer.from(payload, "base64url");
 	return bytes.length === total * 8 && bytes.toString("base64url") === payload;
 }
@@ -91,18 +105,16 @@ export function detail(id, parent) {
 function ordinarySummary(worker) {
 	const { state, attention, failureReason, prState, prUrl } = worker;
 	check(
-		["queued", "running", "succeeded", "failed", "cancelled"].includes(state) &&
-			[null, "open", "merged", "closed_unmerged"].includes(prState) &&
-			(failureReason === null || present(failureReason)) &&
+		RUN_STATES.includes(state) &&
+			(prState === null || PULL_REQUEST_LIFECYCLES.includes(prState)) &&
+			(failureReason === null ||
+				(state === "failed" && RUN_FAILURE_REASONS.includes(failureReason))) &&
 			(prUrl === null || validLink(prUrl)),
 		"Invalid ordinary worker summary",
 	);
 	const ready = state === "succeeded" && prState === "open";
 	check(
-		Array.isArray(attention) &&
-			attention.every((reason) => ["question", "failed", "pr_ready", "stalled"].includes(reason)) &&
-			new Set(attention).size === attention.length &&
-			attention.includes("failed") === (state === "failed") &&
+		attention.includes("failed") === (state === "failed") &&
 			attention.includes("pr_ready") === ready &&
 			(!ready || prUrl) &&
 			(!attention.includes("stalled") || ["queued", "running"].includes(state)),
@@ -111,6 +123,12 @@ function ordinarySummary(worker) {
 }
 
 export function classify(worker, parent, groups, report) {
+	check(
+		Array.isArray(worker.attention) &&
+			worker.attention.every((reason) => ATTENTION_REASONS.includes(reason)) &&
+			new Set(worker.attention).size === worker.attention.length,
+		"Invalid parent attention list",
+	);
 	const run = detail(worker.id, parent);
 	check(
 		(worker.projectId === null || present(worker.projectId)) && worker.projectId === run.projectId,

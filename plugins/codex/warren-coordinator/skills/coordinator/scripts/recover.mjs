@@ -20,39 +20,49 @@ function recover(parent, legacy, ledger) {
 	}
 	const data = attempt({ coordinatorId: parent }, () => snapshot(parent));
 	if (!data) return report;
+	// Keep independent verified rows even when the aggregate attention count is stale.
+	attempt({ coordinatorId: parent }, () =>
+		check(
+			data.needsAttention ===
+				data.runs.filter((worker) => Array.isArray(worker.attention) && worker.attention.length > 0)
+					.length,
+			"Inconsistent coordinator attention count",
+		),
+	);
 	report.cursor = data.cursor;
 	const groups = new Map();
 	for (const worker of data.runs) {
 		attempt({ runId: worker.id }, () => classify(worker, parent, groups, report));
 	}
 	// Parent membership is positive evidence even when the detail read fails.
-	const seen = new Set(data.runs.map((worker) => worker.id));
+	const parentIds = new Set(data.runs.map((worker) => worker.id));
+	const seen = new Set();
 	const conflicts = new Set();
-	function trackLegacy(workloads) {
+	function trackHistory(workloads) {
 		for (const workload of workloads) {
 			const id = workload?.runId;
 			if (seen.has(id)) conflicts.add(id);
 			seen.add(id);
 		}
 	}
-	const explicit = [];
+	const verified = [];
 	for (const workflowId of new Set([...groups.keys(), ...legacy])) {
 		const group = groups.get(workflowId);
 		const result = attempt({ workflowId }, () =>
-			reconcile(workflowId, group, parent, ledger, trackLegacy),
+			reconcile(workflowId, group, parent, ledger, trackHistory),
 		);
 		if (!result) continue;
-		if (group) report.workflows.push(result.row);
-		else explicit.push(result);
+		verified.push(result);
 	}
-	// Resolve overlaps only after reading every explicit history, independent of order.
-	for (const { row, workloads } of explicit) {
+	// Resolve overlaps only after reading every history, independent of order.
+	for (const { row, workloads } of verified) {
 		attempt({ workflowId: row.workflowId }, () => {
+			const tagged = groups.has(row.workflowId);
 			check(
-				!workloads.some((w) => conflicts.has(w.runId)),
-				"Conflicting legacy workload histories",
+				!workloads.some((w) => conflicts.has(w.runId) || (!tagged && parentIds.has(w.runId))),
+				"Conflicting workload histories",
 			);
-			report.legacy.push(row);
+			(tagged ? report.workflows : report.legacy).push(row);
 		});
 	}
 	return report;

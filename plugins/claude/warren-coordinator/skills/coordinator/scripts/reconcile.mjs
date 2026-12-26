@@ -84,13 +84,14 @@ function pendingDecision(lifecycle, runId) {
 	};
 }
 
-export function reconcile(workflowId, group, parent, ledger, trackLegacy) {
+export function reconcile(workflowId, group, parent, ledger, trackHistory) {
 	const { admission, lifecycle, workflow } = read("gatereeve", [
 		"warren",
 		"status",
 		workflowId,
 		...ledger,
 	]);
+	if (Array.isArray(lifecycle?.workloads)) trackHistory(lifecycle.workloads);
 	check(
 		admission?.workflowId === workflowId &&
 			lifecycle?.workflowId === workflowId &&
@@ -102,8 +103,6 @@ export function reconcile(workflowId, group, parent, ledger, trackLegacy) {
 		group ? admission.coordinatorId === parent : !Object.hasOwn(admission, "coordinatorId"),
 		"Coordinator conflicts with admission or explicit legacy request",
 	);
-	// An unresolved status cannot erase another workflow's claim on these runs.
-	if (!group && Array.isArray(lifecycle.workloads)) trackLegacy(lifecycle.workloads);
 	const runId = verifyWorkloads(admission, lifecycle, group);
 	check(present(lifecycle.checkpoint?.checkpointId), "Missing GateReeve checkpoint");
 	const status = workflow?.status;

@@ -265,6 +265,7 @@ function snapshotFixture() {
 		coordinatorId: PARENT,
 		total: 2,
 		cursor: CURSOR,
+		needsAttention: 2,
 		runs: [
 			{ id: RUN, projectId: PROJECT, attention: ["question"] },
 			{
@@ -272,7 +273,7 @@ function snapshotFixture() {
 				projectId: PROJECT,
 				state: "failed",
 				attention: ["failed"],
-				failureReason: "unknown",
+				failureReason: "crashed",
 				prState: null,
 				prUrl: null,
 			},
@@ -313,7 +314,7 @@ describe("recovery uncertainty", () => {
 					id: NORMAL,
 					state: "failed",
 					attention: ["failed"],
-					failureReason: "unknown",
+					failureReason: "crashed",
 					prUrl: null,
 				},
 			]);
@@ -401,50 +402,45 @@ describe("recovery uncertainty", () => {
 		expect(reads).toHaveLength(1);
 	});
 
-	test("rejects two legacy histories claiming the same pre-tag workload", async () => {
+	test("withholds disputed legacy runs even if the other history is unresolved or tagged", async () => {
 		const { dir, detail, ledger } = snapshotFixture();
 		const id = "run_000000000003";
 		stub(dir, "show", { ...detail, id, coordinatorId: null, workflowId: null }, id);
-		writeFileSync(join(dir, WF), JSON.stringify(ledger));
-		for (const wf of [LEGACY, OTHER]) {
-			writeFileSync(join(dir, wf), JSON.stringify(status(wf, undefined, [id], PROJECT)));
+		writeFileSync(join(dir, LEGACY), JSON.stringify(status(LEGACY, undefined, [id], PROJECT)));
+		const other = status(OTHER, undefined, [id], PROJECT);
+		const noCheckpoint = {
+			...other,
+			lifecycle: { ...other.lifecycle, checkpoint: null },
+			workflow: null,
+		};
+		for (const conflict of [other, noCheckpoint, status(WF, PARENT, [RUN, id], PROJECT)]) {
+			const tagged = conflict.admission.workflowId === WF;
+			writeFileSync(join(dir, WF), JSON.stringify(tagged ? conflict : ledger));
+			writeFileSync(join(dir, OTHER), JSON.stringify(conflict));
+			const extra = tagged ? [] : ["--legacy", OTHER];
+			const { report } = await recover(dir, PARENT, ["--legacy", LEGACY, ...extra], undefined, 1);
+			expect(report.legacy).toEqual([]);
+			expect(report.workflows).toHaveLength(tagged ? 0 : 1);
+			expect(report.unresolved).toHaveLength(2);
 		}
-		const { report } = await recover(
-			dir,
-			PARENT,
-			["--legacy", LEGACY, "--legacy", OTHER],
-			undefined,
-			1,
-		);
-		expect(report.legacy).toEqual([]);
-		expect(report.workflows).toHaveLength(1);
-		expect(report.unresolved).toHaveLength(2);
 	});
 
-	test("withholds an ambiguous legacy decision even without a second checkpoint", async () => {
-		const { dir, detail, ledger } = snapshotFixture();
-		const id = "run_000000000003";
-		stub(dir, "show", { ...detail, id, coordinatorId: null, workflowId: null }, id);
+	test("refuses an unsupported failure reason and contradictory attention total", async () => {
+		const { dir, snapshot, ledger } = snapshotFixture();
 		writeFileSync(join(dir, WF), JSON.stringify(ledger));
-		writeFileSync(join(dir, LEGACY), JSON.stringify(status(LEGACY, undefined, [id], PROJECT)));
-		const unknown = status(OTHER, undefined, [id], PROJECT);
-		writeFileSync(
-			join(dir, OTHER),
-			JSON.stringify({
-				...unknown,
-				lifecycle: { ...unknown.lifecycle, checkpoint: null },
-				workflow: null,
-			}),
-		);
-		const { report } = await recover(
-			dir,
+		const [worker, ordinary] = snapshot.runs;
+		stub(dir, "runs", { ...snapshot, runs: [worker, { ...ordinary, failureReason: "PRIVATE" }] });
+		expect((await recover(dir, PARENT, [], undefined, 1)).report.ordinary).toEqual([]);
+		stub(dir, "runs", {
+			...snapshot,
+			needsAttention: 1,
+			total: 1,
+			cursor: encodeCursor(["0".repeat(16)]),
+			runs: [{ ...ordinary, state: "running", failureReason: null, attention: [] }],
+		});
+		expect((await recover(dir, PARENT, [], undefined, 1)).report.unresolved[0].coordinatorId).toBe(
 			PARENT,
-			["--legacy", LEGACY, "--legacy", OTHER],
-			undefined,
-			1,
 		);
-		expect(report.legacy).toEqual([]);
-		expect(report.unresolved).toHaveLength(2);
 	});
 
 	test("refuses legacy recovery for a run in the parent snapshot despite conflicting detail", async () => {
