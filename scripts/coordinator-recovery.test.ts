@@ -1,0 +1,424 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+	COORDINATOR_TEST_TOKEN,
+	type CoordinatorServer,
+	coordinatorAuth,
+	dispatch,
+	OPERATOR_HEADERS,
+	startCoordinator,
+	startCoordinatorServer,
+} from "../src/server/handlers/coordinators.test-helpers.ts";
+import { SOURCE_SKILL } from "./coordinator-plugin-packages.ts";
+
+const ROOT = resolve(import.meta.dir, "..");
+const HELPER = join(ROOT, SOURCE_SKILL, "scripts/recover.mjs");
+const WF = `wf-${"a".repeat(32)}`;
+const OTHER = `wf-${"b".repeat(32)}`;
+const LEGACY = `wf-${"c".repeat(32)}`;
+const PARK = `sha256:${"1".repeat(64)}`;
+const ADMISSION = `sha256:${"2".repeat(64)}`;
+const CHECKPOINT = `sha256:${"3".repeat(64)}`;
+const PR = "https://github.com/example/demo/pull/1";
+const DECISION = {
+	parkId: PARK,
+	replacements: 1,
+	question: "Continue with the revised plan?",
+	options: [{ id: "retry", label: "Retry once" }],
+	recommended: { option: "retry", reason: "The fixture is ready." },
+};
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function fixture(warren: string) {
+	const dir = mkdtempSync(join(tmpdir(), "warren-recovery-"));
+	dirs.push(dir);
+	mkdirSync(join(dir, "warren-coordinator"));
+	for (const [name, body] of Object.entries({
+		warren,
+		gatereeve: `
+[ "$1 $2" = "warren status" ] && [ "$4" = "--ledger-root" ] && [ "$5" = "$HOME" ] && [ "$6" = "--json" ] || exit 2
+cat "$HOME/$3"`,
+	})) {
+		writeFileSync(
+			join(dir, name),
+			`#!/bin/sh
+echo "${name} $*" >> "$HOME/reads"
+${body}
+`,
+			{ mode: 0o755 },
+		);
+	}
+	return dir;
+}
+
+// GateReeve warren status returns the admission, ordered lifecycle and checkpoint projection.
+function status(
+	workflowId: string,
+	coordinatorId: string | undefined,
+	runs: string[],
+	projectId: string,
+) {
+	const context = { workflowId, runId: runs.at(-1), checkpointId: CHECKPOINT };
+	const park = {
+		parkId: PARK,
+		replacements: 1,
+		closed: null,
+		answer: null,
+		effect: null,
+		needsT3: false,
+		record: {
+			...DECISION,
+			context,
+			options: DECISION.options.map((option) => ({
+				...option,
+				authorizes: { kind: "retry", text: "PRIVATE" },
+			})),
+		},
+	};
+	return {
+		admission: {
+			workflowId,
+			coordinatorId,
+			admissionId: ADMISSION,
+			warren: { projectId, instanceId: "fixture" },
+			authority: "PRIVATE",
+		},
+		lifecycle: {
+			workflowId,
+			admissionId: ADMISSION,
+			active: null,
+			pending: null,
+			cancelled: false,
+			checkpoint: { checkpointId: CHECKPOINT },
+			workloads: runs.map((runId) => ({ runId, projectId, instanceId: "fixture" })),
+			parks: [{ ...park, closed: { reason: "superseded" }, record: { question: "PRIVATE" } }, park],
+		},
+		workflow: { status: "parked", pullRequest: { url: PR } },
+	};
+}
+
+async function recover(
+	dir: string,
+	parent: string,
+	extra: string[] = [],
+	base = "http://127.0.0.1:1",
+	code = 0,
+) {
+	writeFileSync(join(dir, "reads"), "");
+	const proc = Bun.spawn(["node", HELPER, parent, "--ledger-root", dir, ...extra], {
+		cwd: dir,
+		env: {
+			PATH: `${dir}:${process.env.PATH}`,
+			HOME: dir,
+			XDG_STATE_HOME: dir,
+			WARREN_BASE_URL: base,
+			WARREN_API_TOKEN: COORDINATOR_TEST_TOKEN,
+			CLI: join(ROOT, "src/cli/main.ts"),
+		},
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [out, err, exit] = await Promise.all([
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text(),
+		proc.exited,
+	]);
+	expect(err).toBe("");
+	expect(out).not.toContain("PRIVATE");
+	expect(exit, out).toBe(code);
+	const reads = readFileSync(join(dir, "reads"), "utf8").trim().split("\n");
+	return { report: JSON.parse(out), reads };
+}
+
+async function spawnWorker(
+	server: CoordinatorServer,
+	grant: { coordinatorId?: string },
+	workflowId?: string,
+) {
+	// Mirror the grant routing fields in GateReeve buildWorkloadRequest at 11d7fc3f.
+	const reply = await dispatch(
+		server,
+		{
+			coordinatorId: grant.coordinatorId,
+			...(workflowId && { workflowId, delivery: { mode: "governed" } }),
+		},
+		OPERATOR_HEADERS,
+	);
+	expect(reply.status, JSON.stringify(reply.body)).toBe(201);
+	return (reply.body.run as { id: string }).id;
+}
+
+describe("recover.mjs", () => {
+	test("recovers a replaced workflow and its decision without trusting local history", async () => {
+		const s = await startCoordinatorServer(coordinatorAuth("public"));
+		try {
+			const dir = fixture('exec "$CLI" "$@"');
+			const parent = await startCoordinator(s, OPERATOR_HEADERS);
+			const other = await startCoordinator(s, OPERATOR_HEADERS);
+			const grant = Object.freeze({
+				coordinatorId: parent,
+				continuationAllowance: 1,
+				mandate: { goal: "Exercise a disposable fixture", constraints: ["Use the fake provider"] },
+				authority: {
+					kind: "human-confirmed",
+					instruction: "Run the fixture",
+					context: "Synthetic operator",
+				},
+			});
+			const first = await spawnWorker(s, grant, WF);
+			const unrelated = await spawnWorker(s, { coordinatorId: other }, OTHER);
+			const ordinary = await spawnWorker(s, grant);
+			const latest = await spawnWorker(s, grant, WF);
+			const legacy = await spawnWorker(s, {}, LEGACY);
+			const before = s.providerCalls.filter((c) => c.method === "POST").length;
+			writeFileSync(
+				join(dir, WF),
+				JSON.stringify(status(WF, parent, [first, latest], s.projectId)),
+			);
+			writeFileSync(
+				join(dir, LEGACY),
+				JSON.stringify(status(LEGACY, undefined, [legacy], s.projectId)),
+			);
+			writeFileSync(
+				join(dir, OTHER),
+				JSON.stringify(status(OTHER, other, [unrelated], s.projectId)),
+			);
+			const index = join(dir, "warren-coordinator", `${parent}.workflows`);
+			writeFileSync(index, WF);
+			unlinkSync(index);
+			for (const stale of [false, true]) {
+				if (stale) writeFileSync(index, [OTHER, OTHER, LEGACY].join("\n"));
+				const { report, reads } = await recover(dir, parent, [], s.base);
+				expect(report.workflows).toEqual([
+					{ workflowId: WF, runId: latest, status: "parked", prUrl: PR, decision: DECISION },
+				]);
+				expect(report.ordinary).toEqual([
+					expect.objectContaining({ id: ordinary, attention: expect.any(Array) }),
+				]);
+				expect(report.legacy).toEqual([]);
+				expect(report.unresolved).toEqual([]);
+				expect(reads.sort()).toEqual(
+					[
+						`warren runs --parent ${parent} --json`,
+						...[first, ordinary, latest].map((id) => `warren show ${id} --json`),
+						`gatereeve warren status ${WF} --ledger-root ${dir} --json`,
+					].sort(),
+				);
+			}
+			const { report, reads } = await recover(
+				dir,
+				parent,
+				["--legacy", LEGACY, "--legacy", LEGACY, "--legacy", OTHER],
+				s.base,
+				1,
+			);
+			expect(report.legacy).toEqual([
+				expect.objectContaining({ workflowId: LEGACY, runId: legacy }),
+			]);
+			expect(report.workflows).toHaveLength(1);
+			expect(report.unresolved).toEqual([expect.objectContaining({ workflowId: OTHER })]);
+			expect(JSON.stringify(report)).not.toContain(unrelated);
+			expect(reads.filter((line) => line.startsWith("gatereeve")).sort()).toEqual(
+				[WF, LEGACY, OTHER]
+					.map((id) => `gatereeve warren status ${id} --ledger-root ${dir} --json`)
+					.sort(),
+			);
+			expect(s.providerCalls.filter((c) => c.method === "POST")).toHaveLength(before);
+		} finally {
+			await s.stop();
+		}
+	}, 60000);
+});
+
+const PARENT = "crd_000000000001";
+const RUN = "run_000000000001";
+const NORMAL = "run_000000000002";
+const PROJECT = "prj_000000000001";
+
+function stub(dir: string, command: string, data: unknown, file = command) {
+	writeFileSync(
+		join(dir, file),
+		JSON.stringify({ schema: "warren.cli/v1", command, type: "result", data }),
+	);
+}
+
+function snapshotFixture() {
+	const dir = fixture(
+		'case "$1" in runs) cat "$HOME/runs";; show) cat "$HOME/$2";; *) exit 2;; esac',
+	);
+	const detail = {
+		id: RUN,
+		projectId: PROJECT,
+		coordinatorId: PARENT,
+		workflowId: WF,
+		deliveryMode: "governed",
+		prompt: "PRIVATE",
+	};
+	stub(dir, "runs", {
+		coordinatorId: PARENT,
+		total: 2,
+		cursor: "c1.resume",
+		runs: [
+			{ id: RUN, attention: ["question"] },
+			{ id: NORMAL, state: "failed", attention: ["failed"], failureReason: "unknown" },
+		],
+	});
+	stub(dir, "show", detail, RUN);
+	stub(dir, "show", { ...detail, id: NORMAL, deliveryMode: "standard", workflowId: null }, NORMAL);
+	const ledger = status(WF, PARENT, [RUN], PROJECT);
+	return { dir, detail, ledger };
+}
+
+describe("recovery uncertainty", () => {
+	test("keeps ordinary attention through ledger outages and conflicting or missing associations", async () => {
+		const { dir, detail, ledger } = snapshotFixture();
+		const { admission, lifecycle } = ledger;
+		for (const record of [
+			undefined,
+			"PRIVATE",
+			{ ...ledger, workflow: null },
+			{ ...ledger, admission: { ...admission, coordinatorId: "crd_000000000002" } },
+			{ ...ledger, admission: { ...admission, workflowId: OTHER } },
+			{ ...ledger, lifecycle: { ...lifecycle, workflowId: OTHER } },
+			{ ...ledger, lifecycle: { ...lifecycle, workloads: [] } },
+			{
+				...ledger,
+				lifecycle: { ...lifecycle, workloads: [{ ...lifecycle.workloads[0], runId: NORMAL }] },
+			},
+			{ ...ledger, lifecycle: { ...lifecycle, active: NORMAL } },
+			{ ...ledger, lifecycle: { ...lifecycle, pending: { requestId: "pending" } } },
+		]) {
+			if (record !== undefined)
+				writeFileSync(join(dir, WF), typeof record === "string" ? record : JSON.stringify(record));
+			const { report } = await recover(dir, PARENT, [], undefined, 1);
+			expect(report.ordinary).toEqual([
+				{ id: NORMAL, state: "failed", attention: ["failed"], failureReason: "unknown" },
+			]);
+			expect(report.workflows).toEqual([]);
+			expect(report.unresolved).toEqual([
+				expect.objectContaining({
+					workflowId: WF,
+					reason: expect.any(String),
+					action: expect.stringContaining("Refresh"),
+				}),
+			]);
+		}
+		for (const fields of [
+			{ workflowId: null },
+			{ workflowId: undefined },
+			{ coordinatorId: null },
+			{ id: NORMAL },
+			{ deliveryMode: undefined },
+		]) {
+			stub(dir, "show", { ...detail, ...fields }, RUN);
+			const { report, reads } = await recover(dir, PARENT, [], undefined, 1);
+			expect(report.unresolved[0].runId).toBe(RUN);
+			expect(reads.some((line) => line.startsWith("gatereeve"))).toBe(false);
+		}
+	}, 15000);
+
+	test("withholds answered, superseded, incomplete, mismatched and escalated decisions", async () => {
+		const { dir, ledger } = snapshotFixture();
+		const park = ledger.lifecycle.parks.at(-1);
+		for (const patch of [
+			{ closed: { reason: "superseded" } },
+			{ answer: { optionId: "retry" } },
+			{ effect: {} },
+			{ record: null },
+			{
+				record: {
+					...park?.record,
+					context: { workflowId: OTHER, runId: RUN, checkpointId: CHECKPOINT },
+				},
+			},
+			{ record: { ...park?.record, recommended: { option: "missing", reason: "bad" } } },
+			{ needsT3: true },
+		]) {
+			writeFileSync(
+				join(dir, WF),
+				JSON.stringify({
+					...ledger,
+					lifecycle: { ...ledger.lifecycle, parks: [{ ...park, ...patch }] },
+				}),
+			);
+			const { report } = await recover(dir, PARENT, [], undefined, 1);
+			expect(report.unresolved[0].workflowId).toBe(WF);
+			expect(JSON.stringify(report)).not.toContain(DECISION.question);
+			if ("needsT3" in patch) expect(report.unresolved[0].reason).toContain("manual attention");
+		}
+	}, 15000);
+
+	test("uses ledger status over historical parks and worker attention", async () => {
+		const { dir, ledger } = snapshotFixture();
+		writeFileSync(
+			join(dir, WF),
+			JSON.stringify({
+				...ledger,
+				lifecycle: { ...ledger.lifecycle, active: RUN },
+				workflow: { status: "running" },
+			}),
+		);
+		const { report } = await recover(dir, PARENT);
+		expect(report.workflows).toEqual([
+			{ workflowId: WF, runId: RUN, status: "running", prUrl: null, decision: null },
+		]);
+		expect(report.cursor).toBe("c1.resume");
+	});
+
+	test("refuses incomplete parent snapshots before consulting the ledger", async () => {
+		const { dir } = snapshotFixture();
+		stub(dir, "runs", {
+			coordinatorId: PARENT,
+			total: 2,
+			cursor: "c1.partial",
+			runs: [{ id: RUN }],
+		});
+		const { report, reads } = await recover(dir, PARENT, [], undefined, 1);
+		expect(report.unresolved[0].coordinatorId).toBe(PARENT);
+		expect(reads).toHaveLength(1);
+	});
+
+	test("rejects two legacy histories claiming the same pre-tag workload", async () => {
+		const { dir, detail, ledger } = snapshotFixture();
+		const id = "run_000000000003";
+		stub(dir, "show", { ...detail, id, coordinatorId: null, workflowId: null }, id);
+		writeFileSync(join(dir, WF), JSON.stringify(ledger));
+		for (const wf of [LEGACY, OTHER]) {
+			writeFileSync(join(dir, wf), JSON.stringify(status(wf, undefined, [id], PROJECT)));
+		}
+		const { report } = await recover(
+			dir,
+			PARENT,
+			["--legacy", LEGACY, "--legacy", OTHER],
+			undefined,
+			1,
+		);
+		expect(report.legacy).toEqual([]);
+		expect(report.workflows).toHaveLength(1);
+		expect(report.unresolved).toHaveLength(2);
+	});
+
+	test("checks legacy null tags against Warren and rejects a tagged worker", async () => {
+		const { dir, detail } = snapshotFixture();
+		const id = "run_000000000003";
+		writeFileSync(join(dir, WF), JSON.stringify(status(WF, PARENT, [RUN], PROJECT)));
+		writeFileSync(join(dir, LEGACY), JSON.stringify(status(LEGACY, undefined, [id], PROJECT)));
+		for (const coordinatorId of [null, "crd_000000000002"]) {
+			stub(dir, "show", { ...detail, id, coordinatorId, workflowId: null }, id);
+			const { report } = await recover(
+				dir,
+				PARENT,
+				["--legacy", LEGACY],
+				undefined,
+				coordinatorId ? 1 : 0,
+			);
+			expect(report.legacy).toHaveLength(coordinatorId ? 0 : 1);
+			expect(report.workflows).toHaveLength(1);
+		}
+	});
+});

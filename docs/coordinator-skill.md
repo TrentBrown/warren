@@ -3,7 +3,7 @@
 The `warren-coordinator` plugin gives Claude Code and Codex one skill,
 `coordinator`. The skill turns a session into a Warren coordinator. The
 session runs Warren worker runs like sub-agents, and the human keeps the
-decisions. It uses only the `warren` CLI, so it works in a plain terminal,
+decisions. It uses operator CLI reads, so it works in a plain terminal,
 in CI, or in a T3 Code thread.
 
 The skill does these things:
@@ -52,6 +52,7 @@ Design record: TrentBrown/warren#32, part of TrentBrown/warren#21. See also
 
 - **Claude Code 2.1.333 or later, or Codex 0.172.0 or later.** The smoke
   test below used these versions.
+- **Node.js 20 or later** runs the recovery helper.
 - **Optional: GateReeve.** When `gatereeve` is on `PATH`, the skill can use
   governed dispatch. The human supplies the prepared issue, the grant and
   the host configuration. The skill never writes a grant.
@@ -154,13 +155,51 @@ brief.
 
 ### GateReeve-governed workers
 
-With GateReeve installed and a prepared, granted issue, the session uses
-`gatereeve warren dispatch` instead of `warren run`. Governed runs do not
-carry the coordinator ID yet. The session keeps their workflow IDs in
-`~/.local/state/warren-coordinator/<crd_id>.workflows` and checks them with
-`gatereeve warren status <wf> --json`. A park comes to you with its
-question, its options and the recommended option. The session answers it
-only with your answer, in your words.
+For governed dispatch, supply GateReeve with the prepared issue, host
+configuration and operator grant. Include the coordinator's exact ID in
+the grant's optional `coordinatorId` before dispatch to enable discovery.
+GateReeve pins the association and sends both IDs to Warren. The skill
+never rewrites a grant or substitutes ordinary dispatch on failure.
+
+To resume, give the same coordinator ID, Warren instance and access to the
+same ledger. From the installed skill directory, run
+
+```bash
+./scripts/recover.mjs "$CRD" --ledger-root "$LEDGER"
+```
+
+Omit `--ledger-root` for GateReeve's default. For older untagged work,
+add `--legacy "$WF"` for each workflow ID you explicitly confirm. Supply
+these on every refresh. Without an ID the helper cannot discover untagged
+work. A missing, stale or duplicated `.workflows` file has no effect.
+
+The helper makes these operator reads. Keep raw responses private.
+
+```bash
+warren runs --parent "$CRD" --json
+warren show "$RUN" --json
+gatereeve warren status "$WF" --ledger-root "$LEDGER" --json
+```
+
+The full parent list supplies a cursor and worker IDs. Each run detail
+supplies the delivery mode and operator-only tags. The helper checks the
+admission and workload history once per distinct governed workflow.
+Project names cannot establish membership. The report separates ordinary
+attention, verified workflows and explicit legacy work. Use the latest
+ledger workload and count a replacement once. GateReeve supplies the
+status, PR link and open decision, including the question, option IDs,
+labels and recommendation. A recommendation does not authorize action.
+
+Exit 1 includes `unresolved` IDs and reasons alongside verified rows.
+Missing status, a pending dispatch, a failed read or conflicting tags
+leave work unknown. Escalated questions require manual attention.
+Exit 2 means check the invocation. Each read allows 30 seconds and 16 MiB.
+Do not redispatch on missing evidence. Even after success, refresh before
+acting and confirm the coordinator, workflow, latest run, park ID,
+replacement count, question and options still match. Confirm the host
+uses the same ledger. Relay only the human's exact instruction. Steer a
+verified tagged run with `--parent` and `--workflow`. For verified untagged
+legacy work, `--from` identifies the operator. Stop on a mismatch.
 
 ### T3 Code
 
