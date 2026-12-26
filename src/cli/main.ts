@@ -67,7 +67,14 @@ import { registerRunCommands } from "./register-run-commands.ts";
 
 class WarrenProgram extends Command {
 	override parseOptions(argv: string[]) {
-		return super.parseOptions(bindQuestionNotes(argv));
+		const args = bindQuestionNotes(argv);
+		if (!args) {
+			this.error("error: --note needs text. Use --note=TEXT to pass a literal flag.", {
+				code: "commander.optionMissingArgument",
+				exitCode: 2,
+			});
+		}
+		return super.parseOptions(args);
 	}
 }
 

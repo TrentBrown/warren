@@ -18,8 +18,7 @@ interface Filters extends RemoteOpts {
 
 interface Choice {
 	readonly option: string;
-	// Commander returns true for a bare --note. Refuse it before any request.
-	readonly note?: string | true;
+	readonly note?: string;
 }
 
 type Single = { question: QuestionView };
@@ -103,10 +102,6 @@ export async function runQuestion(
 		return { exitCode: usageFailure(context, "expected a question ID (qst_…)") };
 	if (choice?.option.trim() === "")
 		return { exitCode: usageFailure(context, "--option needs an option ID") };
-	if (choice?.note === true)
-		return {
-			exitCode: usageFailure(context, "--note needs text. Use --note=TEXT for a leading dash."),
-		};
 	return runRemote(context, deps, async () => {
 		const path = `/questions/${id}`;
 		const { client } = deps;
@@ -170,9 +165,8 @@ export function registerQuestionCommands(program: Command, context: CliContext):
 		.argument("<id>", "question ID (qst_xxx)")
 		.description("relay a human's explicit choice for an ordinary worker question")
 		.requiredOption("--option <id>", "option ID chosen by the human", once)
-		// With a required value Commander consumes even --help as answer text.
 		.option(
-			"--note [text]",
+			"--note <text>",
 			"supply the human's note when required. Use --note=TEXT for literal command flags",
 			once,
 		)

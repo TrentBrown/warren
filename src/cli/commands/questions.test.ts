@@ -64,6 +64,11 @@ describe("questions", () => {
 				"--option",
 				"--note",
 				"--note=another",
+				"--note=two words",
+				"--output=json pretty",
+				"--state",
+				"--run",
+				"--",
 				"--option=Save as CSV",
 				"--state=open ",
 				"--run=run_000000000001 ",
@@ -77,7 +82,7 @@ describe("questions", () => {
 				"--option=csv",
 			]) {
 				const tokens = [...command, "--note", flag];
-				expect(bindQuestionNotes(tokens)).toEqual(tokens);
+				expect(bindQuestionNotes(tokens)).toBeNull();
 			}
 		}
 		for (const prefix of [

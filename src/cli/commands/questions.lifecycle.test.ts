@@ -1,6 +1,5 @@
 /** Exercise the real CLI and Warren routes without dispatching a worker. */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { join } from "node:path";
 import type { QuestionView } from "../../core/wire.ts";
 import {
 	call,
@@ -8,6 +7,8 @@ import {
 	seedQuestion,
 	startQuestionsServer,
 } from "../../server/handlers/questions.test-helpers.ts";
+
+import { invokeQuestions } from "./questions.test-helpers.ts";
 
 const projectId = "prj_000000000000";
 let server: QuestionsServer;
@@ -52,26 +53,8 @@ function ask(key: string, worker: string | null = runId) {
 	});
 }
 
-async function invoke(args: string[]) {
-	const main = join(import.meta.dir, "../main.ts");
-	const proc = Bun.spawn(
-		["bun", "--env-file=/dev/null", main, "questions", ...args, "--url", server.base, "--json"],
-		{
-			env: { PATH: process.env.PATH, WARREN_CLIENT_CONFIG: "/nonexistent/client.json" },
-			stdout: "pipe",
-			stderr: "pipe",
-		},
-	);
-	const [code, out, err] = await Promise.all([
-		proc.exited,
-		new Response(proc.stdout).text(),
-		new Response(proc.stderr).text(),
-	]);
-	return { code, out, err };
-}
-
 async function cli(args: string[], errorCode?: string, exit = 1) {
-	const { code, out, err } = await invoke(args);
+	const { code, out, err } = await invokeQuestions(server.base, args);
 	expect(code, err).toBe(errorCode ? exit : 0);
 	const record = JSON.parse(out);
 	expect(record.schema).toBe("warren.cli/v1");
@@ -133,49 +116,65 @@ describe("questions CLI lifecycle", () => {
 		});
 	}, 20000);
 
-	test("keeps help and other flags out of an immutable answer note", async () => {
+	test.each([
+		"--note=Use the CSV headers",
+		"--note= Use the CSV headers",
+		"--state=open",
+		"--output=json pretty",
+		"--note=Describe the format in one sentence",
+		"--output=json keeps the output machine-readable",
+		"--option=Save as CSV",
+		"--state=open ",
+		"--state",
+		"--run",
+		"--help",
+		"-V",
+	])(
+		"refuses ambiguous %s without writing and accepts it attached",
+		async (note) => {
+			const q = await ask("ambiguous");
+			const args = ["answer", q.id, "--option", "custom"];
+			const { code, out, err } = await invokeQuestions(server.base, [...args, "--note", note]);
+			expect(code).toBe(2);
+			expect(JSON.parse(out)).toMatchObject({
+				type: "error",
+				error: { code: "usage_error", message: expect.stringContaining("--note=TEXT") },
+			});
+			expect(err).toContain("--note=TEXT");
+			expect(await read(q.id)).toEqual(q);
+			await cli([...args, `--note=${note}`]);
+			expect((await read(q.id)).answer?.note).toBe(note);
+		},
+		20000,
+	);
+
+	test("keeps incomplete, duplicate and unexpected flags out of an answer", async () => {
 		const q = await ask("flags");
 		const args = ["answer", q.id, "--option", "custom"];
-		const help = await invoke([...args, "--note", "--help"]);
-		expect(help.code).toBe(0);
-		expect(help.out).toContain("Usage: warren questions answer");
 		await cli([...args, "--note"], "usage_error", 2);
 		await cli([...args, "--unexpected"], "usage_error", 2);
-		for (const flag of [
-			"--option=csv",
-			"--option=Save as CSV",
-			"--state=open",
-			"--state=open ",
-			`--run=${runId}`,
-			`--run=${runId} `,
-		]) {
+		await cli([...args, "--note", "first", "--note=second note"], "usage_error", 2);
+		for (const flag of ["--option=csv", "--state=open", `--run=${runId}`, `--run=${runId} `]) {
 			await cli([...args, "--note", flag], "usage_error", 2);
 		}
-		const note = "--note=Describe the format in one sentence";
-		await cli([...args, "--note", "first", note], "usage_error", 2);
 		expect(await read(q.id)).toEqual(q);
-		await cli([...args, "--note=--state=open"]);
-		expect((await read(q.id)).answer?.note).toBe("--state=open");
-		const { id } = await ask("literal-note");
-		await cli(["answer", id, "--option", "custom", `--note=${note}`]);
-		expect((await read(id)).answer?.note).toBe(note);
 	}, 20000);
 
-	test("preserves separate dash-prefixed text without applying list filters", async () => {
-		for (const note of [
-			"--state",
-			"--run",
-			"--unexpected",
-			"- keep both headers",
-			"-V enables verbose output",
-			"--output=json keeps the output machine-readable",
-			"--note=Describe the format in one sentence",
-		]) {
-			const q = await ask(note);
+	test.each([
+		"--format=csv matches the downstream import",
+		"--format= csv matches the downstream import",
+		"--unexpected",
+		"- keep both headers",
+		"-V enables verbose output",
+	])(
+		"preserves separate prose %s",
+		async (note) => {
+			const q = await ask("prose");
 			await cli(["answer", q.id, "--option", "custom", "--note", note]);
 			expect((await read(q.id)).answer?.note).toBe(note);
-		}
-	}, 20000);
+		},
+		20000,
+	);
 
 	test("rejects a missing run operand in both list forms", async () => {
 		await cli(["--run", "--unexpected"], "usage_error", 2);

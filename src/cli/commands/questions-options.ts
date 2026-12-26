@@ -1,7 +1,12 @@
-// Bind a note before Commander can take its text for a global option (such
-// as the -V prefix) or a list filter. Keep help and answer flags separate.
-// Only the root's --json and --output options can precede the command.
-export function bindQuestionNotes(argv: string[]): string[] {
+// A bare --note followed by a Warren flag is ambiguous. Shell quoting
+// cannot distinguish --note '--note=some text' from --note --note='some text'.
+// Refuse both before Commander can consume global options or write an answer.
+// The attached form --note=TEXT always carries one literal value.
+const reserved =
+	/^(?:--|-h|-V)$|^--(?:help|version|json|output|url|token|run|state|option|note)(?:=|$)/;
+
+export function bindQuestionNotes(argv: string[]): string[] | null {
+	// Only global output flags can precede the command.
 	let start = 0;
 	while (
 		argv[start] === "--json" ||
@@ -13,15 +18,10 @@ export function bindQuestionNotes(argv: string[]): string[] {
 	if (argv[start] !== "questions") return argv;
 	const args = [...argv];
 	for (let i = start + 1; i < args.length && args[i] !== "--"; i++) {
-		const next = args[i + 1];
-		if (args[i] !== "--note" || !next?.startsWith("-")) continue;
-		if (/^(?:-h|-V|--|--(?:version|help|json|note|option|url|token|output))$/.test(next)) continue;
-		// Quoting disappears before parsing. An attached choice, filter or
-		// credential is still a switch even if its value contains spaces.
-		// Recognize prose about note/output syntax only when it has words
-		// after the assignment. Use --note=TEXT for a literal switch.
-		if (/^--[\w-]+=/.test(next) && !/^--(?:note|output)=\S+\s+\S/.test(next)) continue;
-		args.splice(i, 2, `--note=${next}`);
+		if (args[i] !== "--note") continue;
+		const text = args[i + 1];
+		if (text === undefined || reserved.test(text)) return null;
+		args.splice(i, 2, `--note=${text}`);
 	}
 	return args;
 }

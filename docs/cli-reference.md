@@ -521,7 +521,7 @@ warren questions show [options] <id>
 
 relay a human's explicit choice for an ordinary worker question
 
-**`--json`:** one `result` record; `data`: `{question} as in questions show, with the recorded answer`. Failures end with an `error` record. Relay only the human's explicit `--option` and optional `--note`. For any text starting with a dash, use `--note=TEXT` (for example `--note=--state=open` or `--note="--note=Describe the format"`). A sentence such as `--note=Describe the format` can also follow `--note` as one quoted argument. A second choice or list filter is rejected even if its value contains spaces. Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting.
+**`--json`:** one `result` record; `data`: `{question} as in questions show, with the recorded answer`. Failures end with an `error` record. Relay only the human's explicit `--option` and optional `--note`. For any text starting with a dash, use `--note=TEXT` (for example `--note=--state=open` or `--note="--note=Describe the format"`). After a bare `--note`, a Warren flag or flag assignment is ambiguous even when quoted. The CLI refuses it before writing. Other text, including `--format=csv for import`, can follow `--note` as one argument. Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting.
 
 ```bash
 warren questions answer [options] <id>
@@ -534,7 +534,7 @@ warren questions answer [options] <id>
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
 | `--option <id>` | yes |  | option ID chosen by the human |
-| `--note [text]` |  |  | supply the human's note when required. Use --note=TEXT for literal command flags |
+| `--note <text>` |  |  | supply the human's note when required. Use --note=TEXT for literal command flags |
 
 ### `warren runs`
 
