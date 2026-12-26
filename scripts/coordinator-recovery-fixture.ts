@@ -133,3 +133,56 @@ export function invalidStatuses(
 		{ ...ledger, lifecycle: { ...lifecycle, pending: { requestId: "pending" } } },
 	];
 }
+
+export function conflicts(ledger: ReturnType<typeof status>, id: string) {
+	const { workflowId } = ledger.admission;
+	const { lifecycle } = ledger;
+	const park = lifecycle.parks.at(-1);
+	const context = { workflowId, runId: id, checkpointId: CHECKPOINT };
+	const disputed = { ...park, record: { ...park?.record, context } };
+	const array = [context];
+	return [
+		{ ...ledger, lifecycle: { ...lifecycle, handback: array } },
+		{ ...ledger, workflow: { ...ledger.workflow, handback: array } },
+		{
+			...ledger,
+			lifecycle: { ...lifecycle, checkpoint: { ...lifecycle.checkpoint, writer: array } },
+		},
+		{ ...ledger, lifecycle: { ...lifecycle, hostFinalization: array } },
+		{
+			...ledger,
+			lifecycle: {
+				...lifecycle,
+				workloads: [{ ...lifecycle.workloads[0], delivery: { proof: array } }],
+			},
+		},
+		{ ...ledger, lifecycle: { ...lifecycle, active: id } },
+		{ ...ledger, lifecycle: { ...lifecycle, parks: [disputed] } },
+		{ ...ledger, lifecycle: { ...lifecycle, parks: { held: disputed } } },
+		{ ...ledger, correlation: { event: { workflowId, warrenRunId: id } } },
+		{
+			...ledger,
+			lifecycle: {
+				...lifecycle,
+				parks: [
+					{ ...lifecycle.parks[0], record: { ...lifecycle.parks[0]?.record, context } },
+					park,
+				],
+			},
+		},
+		{
+			...ledger,
+			lifecycle: { ...lifecycle, checkpoint: { ...lifecycle.checkpoint, writer: { runId: id } } },
+		},
+		{ ...ledger, correlation: [{ workflowId, warrenRunId: id }] },
+		{ ...ledger, lifecycle: { ...lifecycle, hostFinalization: { runId: id } } },
+		{
+			...ledger,
+			lifecycle: {
+				...lifecycle,
+				workloads: [{ ...lifecycle.workloads[0], delivery: { proof: { workflowId, runId: id } } }],
+			},
+		},
+		{ ...ledger, lifecycle: { ...lifecycle, handback: context } },
+	];
+}

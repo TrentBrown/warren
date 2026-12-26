@@ -15,6 +15,7 @@ import {
 import { SOURCE_SKILL } from "./coordinator-plugin-packages.ts";
 import {
 	CHECKPOINT,
+	conflicts,
 	DECISION,
 	invalidStatuses,
 	PR,
@@ -330,6 +331,9 @@ describe("recovery uncertainty", () => {
 			[{ ...park, answer: { optionId: "absent" } }],
 			[{ ...park, effect: {} }],
 			[{ ...park, closed: {} }],
+			...["not-a-timestamp 1", "2026-02-30T12:34:56.000Z", "2026-01-01", "bad"].map((at) => [
+				{ ...park, closed: { reason: "superseded", at } },
+			]),
 		]) {
 			writeFileSync(
 				join(dir, WF),
@@ -340,6 +344,18 @@ describe("recovery uncertainty", () => {
 			expect(report.unresolved[0].reason).toContain("manual attention");
 			expect(JSON.stringify(report)).not.toContain(DECISION.question);
 		}
+	});
+
+	test("recognizes an explicit escalation closure in the ledger timestamp format", async () => {
+		const { dir, ledger } = snapshotFixture();
+		const park = ledger.lifecycle.parks.at(-1);
+		const closed = { reason: "resolved elsewhere", at: "2028-02-29T12:34:56.000Z" };
+		const lifecycle = { ...ledger.lifecycle, parks: [{ ...park, needsT3: true, closed }] };
+		ledger.workflow.status = "not-ready";
+		writeFileSync(join(dir, WF), JSON.stringify({ ...ledger, lifecycle }));
+		const { report } = await recover(dir, PARENT);
+		expect(report.workflows[0].decision).toBeNull();
+		expect(report.unresolved).toEqual([]);
 	});
 
 	test("uses ledger status over historical parks and worker attention", async () => {
@@ -383,44 +399,11 @@ describe("recovery uncertainty", () => {
 			lifecycle: { ...other.lifecycle, checkpoint: null },
 			workflow: null,
 		};
-		const { lifecycle } = ledger;
-		const park = lifecycle.parks.at(-1);
-		const context = { workflowId: WF, runId: id, checkpointId: CHECKPOINT };
-		const disputed = { ...park, record: { ...park?.record, context } };
 		for (const conflict of [
 			other,
 			noCheckpoint,
 			status(WF, PARENT, [RUN, id], PROJECT),
-			{ ...ledger, lifecycle: { ...lifecycle, active: id } },
-			{ ...ledger, lifecycle: { ...lifecycle, parks: [disputed] } },
-			{ ...ledger, lifecycle: { ...lifecycle, parks: { held: disputed } } },
-			{ ...ledger, correlation: { event: { workflowId: WF, warrenRunId: id } } },
-			{
-				...ledger,
-				lifecycle: {
-					...lifecycle,
-					parks: [
-						{ ...lifecycle.parks[0], record: { ...lifecycle.parks[0]?.record, context } },
-						park,
-					],
-				},
-			},
-			{
-				...ledger,
-				lifecycle: { ...lifecycle, checkpoint: { ...lifecycle.checkpoint, writer: { runId: id } } },
-			},
-			{ ...ledger, correlation: [{ workflowId: WF, warrenRunId: id }] },
-			{ ...ledger, lifecycle: { ...lifecycle, hostFinalization: { runId: id } } },
-			{
-				...ledger,
-				lifecycle: {
-					...lifecycle,
-					workloads: [
-						{ ...lifecycle.workloads[0], delivery: { proof: { workflowId: WF, runId: id } } },
-					],
-				},
-			},
-			{ ...ledger, lifecycle: { ...lifecycle, handback: context } },
+			...conflicts(ledger, id),
 		]) {
 			const tagged = conflict.admission.workflowId === WF;
 			writeFileSync(join(dir, WF), JSON.stringify(tagged ? conflict : ledger));

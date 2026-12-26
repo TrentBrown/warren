@@ -12,19 +12,23 @@ function rows(value) {
 }
 
 function registerClaims({ lifecycle, workflow, correlation }, trackHistory) {
-	const workloads = new Set(rows(lifecycle?.workloads).map((w) => w?.runId));
+	const workers = rows(lifecycle?.workloads);
+	const workloads = new Set(workers.map((w) => w?.runId));
 	const claims = new Set(workloads);
+	function collect(reference) {
+		for (const item of rows(reference)) claims.add(item?.runId);
+	}
 	claims.add(lifecycle?.active);
-	claims.add(lifecycle?.hostFinalization?.runId);
-	for (const worker of rows(lifecycle?.workloads)) claims.add(worker?.delivery?.proof?.runId);
-	claims.add(lifecycle?.handback?.runId);
-	claims.add(workflow?.handback?.runId);
-	claims.add(lifecycle?.checkpoint?.writer?.runId);
+	collect(lifecycle?.hostFinalization);
+	collect(lifecycle?.handback);
+	collect(workflow?.handback);
+	collect(lifecycle?.checkpoint?.writer);
+	for (const worker of workers) collect(worker?.delivery?.proof);
 	for (const event of rows(correlation)) claims.add(event?.warrenRunId);
 	for (const park of rows(lifecycle?.parks)) {
-		claims.add(park?.record?.context?.runId);
-		claims.add(park?.record?.runId);
 		claims.add(park?.runId);
+		collect(park?.record);
+		collect(park?.record?.context);
 	}
 	claims.delete(null);
 	claims.delete(undefined);
@@ -69,6 +73,14 @@ function verifyPark(park, binding) {
 	);
 }
 
+// GateReeve writes UTC timestamps with toISOString. Round-trip the exact form
+// to reject permissive parsing and calendar rollovers such as February 30.
+function validClosure(closed) {
+	if (!present(closed?.reason) || !present(closed.at)) return false;
+	const date = new Date(closed.at);
+	return Number.isFinite(date.getTime()) && date.toISOString() === closed.at;
+}
+
 function verifyParks({ parks = [] }, binding) {
 	check(Array.isArray(parks), MANUAL);
 	const seen = new Set();
@@ -79,13 +91,7 @@ function verifyParks({ parks = [] }, binding) {
 	}
 	const latest = parks.at(-1);
 	// An answer or attempted effect is not proof that an escalation was cleared.
-	if (latest?.needsT3) {
-		const closed = latest.closed;
-		check(
-			present(closed?.reason) && present(closed.at) && Number.isFinite(Date.parse(closed.at)),
-			"Park needs manual attention",
-		);
-	}
+	if (latest?.needsT3) check(validClosure(latest.closed), "Park needs manual attention");
 	return latest;
 }
 
@@ -105,6 +111,9 @@ export function verifyHistory(record, workflowId, trackHistory) {
 		Array.isArray(lifecycle.workloads) && Array.isArray(correlation),
 		"Missing workload history or malformed correlation",
 	);
+	for (const ref of [lifecycle.hostFinalization, lifecycle.checkpoint?.writer]) {
+		check(ref == null || present(ref.runId), "Invalid workload reference");
+	}
 	const references = [
 		record,
 		workflow,
