@@ -52,7 +52,7 @@ function ask(key: string, worker: string | null = runId) {
 	});
 }
 
-async function cli(args: string[], errorCode?: string, exit = 1) {
+async function invoke(args: string[]) {
 	const proc = Bun.spawn(
 		[
 			"bun",
@@ -78,6 +78,11 @@ async function cli(args: string[], errorCode?: string, exit = 1) {
 		new Response(proc.stdout).text(),
 		new Response(proc.stderr).text(),
 	]);
+	return { code, out, err };
+}
+
+async function cli(args: string[], errorCode?: string, exit = 1) {
+	const { code, out, err } = await invoke(args);
 	expect(code, err).toBe(errorCode ? exit : 0);
 	const record = JSON.parse(out);
 	expect(record.schema).toBe("warren.cli/v1");
@@ -140,6 +145,19 @@ describe("questions CLI lifecycle", () => {
 			questions: [other],
 			possiblyTruncated: false,
 		});
+	}, 20000);
+
+	test("keeps help and other flags out of an immutable answer note", async () => {
+		const q = await ask("flags");
+		const args = ["answer", q.id, "--option", "custom"];
+		const help = await invoke([...args, "--note", "--help"]);
+		expect(help.code).toBe(0);
+		expect(help.out).toContain("Usage: warren questions answer");
+		await cli([...args, "--note"], "usage_error", 2);
+		await cli([...args, "--note", "--unexpected"], "usage_error", 2);
+		expect(await read(q.id)).toEqual(q);
+		await cli([...args, "--note=--state"]);
+		expect((await read(q.id)).answer?.note).toBe("--state");
 	}, 20000);
 
 	test("leaves rejected inputs open and refuses a stale choice after withdrawal", async () => {

@@ -17,7 +17,8 @@ interface Filters extends RemoteOpts {
 
 interface Choice {
 	readonly option: string;
-	readonly note?: string;
+	// Commander returns true for a bare --note. Refuse it before any request.
+	readonly note?: string | true;
 }
 
 type Single = { question: QuestionView };
@@ -118,6 +119,10 @@ export async function runQuestion(
 		return { exitCode: usageFailure(context, "expected a question ID (qst_…)") };
 	if (choice?.option.trim() === "")
 		return { exitCode: usageFailure(context, "--option needs an option ID") };
+	if (choice?.note === true)
+		return {
+			exitCode: usageFailure(context, "--note needs text. Use --note=TEXT for a leading dash."),
+		};
 	return runRemote(context, deps, async () => {
 		const path = `/questions/${id}`;
 		const { client } = deps;
@@ -148,7 +153,9 @@ export function registerQuestionCommands(program: Command, context: CliContext):
 	const group = addClientFlags(
 		program
 			.command("questions")
-			.description("list operator questions, oldest first (GET /questions)")
+			.description(
+				`list the first ${QUESTION_LIMITS.listRows} questions before --run, oldest first (GET /questions)`,
+			)
 			.option("--run <id>", "select a run within the returned inbox window", once)
 			.option("--state <state>", `filter by state (${QUESTION_STATES.join("|")})`, once),
 	);
@@ -180,6 +187,11 @@ export function registerQuestionCommands(program: Command, context: CliContext):
 		.argument("<id>", "question ID (qst_xxx)")
 		.description("relay a human's explicit choice for an ordinary worker question")
 		.requiredOption("--option <id>", "option ID chosen by the human", once)
-		.option("--note <text>", "human's note, required for some options", once)
+		// With a required value Commander consumes even --help as answer text.
+		.option(
+			"--note [text]",
+			"supply the human's note when required. Use --note=TEXT for a leading dash",
+			once,
+		)
 		.action(single);
 }
