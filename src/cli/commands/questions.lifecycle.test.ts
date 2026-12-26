@@ -154,10 +154,24 @@ describe("questions CLI lifecycle", () => {
 		expect(help.code).toBe(0);
 		expect(help.out).toContain("Usage: warren questions answer");
 		await cli([...args, "--note"], "usage_error", 2);
-		await cli([...args, "--note", "--unexpected"], "usage_error", 2);
+		await cli([...args, "--unexpected"], "usage_error", 2);
+		await cli([...args, "--note", "--option", "csv"], "usage_error", 2);
 		expect(await read(q.id)).toEqual(q);
 		await cli([...args, "--note=--state"]);
 		expect((await read(q.id)).answer?.note).toBe("--state");
+	}, 20000);
+
+	test("preserves separate dash-prefixed text without applying list filters", async () => {
+		for (const note of ["--state", "--run", "--unexpected", "- keep both headers"]) {
+			const q = await ask(note);
+			await cli(["answer", q.id, "--option", "custom", "--note", note]);
+			expect((await read(q.id)).answer?.note).toBe(note);
+		}
+	}, 20000);
+
+	test("rejects a missing run operand in both list forms", async () => {
+		await cli(["--run", "--unexpected"], "usage_error", 2);
+		await cli(["list", "--run", "--unexpected"], "usage_error", 2);
 	}, 20000);
 
 	test("leaves rejected inputs open and refuses a stale choice after withdrawal", async () => {

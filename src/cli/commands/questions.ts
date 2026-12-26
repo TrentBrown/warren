@@ -1,5 +1,5 @@
 /** Operator inbox. Only the posting controller consumes a recorded answer. */
-import { type Command, InvalidArgumentError } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import type { WarrenClient } from "../../client/index.ts";
 import { WarrenError } from "../../core/errors.ts";
 import { isId } from "../../core/ids.ts";
@@ -8,6 +8,7 @@ import { STEER_GRANT_KEY_PREFIX } from "../../core/wire-steer.ts";
 import { QUESTION_LIMITS } from "../../questions/parse.ts";
 import { addClientFlags, type RemoteOpts, resolveCommandClient } from "../client.ts";
 import { type CliContext, usageFailure, writeResult } from "../output.ts";
+import { detail, plain } from "./questions-render.ts";
 import { type RemoteDeps, runRemote, tableText } from "./remote-command.ts";
 
 interface Filters extends RemoteOpts {
@@ -23,33 +24,6 @@ interface Choice {
 
 type Single = { question: QuestionView };
 
-// Question content is supplied by an external controller. Keep raw text in JSON.
-function plain(text: string): string {
-	return text.replace(/(?!\n)\p{Cc}/gu, " ");
-}
-
-function detail(q: QuestionView): string {
-	return plain(
-		[
-			`${q.id}  ${q.state}  ${q.projectId}  ${q.runId ?? "(no run)"}`,
-			q.title,
-			q.body,
-			...q.options.map((o) =>
-				[
-					`  ${o.id}  ${o.label}`,
-					o.id === q.recommendedOptionId ? "(recommended)" : "",
-					o.noteRequired ? "(note required)" : "",
-					o.description,
-				]
-					.filter(Boolean)
-					.join(" "),
-			),
-			...(q.answer ? [`Answer: ${q.answer.optionId}  ${q.answer.note ?? ""}`] : []),
-			...q.outcomes.map((o) => `Outcome ${o.key}: ${o.body}`),
-		].join("\n"),
-	);
-}
-
 export async function runQuestions(context: CliContext, deps: RemoteDeps, filters: Filters) {
 	const { state, run } = filters;
 	if (state !== undefined && !isQuestionState(state)) {
@@ -57,7 +31,8 @@ export async function runQuestions(context: CliContext, deps: RemoteDeps, filter
 			exitCode: usageFailure(context, `--state must be one of ${QUESTION_STATES.join(", ")}`),
 		};
 	}
-	if (run?.trim() === "") return { exitCode: usageFailure(context, "--run needs a run ID") };
+	if (run !== undefined && !isId("run", run))
+		return { exitCode: usageFailure(context, "--run needs a run ID") };
 	return runRemote(context, deps, async () => {
 		const path = state === undefined ? "/questions" : `/questions?state=${state}`;
 		const { questions: rows } = await deps.client.request<{ questions: QuestionView[] }>(path);
@@ -149,17 +124,41 @@ function once(value: string, previous?: string): string {
 	return value;
 }
 
+// Commander parses group options before it dispatches a subcommand. Bind
+// dash-prefixed note text here, before --run or --state can be taken as
+// filters. Leave actual answer flags and help for Commander to process.
+class QuestionsCommand extends Command {
+	override parseOptions(argv: string[]) {
+		const args: string[] = [];
+		for (let i = 0; i < argv.length; i++) {
+			const arg = argv[i];
+			const next = argv[i + 1];
+			if (
+				arg === "--note" &&
+				next?.startsWith("-") &&
+				!/^(-h|--help|--|--(?:note|option|url|token)(?:=.*)?)$/s.test(next)
+			) {
+				args.push(`--note=${next}`);
+				i++;
+			} else if (arg !== undefined) {
+				args.push(arg);
+			}
+		}
+		return super.parseOptions(args);
+	}
+}
+
 export function registerQuestionCommands(program: Command, context: CliContext): void {
 	const group = addClientFlags(
-		program
-			.command("questions")
+		new QuestionsCommand("questions")
+			.copyInheritedSettings(program)
 			.description(
 				`list the first ${QUESTION_LIMITS.listRows} questions before --run, oldest first (GET /questions)`,
 			)
 			.option("--run <id>", "select a run within the returned inbox window", once)
 			.option("--state <state>", `filter by state (${QUESTION_STATES.join("|")})`, once),
 	);
-	// Commander parses the group's flags on either side of the subcommand.
+	program.addCommand(group);
 	const list = async () => {
 		const opts = group.opts<Filters>();
 		const { client, context: ctx } = resolveCommandClient(context, opts);
@@ -190,7 +189,7 @@ export function registerQuestionCommands(program: Command, context: CliContext):
 		// With a required value Commander consumes even --help as answer text.
 		.option(
 			"--note [text]",
-			"supply the human's note when required. Use --note=TEXT for a leading dash",
+			"supply the human's note when required. Use --note=TEXT for literal command flags",
 			once,
 		)
 		.action(single);

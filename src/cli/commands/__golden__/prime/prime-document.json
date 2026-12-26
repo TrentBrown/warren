@@ -569,7 +569,7 @@
         },
         {
           "flags": "--note [text]",
-          "description": "supply the human's note when required. Use --note=TEXT for a leading dash"
+          "description": "supply the human's note when required. Use --note=TEXT for literal command flags"
         }
       ]
     },
@@ -975,7 +975,7 @@
         "progress": [],
         "events": false,
         "result": "{question} as in questions show, with the recorded answer",
-        "notes": "Relay only the human's explicit `--option` and optional `--note`. For text beginning with a dash use `--note=TEXT` (for example `--note=--state`). Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting."
+        "notes": "Relay only the human's explicit `--option` and optional `--note`. Dash-prefixed notes work as separate text. For literal command flags use `--note=TEXT` (for example `--note=--help`). Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting."
       },
       {
         "command": "runs",

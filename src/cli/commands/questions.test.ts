@@ -48,7 +48,7 @@ describe("questions", () => {
 		const rows = Array.from({ length: QUESTION_LIMITS.listRows }, () => question);
 		const deps = routedClient({ "GET /questions": [200, { questions: rows }] });
 		const { context, out } = captureContext("json", "questions");
-		await runQuestions(context, deps, { state: "answered", run: "other" });
+		await runQuestions(context, deps, { state: "answered", run: "run_000000000002" });
 		expect(deps.requests[0]?.path).toBe("/questions?state=answered");
 		expect(JSON.parse(out.join("")).data).toEqual({ questions: [], possiblyTruncated: true });
 		const pretty = captureContext("pretty");
