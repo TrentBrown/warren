@@ -53,17 +53,9 @@ function ask(key: string, worker: string | null = runId) {
 }
 
 async function invoke(args: string[]) {
+	const main = join(import.meta.dir, "../main.ts");
 	const proc = Bun.spawn(
-		[
-			"bun",
-			"--env-file=/dev/null",
-			join(import.meta.dir, "../main.ts"),
-			"questions",
-			...args,
-			"--url",
-			server.base,
-			"--json",
-		],
+		["bun", "--env-file=/dev/null", main, "questions", ...args, "--url", server.base, "--json"],
 		{
 			env: { PATH: process.env.PATH, WARREN_CLIENT_CONFIG: "/nonexistent/client.json" },
 			stdout: "pipe",
@@ -149,11 +141,18 @@ describe("questions CLI lifecycle", () => {
 		expect(help.out).toContain("Usage: warren questions answer");
 		await cli([...args, "--note"], "usage_error", 2);
 		await cli([...args, "--unexpected"], "usage_error", 2);
-		for (const flag of ["--option=csv", "--state=open", `--run=${runId}`]) {
+		for (const flag of [
+			"--option=csv",
+			"--option=Save as CSV",
+			"--state=open",
+			"--state=open ",
+			`--run=${runId}`,
+			`--run=${runId} `,
+		]) {
 			await cli([...args, "--note", flag], "usage_error", 2);
 		}
 		const note = "--note=Describe the format in one sentence";
-		await cli([...args, "--note", note], "usage_error", 2);
+		await cli([...args, "--note", "first", note], "usage_error", 2);
 		expect(await read(q.id)).toEqual(q);
 		await cli([...args, "--note=--state=open"]);
 		expect((await read(q.id)).answer?.note).toBe("--state=open");
@@ -170,6 +169,7 @@ describe("questions CLI lifecycle", () => {
 			"- keep both headers",
 			"-V enables verbose output",
 			"--output=json keeps the output machine-readable",
+			"--note=Describe the format in one sentence",
 		]) {
 			const q = await ask(note);
 			await cli(["answer", q.id, "--option", "custom", "--note", note]);

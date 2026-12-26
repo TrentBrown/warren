@@ -16,6 +16,6 @@ export const QUESTION_COMMANDS = [
 		command: "questions answer",
 		result: "{question} as in questions show, with the recorded answer",
 		notes:
-			'Relay only the human\'s explicit `--option` and optional `--note`. For any text starting with a dash, use `--note=TEXT` (for example `--note=--state=open` or `--note="--note=Describe the format"`). After `--note`, a separate `--note=...` argument counts as a duplicate flag, even when quoted. Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting.',
+			'Relay only the human\'s explicit `--option` and optional `--note`. For any text starting with a dash, use `--note=TEXT` (for example `--note=--state=open` or `--note="--note=Describe the format"`). A sentence such as `--note=Describe the format` can also follow `--note` as one quoted argument. A second choice or list filter is rejected even if its value contains spaces. Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting.',
 	},
 ] as const;

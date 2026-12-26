@@ -1,6 +1,6 @@
 /** Operator inbox. Only the posting controller consumes a recorded answer. */
 import { type Command, InvalidArgumentError } from "commander";
-import type { WarrenClient } from "../../client/index.ts";
+import { type WarrenClient, WarrenClientError } from "../../client/index.ts";
 import { WarrenError } from "../../core/errors.ts";
 import { isId } from "../../core/ids.ts";
 import { isQuestionState, QUESTION_STATES, type QuestionView } from "../../core/wire.ts";
@@ -73,7 +73,16 @@ async function requireOrdinaryWorker(client: WarrenClient, q: QuestionView): Pro
 	) {
 		throw new ControllerRequired();
 	}
-	const run = await client.getRun(q.runId);
+	const run = await client.getRun(q.runId).catch((err: unknown) => {
+		if (!(err instanceof WarrenClientError) || err.status !== 404) throw err;
+		const hint = "Use the owning controller to resolve the missing worker run.";
+		throw new WarrenClientError(
+			err.status,
+			err.code,
+			err.message,
+			err.hint ? `${err.hint} ${hint}` : hint,
+		);
+	});
 	if (
 		run.id !== q.runId ||
 		run.projectId !== q.projectId ||
@@ -122,32 +131,6 @@ export async function runQuestion(
 function once(value: string, previous?: string): string {
 	if (previous !== undefined) throw new InvalidArgumentError("supply this flag only once");
 	return value;
-}
-
-// Bind a note before Commander can take its text for a global option (such
-// as the -V prefix) or a list filter. Keep help and answer flags separate.
-// Only the root's --json and --output options can precede the command.
-export function bindQuestionNotes(argv: string[]): string[] {
-	let start = 0;
-	while (
-		argv[start] === "--json" ||
-		argv[start]?.startsWith("--output=") ||
-		argv[start] === "--output"
-	) {
-		start += argv[start] === "--output" ? 2 : 1;
-	}
-	if (argv[start] !== "questions") return argv;
-	const args = [...argv];
-	for (let i = start + 1; i < args.length && args[i] !== "--"; i++) {
-		const next = args[i + 1];
-		if (args[i] !== "--note" || !next?.startsWith("-")) continue;
-		// A complete switch is ambiguous. Keep it as a switch, but bind a
-		// sentence like "--output=json is useful" as a single note operand.
-		if (/^(?:-h|-V|--|--(?:version|help|json|note|option|url|token|output))$/.test(next)) continue;
-		if (/^--[\w-]+=\S*$/.test(next) || next.startsWith("--note=")) continue;
-		args.splice(i, 2, `--note=${next}`);
-	}
-	return args;
 }
 
 export function registerQuestionCommands(program: Command, context: CliContext): void {

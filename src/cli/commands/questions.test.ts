@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { STEER_GRANT_KEY_PREFIX } from "../../core/wire-steer.ts";
 import { QUESTION_LIMITS } from "../../questions/parse.ts";
 import { captureContext, routedClient } from "./coordinator.test-helpers.ts";
-import { bindQuestionNotes, runQuestion, runQuestions } from "./questions.ts";
+import { runQuestion, runQuestions } from "./questions.ts";
+import { bindQuestionNotes } from "./questions-options.ts";
 
 const run = {
 	id: "run_000000000001",
@@ -62,7 +63,12 @@ describe("questions", () => {
 				"--url",
 				"--option",
 				"--note",
-				"--note=another note",
+				"--note=another",
+				"--option=Save as CSV",
+				"--state=open ",
+				"--run=run_000000000001 ",
+				"--token=multiple words",
+				"--url=http://localhost/a b",
 				"--state=open",
 				"--run=run_000000000001",
 				"--output=json",
@@ -147,6 +153,19 @@ describe("questions", () => {
 			expect(JSON.parse(out.join("")).error.code).toBe("question_controller_required");
 			expect(deps.requests.every((r) => r.method === "GET")).toBe(true);
 		}
+	});
+
+	test("keeps the worker lookup error and directs operators to the owning controller", async () => {
+		const deps = routedClient({ [`GET ${path}`]: [200, { question }] });
+		const { context, out, err } = captureContext("json", "questions answer");
+		expect((await runQuestion(context, deps, question.id, { option: "csv" })).exitCode).toBe(1);
+		expect(JSON.parse(out.join("")).error).toMatchObject({
+			code: "not_found",
+			message: "no route",
+			hint: expect.stringContaining("owning controller"),
+		});
+		expect(err.join("")).toContain("owning controller");
+		expect(deps.requests.map((r) => r.path)).toEqual([path, `/runs/${run.id}`]);
 	});
 
 	test("propagates an operator refusal with no fallback", async () => {
