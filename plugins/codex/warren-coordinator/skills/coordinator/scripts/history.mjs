@@ -24,38 +24,54 @@ const CONTENT = new Set([
 ]);
 
 const RUN_KEYS = new Set(["runId", "warrenRunId"]);
+const WORKLOAD_FIELDS = new Set(["workloads", "hostFinalization", "handback", "parks"]);
 
 function isRunId(value) {
 	return typeof value === "string" && RUN.test(value);
 }
 
-// A malformed array or keyed wrapper can mention several runs, including a
-// direct runId beside further references. Collect claims before rejecting a
-// malformed history. A claim can dispute ownership but never establish it.
-function registerClaims({ lifecycle, workflow, correlation }, trackHistory) {
+// Keep the enclosing role through array and keyed wrappers. Workflow and
+// checkpoint runId fields name the retained GateReeve run, not a worker.
+function childRole(role, key) {
+	if (role === "lifecycle") {
+		if (key === "active" || key === "checkpoint") return key;
+		if (WORKLOAD_FIELDS.has(key)) return "workload";
+	}
+	if (role === "checkpoint" && key === "writer") return "workload";
+	if (role === "workflow" && key === "handback") return "workload";
+	return role;
+}
+
+function namesWorker(role, key) {
+	return role === "active" || (role === "workload" && RUN_KEYS.has(key));
+}
+
+// Collect claims before rejecting a malformed history. A claim can dispute
+// ownership but never establish it. Only active names a worker directly.
+function collectClaims({ lifecycle, workflow, correlation }) {
 	const pending = [
-		lifecycle?.workloads,
-		lifecycle?.hostFinalization,
-		lifecycle?.checkpoint?.writer,
-		lifecycle?.handback,
-		workflow?.handback,
-		lifecycle?.parks,
-		correlation,
+		[lifecycle, "lifecycle"],
+		[workflow, "workflow"],
+		[correlation, "workload"],
 	];
 	const claims = new Set();
-	const active = lifecycle?.active;
-	if (typeof active === "string") claims.add(active);
-	else pending.push(active);
 	while (pending.length) {
-		const item = pending.pop();
+		const [item, role] = pending.pop();
 		if (!item || typeof item !== "object") continue;
 		for (const [key, value] of Object.entries(item)) {
 			if (CONTENT.has(key)) continue;
-			if (RUN_KEYS.has(key) && isRunId(value)) claims.add(value);
-			if (value && typeof value === "object") pending.push(value);
+			const child = childRole(role, key);
+			if (value && typeof value === "object") pending.push([value, child]);
+			else if (namesWorker(child, key) && isRunId(value)) claims.add(value);
 		}
 	}
+	return claims;
+}
+
+function registerClaims(record, trackHistory) {
+	const claims = collectClaims(record);
 	trackHistory(claims);
+	const { lifecycle } = record;
 	const workers = Array.isArray(lifecycle?.workloads) ? lifecycle.workloads : [];
 	const workloadIds = new Set(workers.map((w) => w?.runId).filter(isRunId));
 	for (const id of claims) check(workloadIds.has(id), "Run outside admitted workload history");
@@ -110,17 +126,19 @@ function validClosure(closed) {
 function verifyParks({ parks }, binding, workloadIds) {
 	// GateReeve may omit this field before the first park. A partial read
 	// with a missing history looks identical, so keep that uncertainty.
-	if (parks === undefined) return { missing: true };
+	if (parks === undefined)
+		return { reason: "GateReeve omitted park history. Decision state needs manual attention" };
 	check(Array.isArray(parks), MANUAL);
 	const seen = new Set();
+	let reason;
 	for (const park of parks) {
 		verifyPark(park, binding, workloadIds);
 		check(!seen.has(park.parkId), MANUAL);
 		seen.add(park.parkId);
 		// Later records, answers and attempted effects do not prove closure.
-		if (park.needsT3) check(validClosure(park.closed), "Park needs manual attention");
+		if (park.needsT3 && !validClosure(park.closed)) reason = "Park needs manual attention";
 	}
-	return { missing: false, latest: parks.at(-1) };
+	return { reason, latest: parks.at(-1) };
 }
 
 export function verifyHistory(record, workflowId, trackHistory) {

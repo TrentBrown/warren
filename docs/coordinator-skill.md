@@ -194,9 +194,11 @@ Exit 1 includes `unresolved` IDs and reasons alongside verified rows.
 Missing status, a pending dispatch, a failed read or conflicting tags
 leave work unknown. Escalated questions require manual attention.
 GateReeve may omit `lifecycle.parks` before the first park. That looks
-the same as an incomplete read. The helper keeps the verified run ID
-and status in `unresolved` alongside the workflow ID, any validated PR
-link and a legacy flag. A malformed workload reference blocks the decision.
+the same as an incomplete read. For missing history or an open escalation,
+the helper keeps the latest verified run ID, status, workflow ID, any
+validated PR link and a legacy flag in `unresolved`. It withholds choices.
+A malformed workload reference can also dispute a legacy run. In that
+case the helper withholds both decisions until the conflict is resolved.
 An explicit empty list is consistent with a running workflow. A parked
 workflow still needs its current decision. An escalation stays open
 until GateReeve records its closure, even if another park appears.

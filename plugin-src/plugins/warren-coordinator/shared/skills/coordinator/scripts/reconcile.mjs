@@ -115,13 +115,7 @@ export function reconcile(workflowId, group, parent, ledger, trackHistory) {
 	check(status !== "recorded-ready-pr" || prUrl, "Recorded PR has no URL");
 	const { workloads } = lifecycle;
 	const row = { workflowId, runId, status, prUrl };
-	if (history.missing) {
-		return {
-			row,
-			workloads,
-			reason: "GateReeve omitted park history. Decision state needs manual attention",
-		};
-	}
+	if (history.reason) return { row, workloads, reason: history.reason };
 	const decision = pendingDecision(lifecycle, runId, history.latest, status);
 	return { row: { ...row, decision }, workloads };
 }

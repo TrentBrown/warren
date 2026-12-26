@@ -150,8 +150,9 @@ means unknown, never done. Do not act on incomplete evidence.
 
 GateReeve can omit `lifecycle.parks` before the first park. A partial read
 can look the same. Report the verified workflow ID, run ID, status and
-any validated PR link from `unresolved`. Flag missing history for manual
-attention. Keep `legacy: true` entries separate. An explicit empty list
+any validated PR link from `unresolved`. Flag missing history and open
+escalations for manual attention without offering choices. Keep
+`legacy: true` entries separate. An explicit empty list
 rules out a recorded park only if the workflow status also agrees. Never
 infer that a later park cleared an earlier escalation without a recorded
 closure.

@@ -1,16 +1,150 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DECISION, PR } from "./coordinator-recovery-fixture.ts";
+import { encodeCursor } from "../src/coordinators/cursor.ts";
+import { DECISION, PR, status } from "./coordinator-recovery-fixture.ts";
 import {
 	NORMAL,
 	neverParked,
 	PARENT,
+	PROJECT,
 	RUN,
 	recover,
 	snapshotFixture,
+	stub,
 	WF,
 } from "./coordinator-recovery-harness.ts";
+
+const OTHER_RUN = "run_000000000003";
+const LEGACY = `wf-${"c".repeat(32)}`;
+
+for (const index of [0, 1]) {
+	test(`keeps the verified replacement visible when park ${index + 1} needs manual attention`, async () => {
+		const { dir, snapshot, detail } = snapshotFixture();
+		stub(dir, "runs", {
+			...snapshot,
+			total: 3,
+			cursor: encodeCursor(["0".repeat(16), "1".repeat(16), "2".repeat(16)]),
+			runs: [...snapshot.runs, { id: OTHER_RUN, projectId: PROJECT, attention: [] }],
+		});
+		stub(dir, "show", { ...detail, id: OTHER_RUN }, OTHER_RUN);
+		const ledger = status(WF, PARENT, [RUN, OTHER_RUN], PROJECT);
+		ledger.lifecycle.parks = ledger.lifecycle.parks.map((park, i) =>
+			i === index ? { ...park, closed: null, needsT3: true } : park,
+		);
+		writeFileSync(join(dir, WF), JSON.stringify(ledger));
+		const { report, reads } = await recover(dir, PARENT, [], undefined, 1);
+		expect(report.workflows).toEqual([]);
+		expect(report.unresolved).toEqual([
+			{
+				workflowId: WF,
+				runId: OTHER_RUN,
+				status: "parked",
+				prUrl: PR,
+				legacy: false,
+				reason: expect.stringContaining("manual attention"),
+				action: expect.stringContaining("Refresh"),
+			},
+		]);
+		expect(report.ordinary[0].id).toBe(NORMAL);
+		expect(reads.filter((line) => line.startsWith("gatereeve"))).toHaveLength(1);
+	});
+}
+
+function withLegacy() {
+	const { dir, detail, ledger } = snapshotFixture();
+	const run = { ...detail, id: OTHER_RUN, coordinatorId: null, workflowId: null };
+	stub(dir, "show", run, OTHER_RUN);
+	const legacy = status(LEGACY, undefined, [OTHER_RUN], PROJECT);
+	writeFileSync(join(dir, LEGACY), JSON.stringify(legacy));
+	return { dir, ledger, legacy };
+}
+
+test("keeps a verified legacy escalation separate and rejects an invalid link", async () => {
+	const { dir, ledger, legacy } = withLegacy();
+	writeFileSync(join(dir, WF), JSON.stringify(ledger));
+	const current = legacy.lifecycle.parks.at(-1);
+	if (!current) throw new Error("Expected a current park");
+	current.needsT3 = true;
+	const file = join(dir, LEGACY);
+	writeFileSync(file, JSON.stringify(legacy));
+	const args = ["--legacy", LEGACY];
+	const { report } = await recover(dir, PARENT, args, undefined, 1);
+	expect(report.workflows[0].decision).toEqual(DECISION);
+	expect(report.legacy).toEqual([]);
+	expect(report.unresolved).toEqual([
+		{
+			workflowId: LEGACY,
+			runId: OTHER_RUN,
+			legacy: true,
+			status: "parked",
+			prUrl: PR,
+			reason: expect.stringContaining("manual attention"),
+			action: expect.stringContaining("Refresh"),
+		},
+	]);
+
+	legacy.workflow.pullRequest.url = "https://PRIVATE@example.com/pr";
+	writeFileSync(file, JSON.stringify(legacy));
+	const rejected = await recover(dir, PARENT, args, undefined, 1);
+	expect(rejected.report.unresolved[0].reason).toContain("Invalid PR URL");
+	expect(rejected.report.unresolved[0]).not.toHaveProperty("prUrl");
+	expect(rejected.report.unresolved[0]).not.toHaveProperty("decision");
+});
+
+const disputed = { runId: OTHER_RUN };
+const checkpoint = { writer: disputed };
+const workflow = { handback: disputed };
+const wrapped = {
+	arrayCheckpoint: { checkpoint: [checkpoint] },
+	keyedCheckpoint: { checkpoint: { held: checkpoint } },
+	arrayWorkflow: { workflow: [workflow] },
+	keyedWorkflow: { workflow: { held: workflow } },
+	arrayLifecycle: { lifecycle: [{ workloads: [disputed] }] },
+	keyedLifecycle: { lifecycle: { held: { checkpoint: [checkpoint] } } },
+	arrayActive: { active: [RUN, OTHER_RUN] },
+	keyedActive: { active: { held: [OTHER_RUN] } },
+	mixedCheckpoint: { checkpoint: { writer: { runId: RUN }, held: [checkpoint] } },
+	mixedLifecycle: { lifecycle: { active: RUN, held: [{ active: [OTHER_RUN] }] } },
+};
+for (const [shape, patch] of Object.entries(wrapped)) {
+	test(`withholds disputed legacy choices across a malformed ${shape}`, async () => {
+		const { dir, ledger } = withLegacy();
+		const record =
+			"workflow" in patch || "lifecycle" in patch
+				? { ...ledger, ...patch }
+				: { ...ledger, lifecycle: { ...ledger.lifecycle, ...patch } };
+		writeFileSync(join(dir, WF), JSON.stringify(record));
+		const { report, reads } = await recover(dir, PARENT, ["--legacy", LEGACY], undefined, 1);
+		expect(report.legacy).toEqual([]);
+		expect(report.workflows).toEqual([]);
+		expect(report.unresolved.map((row: { workflowId: string }) => row.workflowId).sort()).toEqual([
+			WF,
+			LEGACY,
+		]);
+		expect(JSON.stringify(report)).not.toContain(DECISION.question);
+		expect(report.ordinary[0].id).toBe(NORMAL);
+		expect(reads.filter((line) => line.startsWith("gatereeve"))).toHaveLength(2);
+	});
+}
+
+test("keeps retained workflow IDs and unrelated content out of workload claims", async () => {
+	const { dir, ledger } = withLegacy();
+	const content = { question: checkpoint, options: [workflow], authority: { active: OTHER_RUN } };
+	const record = {
+		...ledger,
+		lifecycle: {
+			...ledger.lifecycle,
+			checkpoint: [{ ...disputed, ...content }],
+			active: [content],
+		},
+		workflow: { held: { ...disputed, ...content } },
+	};
+	writeFileSync(join(dir, WF), JSON.stringify(record));
+	const { report } = await recover(dir, PARENT, ["--legacy", LEGACY], undefined, 1);
+	expect(report.legacy[0].decision).toEqual(DECISION);
+	expect(report.unresolved).toEqual([expect.objectContaining({ workflowId: WF })]);
+});
 
 function references(ledger: ReturnType<typeof snapshotFixture>["ledger"], runId: string) {
 	const { lifecycle } = ledger;
