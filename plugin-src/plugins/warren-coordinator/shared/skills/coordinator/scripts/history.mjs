@@ -4,10 +4,11 @@ import { check, present } from "./operator-reads.mjs";
 
 const MANUAL = "Unreadable park history needs manual attention";
 
-// Even a malformed singleton can dispute a claim. Validate the collections
+// A malformed singleton or keyed collection can still dispute a claim. Validate the collections
 // separately after all run IDs have reached the cross-workflow check.
 function rows(value) {
-	return Array.isArray(value) ? value : [value];
+	if (Array.isArray(value)) return value;
+	return value && typeof value === "object" ? [value, ...Object.values(value)] : [];
 }
 
 function registerClaims({ lifecycle, workflow, correlation }, trackHistory) {
@@ -37,10 +38,10 @@ function agrees(item, expected) {
 	);
 }
 
-function verifyPark(park, workflowId) {
+function verifyPark(park, binding) {
 	const context = park?.record?.context;
 	check(
-		context?.workflowId === workflowId &&
+		context?.workflowId === binding.workflowId &&
 			present(context.runId) &&
 			present(context.checkpointId) &&
 			typeof park.needsT3 === "boolean" &&
@@ -51,7 +52,7 @@ function verifyPark(park, workflowId) {
 	);
 	const { parkId, replacements, record } = park;
 	const identity = {
-		workflowId,
+		...binding,
 		runId: context.runId,
 		checkpointId: context.checkpointId,
 		parkId,
@@ -68,17 +69,22 @@ function verifyPark(park, workflowId) {
 	);
 }
 
-function verifyParks({ parks = [], workflowId }) {
+function verifyParks({ parks = [] }, binding) {
 	check(Array.isArray(parks), MANUAL);
 	const seen = new Set();
 	for (const park of parks) {
-		verifyPark(park, workflowId);
+		verifyPark(park, binding);
 		check(!seen.has(park.parkId), MANUAL);
 		seen.add(park.parkId);
 	}
 	const latest = parks.at(-1);
-	if (latest && !latest.closed && !latest.answer && !latest.effect) {
-		check(!latest.needsT3, "Park needs manual attention");
+	// An answer or attempted effect is not proof that an escalation was cleared.
+	if (latest?.needsT3) {
+		const closed = latest.closed;
+		check(
+			present(closed?.reason) && present(closed.at) && Number.isFinite(Date.parse(closed.at)),
+			"Park needs manual attention",
+		);
 	}
 	return latest;
 }
@@ -93,12 +99,12 @@ export function verifyHistory(record, workflowId, trackHistory) {
 			admission.admissionId === lifecycle.admissionId,
 		"Conflicting workflow or admission identity",
 	);
-	const park = verifyParks(lifecycle);
+	const identity = { workflowId, admissionId: admission.admissionId };
+	const park = verifyParks(lifecycle, identity);
 	check(
 		Array.isArray(lifecycle.workloads) && Array.isArray(correlation),
 		"Missing workload history or malformed correlation",
 	);
-	const identity = { workflowId, admissionId: admission.admissionId };
 	const references = [
 		record,
 		workflow,
@@ -118,7 +124,7 @@ export function verifyHistory(record, workflowId, trackHistory) {
 		const proof = worker?.delivery?.proof;
 		if (proof)
 			check(
-				proof.workflowId === workflowId && proof.runId === worker.runId,
+				proof.workflowId === workflowId && proof.runId === worker.runId && agrees(proof, identity),
 				"Conflicting delivery workload",
 			);
 	}
@@ -135,14 +141,16 @@ export function verifyHistory(record, workflowId, trackHistory) {
 	}
 	// The retained GateReeve run is distinct from a Warren workload.
 	const authority = admission.preparation?.authority?.runId;
-	if (authority !== undefined) {
-		check(
-			present(authority) &&
-				workflow?.runId === authority &&
-				agrees(lifecycle.checkpoint, { runId: authority }) &&
-				correlation.every((event) => agrees(event, { workflowRunId: authority })),
-			"Conflicting retained workflow run",
-		);
-	}
+	const ids = [
+		authority,
+		workflow?.runId,
+		lifecycle.checkpoint?.runId,
+		...correlation.map((event) => event.workflowRunId),
+	].filter((id) => id !== undefined);
+	check(
+		(authority === undefined || workflow?.runId === authority) &&
+			ids.every((id) => present(id) && id === ids[0]),
+		"Conflicting retained workflow run",
+	);
 	return park;
 }

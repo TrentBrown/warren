@@ -82,6 +82,18 @@ export function invalidStatuses(
 		"PRIVATE",
 		{ ...ledger, workflow: null },
 		{ ...ledger, workflowId: other },
+		{
+			...ledger,
+			admission: { ...admission, preparation: undefined },
+			workflow: { ...ledger.workflow, runId: "wrong-retained-run", status: "recorded-ready-pr" },
+		},
+		{
+			...ledger,
+			admission: { ...admission, preparation: undefined },
+			correlation: [
+				{ workflowId: admission.workflowId, warrenRunId: run, workflowRunId: "wrong-retained-run" },
+			],
+		},
 		{ ...ledger, workflow: { ...ledger.workflow, handback } },
 		{ ...ledger, lifecycle: { ...lifecycle, handback } },
 		{

@@ -278,12 +278,16 @@ describe("recovery uncertainty", () => {
 	test("withholds answered, superseded, incomplete, mismatched and escalated decisions", async () => {
 		const { dir, ledger } = snapshotFixture();
 		const park = ledger.lifecycle.parks.at(-1);
+		const admissionId = "wrong";
 		for (const patch of [
 			{ closed: { reason: "superseded" } },
 			{ answer: { optionId: "retry" } },
 			{ effect: {} },
 			{ record: null },
 			{ replacements: 2 },
+			{ admissionId },
+			{ record: { ...park?.record, admissionId } },
+			{ record: { ...park?.record, context: { ...park?.record.context, admissionId } } },
 			{ record: { ...park?.record, replacements: 0 } },
 			{ record: { ...park?.record, workflowId: OTHER } },
 			{
@@ -323,6 +327,9 @@ describe("recovery uncertainty", () => {
 			[{}],
 			[park, null],
 			[{ ...park, closed: "bad" }],
+			[{ ...park, answer: { optionId: "absent" } }],
+			[{ ...park, effect: {} }],
+			[{ ...park, closed: {} }],
 		]) {
 			writeFileSync(
 				join(dir, WF),
@@ -386,6 +393,8 @@ describe("recovery uncertainty", () => {
 			status(WF, PARENT, [RUN, id], PROJECT),
 			{ ...ledger, lifecycle: { ...lifecycle, active: id } },
 			{ ...ledger, lifecycle: { ...lifecycle, parks: [disputed] } },
+			{ ...ledger, lifecycle: { ...lifecycle, parks: { held: disputed } } },
+			{ ...ledger, correlation: { event: { workflowId: WF, warrenRunId: id } } },
 			{
 				...ledger,
 				lifecycle: {
