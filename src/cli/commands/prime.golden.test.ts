@@ -64,7 +64,9 @@ describe("warren prime golden", () => {
 	});
 
 	test("pretty rendering matches the pinned fixture", () => {
-		compareGolden("prime-pretty", renderPretty(pinVersion(buildPrimeDocument(testProgram()))));
+		const pretty = renderPretty(pinVersion(buildPrimeDocument(testProgram())));
+		expect(pretty).toContain("first 500 questions before --run");
+		compareGolden("prime-pretty", pretty);
 	});
 
 	test("runPrime emits ndjson by default and exits 0", async () => {
