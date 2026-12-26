@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { WARREN_BOT_IDENTITY } from "../../bot-identity.ts";
 import { MAX_SALVAGE_BUNDLE_BYTES, rescueBranchFor } from "../salvage.ts";
 import type { FinalizeGitRunner } from "./finalize-collect.ts";
@@ -99,6 +99,67 @@ describe("pushRescueRef", () => {
 });
 
 describe("buildSalvageBundle", () => {
+	function bundlePath(calls: string[][]): string {
+		const path = calls.find((args) => args[0] === "bundle")?.[2];
+		if (!path) throw new Error("missing bundle path");
+		return path;
+	}
+
+	test("keeps overlapping captures for the same run separate through cleanup", async () => {
+		const files = new Map<string, Buffer>();
+		const created: string[] = [];
+		const removed: string[] = [];
+		function capture(payload: string) {
+			return buildSalvageBundle(
+				input,
+				{
+					// Both writers run before either await resumes for readback.
+					git: async (args) => {
+						const path = args[2];
+						if (!path) throw new Error("missing bundle path");
+						created.push(path);
+						files.set(path, Buffer.from(payload));
+						return { exitCode: 0, stdout: "", stderr: "" };
+					},
+					readFileBytes: async (path) => {
+						expect(created).toHaveLength(2);
+						const bytes = files.get(path);
+						if (!bytes) throw new Error("missing bundle");
+						return bytes;
+					},
+					rm: async (path) => {
+						removed.push(path);
+						files.delete(path);
+					},
+				},
+				[],
+			);
+		}
+		const bundles = await Promise.all([capture("first"), capture("second")]);
+		expect(new Set(created).size).toBe(2);
+		expect(bundles).toEqual([btoa("first"), btoa("second")]);
+		expect(removed.sort()).toEqual(created.sort());
+		expect(files.size).toBe(0);
+	});
+
+	test("cleans up the selected path and reports a failed read", async () => {
+		const { git, calls } = fakeGit();
+		const rm = mock(async (_path: string) => {});
+		const out = await collectSalvage(
+			input,
+			deps({
+				git,
+				readFileBytes: async () => {
+					throw new Error("read failed");
+				},
+				rm,
+			}),
+		);
+		expect(out.bundleBase64).toBeNull();
+		expect(out.notes).toContain("bundle capture errored: read failed");
+		expect(rm.mock.calls).toEqual([[bundlePath(calls)]]);
+	});
+
 	test("bundles <base>..HEAD and returns it base64-encoded", async () => {
 		const { git, calls } = fakeGit();
 		const notes: string[] = [];
@@ -117,25 +178,33 @@ describe("buildSalvageBundle", () => {
 	});
 
 	test("an empty range (nothing committed ahead) degrades to null + a note", async () => {
-		const { git } = fakeGit({
+		const { git, calls } = fakeGit({
 			bundle: { exitCode: 1, stderr: "Refusing to create empty bundle." },
 		});
 		const notes: string[] = [];
-		const b64 = await buildSalvageBundle(input, deps({ git }), notes);
+		const rm = mock(async (_path: string) => {});
+		const b64 = await buildSalvageBundle(input, deps({ git, rm }), notes);
+		expect(rm.mock.calls).toEqual([[bundlePath(calls)]]);
 		expect(b64).toBeNull();
 		expect(notes[0]).toContain("empty bundle");
 	});
 
 	test("an over-cap bundle is dropped with a note rather than posted", async () => {
-		const { git } = fakeGit();
+		const { git, calls } = fakeGit();
+		const rm = mock(async (_path: string) => {});
 		const notes: string[] = [];
 		const b64 = await buildSalvageBundle(
 			input,
-			deps({ git, readFileBytes: async () => new Uint8Array(MAX_SALVAGE_BUNDLE_BYTES + 1) }),
+			deps({
+				git,
+				readFileBytes: async () => new Uint8Array(MAX_SALVAGE_BUNDLE_BYTES + 1),
+				rm,
+			}),
 			notes,
 		);
 		expect(b64).toBeNull();
 		expect(notes[0]).toContain("over the");
+		expect(rm.mock.calls).toEqual([[bundlePath(calls)]]);
 	});
 });
 
