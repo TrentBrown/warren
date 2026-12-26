@@ -4,6 +4,8 @@ Use this optional profile for a **fresh, isolated installation**. Keep Warren on
 
 See [one synthetic worker](relay-worker.md) for the separate opt-in worker profile on an isolated persistent relay.
 
+See the [identity storage assessment](relay-identity-storage.md) for the reasons to keep the encrypted volume.
+
 ## Review offline
 
 Use the repository's pinned Bun and locked dependencies. Run these tests without site access.
