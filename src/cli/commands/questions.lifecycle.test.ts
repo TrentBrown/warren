@@ -97,17 +97,14 @@ async function read(id: string): Promise<QuestionView> {
 	return response.body.question;
 }
 
-// The fixture controller's sole effect is publishing a format decision. The
-// (question, revision) key makes a second poll a replay, including after restart.
+// The keyed format decision is the sole effect. A second poll replays it.
 async function consume(id: string) {
 	const { answer } = await read(id);
 	if (answer === null) throw new Error("No decision to consume");
+	const key = `format-${answer.revision}`;
+	const body = `${answer.optionId}: ${answer.note}`;
 	const reply = await call(server.base, `/questions/${id}/outcome`, {
-		body: {
-			key: `format-${answer.revision}`,
-			body: `${answer.optionId}: ${answer.note}`,
-			links: [],
-		},
+		body: { key, body, links: [] },
 	});
 	return reply.status;
 }
@@ -155,9 +152,14 @@ describe("questions CLI lifecycle", () => {
 		for (const flag of ["--option=csv", "--state=open", `--run=${runId}`]) {
 			await cli([...args, "--note", flag], "usage_error", 2);
 		}
+		const note = "--note=Describe the format in one sentence";
+		await cli([...args, "--note", note], "usage_error", 2);
 		expect(await read(q.id)).toEqual(q);
 		await cli([...args, "--note=--state=open"]);
 		expect((await read(q.id)).answer?.note).toBe("--state=open");
+		const { id } = await ask("literal-note");
+		await cli(["answer", id, "--option", "custom", `--note=${note}`]);
+		expect((await read(id)).answer?.note).toBe(note);
 	}, 20000);
 
 	test("preserves separate dash-prefixed text without applying list filters", async () => {
@@ -188,10 +190,8 @@ describe("questions CLI lifecycle", () => {
 		await cli([...args, "--option", "unknown"], "question_input_rejected");
 		await cli([...args, "--option", "custom"], "question_input_rejected");
 		expect(await read(q.id)).toEqual(q);
-		const withdrawal = await call(server.base, `/questions/${q.id}/withdraw`, {
-			body: { by: "controller" },
-		});
-		expect(withdrawal.status).toBe(200);
+		const path = `/questions/${q.id}/withdraw`;
+		expect((await call(server.base, path, { body: { by: "controller" } })).status).toBe(200);
 		await cli([...args, "--option", "csv"], "state_transition_error");
 		expect(await read(q.id)).toMatchObject({ state: "withdrawn", answer: null });
 		await cli(["show", "qst_000000000000"], "not_found");

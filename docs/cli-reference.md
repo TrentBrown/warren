@@ -521,7 +521,7 @@ warren questions show [options] <id>
 
 relay a human's explicit choice for an ordinary worker question
 
-**`--json`:** one `result` record; `data`: `{question} as in questions show, with the recorded answer`. Failures end with an `error` record. Relay only the human's explicit `--option` and optional `--note`. For a literal switch such as `--help` or `--state=open`, use `--note=TEXT` (for example `--note=--state=open`). A quoted sentence beginning with a switch can follow `--note` directly. Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting.
+**`--json`:** one `result` record; `data`: `{question} as in questions show, with the recorded answer`. Failures end with an `error` record. Relay only the human's explicit `--option` and optional `--note`. For any text starting with a dash, use `--note=TEXT` (for example `--note=--state=open` or `--note="--note=Describe the format"`). After `--note`, a separate `--note=...` argument counts as a duplicate flag, even when quoted. Leave governed decisions and grants to their controller. Requires a matching standard run with no workflow tag. Warren refuses invalid choices, missing required notes and answers to closed questions. If delivery is uncertain, check `questions show` before acting.
 
 ```bash
 warren questions answer [options] <id>
