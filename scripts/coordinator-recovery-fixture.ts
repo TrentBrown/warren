@@ -35,6 +35,18 @@ export function status(
 			})),
 		},
 	};
+	const oldId = `sha256:${"4".repeat(64)}`;
+	const prior = {
+		...park,
+		parkId: oldId,
+		closed: { reason: "superseded" },
+		record: {
+			...park.record,
+			parkId: oldId,
+			context: { ...context, runId: runs[0] },
+			question: "PRIVATE",
+		},
+	};
 	return {
 		admission: {
 			workflowId,
@@ -51,8 +63,61 @@ export function status(
 			cancelled: false,
 			checkpoint: { runId, checkpointId: CHECKPOINT },
 			workloads: runs.map((runId) => ({ runId, projectId, instanceId: "fixture" })),
-			parks: [{ ...park, closed: { reason: "superseded" }, record: { question: "PRIVATE" } }, park],
+			parks: [prior, park],
 		},
 		workflow: { runId, status: "parked", pullRequest: { url: PR } },
 	};
+}
+
+export function invalidStatuses(
+	ledger: ReturnType<typeof status>,
+	other: string,
+	run: string,
+	normal: string,
+) {
+	const { admission, lifecycle } = ledger;
+	const handback = { workflowId: other, runId: run, checkpointId: CHECKPOINT };
+	return [
+		undefined,
+		"PRIVATE",
+		{ ...ledger, workflow: null },
+		{ ...ledger, workflowId: other },
+		{ ...ledger, workflow: { ...ledger.workflow, handback } },
+		{ ...ledger, lifecycle: { ...lifecycle, handback } },
+		{
+			...ledger,
+			lifecycle: { ...lifecycle, workloads: [{ ...lifecycle.workloads[0], workflowId: other }] },
+		},
+		{ ...ledger, workflow: { ...ledger.workflow, runId: "wrong-retained-run" } },
+		{
+			...ledger,
+			lifecycle: {
+				...lifecycle,
+				checkpoint: { ...lifecycle.checkpoint, runId: "wrong-retained-run" },
+			},
+		},
+		{ ...ledger, workflow: { ...ledger.workflow, workflowId: other } },
+		{
+			...ledger,
+			workflow: { ...ledger.workflow, handback: { runId: normal, checkpointId: CHECKPOINT } },
+		},
+		{
+			...ledger,
+			workflow: {
+				...ledger.workflow,
+				status: "recorded-ready-pr",
+				pullRequest: { url: "unavailable" },
+			},
+		},
+		{ ...ledger, admission: { ...admission, coordinatorId: "crd_000000000002" } },
+		{ ...ledger, admission: { ...admission, workflowId: other } },
+		{ ...ledger, lifecycle: { ...lifecycle, workflowId: other } },
+		{ ...ledger, lifecycle: { ...lifecycle, workloads: [] } },
+		{
+			...ledger,
+			lifecycle: { ...lifecycle, workloads: [{ ...lifecycle.workloads[0], runId: normal }] },
+		},
+		{ ...ledger, lifecycle: { ...lifecycle, active: normal } },
+		{ ...ledger, lifecycle: { ...lifecycle, pending: { requestId: "pending" } } },
+	];
 }

@@ -13,8 +13,13 @@ import {
 	startCoordinatorServer,
 } from "../src/server/handlers/coordinators.test-helpers.ts";
 import { SOURCE_SKILL } from "./coordinator-plugin-packages.ts";
-
-import { CHECKPOINT, DECISION, PR, status } from "./coordinator-recovery-fixture.ts";
+import {
+	CHECKPOINT,
+	DECISION,
+	invalidStatuses,
+	PR,
+	status,
+} from "./coordinator-recovery-fixture.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const HELPER = join(ROOT, SOURCE_SKILL, "scripts/recover.mjs");
@@ -234,44 +239,7 @@ function snapshotFixture() {
 describe("recovery uncertainty", () => {
 	test("keeps ordinary attention through ledger outages and conflicting or missing associations", async () => {
 		const { dir, detail, ledger } = snapshotFixture();
-		const { admission, lifecycle } = ledger;
-		for (const record of [
-			undefined,
-			"PRIVATE",
-			{ ...ledger, workflow: null },
-			{ ...ledger, workflowId: OTHER },
-			{ ...ledger, workflow: { ...ledger.workflow, runId: "wrong-retained-run" } },
-			{
-				...ledger,
-				lifecycle: {
-					...lifecycle,
-					checkpoint: { ...lifecycle.checkpoint, runId: "wrong-retained-run" },
-				},
-			},
-			{ ...ledger, workflow: { ...ledger.workflow, workflowId: OTHER } },
-			{
-				...ledger,
-				workflow: { ...ledger.workflow, handback: { runId: NORMAL, checkpointId: CHECKPOINT } },
-			},
-			{
-				...ledger,
-				workflow: {
-					...ledger.workflow,
-					status: "recorded-ready-pr",
-					pullRequest: { url: "unavailable" },
-				},
-			},
-			{ ...ledger, admission: { ...admission, coordinatorId: "crd_000000000002" } },
-			{ ...ledger, admission: { ...admission, workflowId: OTHER } },
-			{ ...ledger, lifecycle: { ...lifecycle, workflowId: OTHER } },
-			{ ...ledger, lifecycle: { ...lifecycle, workloads: [] } },
-			{
-				...ledger,
-				lifecycle: { ...lifecycle, workloads: [{ ...lifecycle.workloads[0], runId: NORMAL }] },
-			},
-			{ ...ledger, lifecycle: { ...lifecycle, active: NORMAL } },
-			{ ...ledger, lifecycle: { ...lifecycle, pending: { requestId: "pending" } } },
-		]) {
+		for (const record of invalidStatuses(ledger, OTHER, RUN, NORMAL)) {
 			if (record !== undefined)
 				writeFileSync(join(dir, WF), typeof record === "string" ? record : JSON.stringify(record));
 			const { report } = await recover(dir, PARENT, [], undefined, 1);
@@ -315,6 +283,9 @@ describe("recovery uncertainty", () => {
 			{ answer: { optionId: "retry" } },
 			{ effect: {} },
 			{ record: null },
+			{ replacements: 2 },
+			{ record: { ...park?.record, replacements: 0 } },
+			{ record: { ...park?.record, workflowId: OTHER } },
 			{
 				record: {
 					...park?.record,
@@ -344,11 +315,24 @@ describe("recovery uncertainty", () => {
 		const park = ledger.lifecycle.parks.at(-1);
 		if (!park) throw new Error("missing fixture park");
 		park.needsT3 = true;
-		writeFileSync(join(dir, WF), JSON.stringify(ledger));
-		const { report } = await recover(dir, PARENT, [], undefined, 1);
-		expect(report.workflows).toEqual([]);
-		expect(report.unresolved[0].reason).toContain("manual attention");
-		expect(JSON.stringify(report)).not.toContain(DECISION.question);
+		for (const parks of [
+			[park],
+			park,
+			null,
+			[null],
+			[{}],
+			[park, null],
+			[{ ...park, closed: "bad" }],
+		]) {
+			writeFileSync(
+				join(dir, WF),
+				JSON.stringify({ ...ledger, lifecycle: { ...ledger.lifecycle, parks } }),
+			);
+			const { report } = await recover(dir, PARENT, [], undefined, 1);
+			expect(report.workflows).toEqual([]);
+			expect(report.unresolved[0].reason).toContain("manual attention");
+			expect(JSON.stringify(report)).not.toContain(DECISION.question);
+		}
 	});
 
 	test("uses ledger status over historical parks and worker attention", async () => {
@@ -402,6 +386,31 @@ describe("recovery uncertainty", () => {
 			status(WF, PARENT, [RUN, id], PROJECT),
 			{ ...ledger, lifecycle: { ...lifecycle, active: id } },
 			{ ...ledger, lifecycle: { ...lifecycle, parks: [disputed] } },
+			{
+				...ledger,
+				lifecycle: {
+					...lifecycle,
+					parks: [
+						{ ...lifecycle.parks[0], record: { ...lifecycle.parks[0]?.record, context } },
+						park,
+					],
+				},
+			},
+			{
+				...ledger,
+				lifecycle: { ...lifecycle, checkpoint: { ...lifecycle.checkpoint, writer: { runId: id } } },
+			},
+			{ ...ledger, correlation: [{ workflowId: WF, warrenRunId: id }] },
+			{ ...ledger, lifecycle: { ...lifecycle, hostFinalization: { runId: id } } },
+			{
+				...ledger,
+				lifecycle: {
+					...lifecycle,
+					workloads: [
+						{ ...lifecycle.workloads[0], delivery: { proof: { workflowId: WF, runId: id } } },
+					],
+				},
+			},
 			{ ...ledger, lifecycle: { ...lifecycle, handback: context } },
 		]) {
 			const tagged = conflict.admission.workflowId === WF;
