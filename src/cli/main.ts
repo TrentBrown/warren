@@ -69,13 +69,7 @@ class WarrenProgram extends Command {
 	override parseOptions(argv: string[]) {
 		const args = bindQuestionNotes(argv);
 		if (!Array.isArray(args)) {
-			this.error(
-				`error: ${args.missing} needs a value. Use ${args.missing}=TEXT to pass a literal flag.`,
-				{
-					code: "commander.optionMissingArgument",
-					exitCode: 2,
-				},
-			);
+			this.error(`error: ${args.error}`, { code: "commander.invalidArgument", exitCode: 2 });
 		}
 		return super.parseOptions(args);
 	}

@@ -82,7 +82,9 @@ describe("questions", () => {
 				"--option=csv",
 			]) {
 				const tokens = [...command, "--note", flag];
-				expect(bindQuestionNotes(tokens)).toEqual({ missing: "--note" });
+				expect(bindQuestionNotes(tokens)).toEqual({
+					error: expect.stringContaining("--note=TEXT"),
+				});
 			}
 		}
 		for (const prefix of [
