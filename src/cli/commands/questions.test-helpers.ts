@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { startQuestionsServer } from "../../server/handlers/questions.test-helpers.ts";
 
 /** Run the real CLI against the local fixture with no user configuration. */
 export async function invokeQuestions(base: string, args: string[]) {
@@ -17,4 +18,22 @@ export async function invokeQuestions(base: string, args: string[]) {
 		new Response(proc.stderr).text(),
 	]);
 	return { code, out, err };
+}
+
+export async function startWorkerFixture(projectId: string) {
+	const server = await startQuestionsServer();
+	await server.repos.projects.create({
+		id: projectId,
+		gitUrl: "https://example.org/fixture.git",
+		localPath: "/fixture",
+		defaultBranch: "main",
+	});
+	const run = await server.repos.runs.create({
+		projectId,
+		agentName: "fixture",
+		prompt: "fixture",
+		trigger: "cli",
+		renderedAgentJson: {},
+	});
+	return { server, runId: run.id };
 }

@@ -5,31 +5,16 @@ import {
 	call,
 	type QuestionsServer,
 	seedQuestion,
-	startQuestionsServer,
 } from "../../server/handlers/questions.test-helpers.ts";
 
-import { invokeQuestions } from "./questions.test-helpers.ts";
+import { invokeQuestions, startWorkerFixture } from "./questions.test-helpers.ts";
 
 const projectId = "prj_000000000000";
 let server: QuestionsServer;
 let runId: string;
 
 beforeEach(async () => {
-	server = await startQuestionsServer();
-	await server.repos.projects.create({
-		id: projectId,
-		gitUrl: "https://example.org/fixture.git",
-		localPath: "/fixture",
-		defaultBranch: "main",
-	});
-	const run = await server.repos.runs.create({
-		projectId,
-		agentName: "fixture",
-		prompt: "fixture",
-		trigger: "cli",
-		renderedAgentJson: {},
-	});
-	runId = run.id;
+	({ server, runId } = await startWorkerFixture(projectId));
 });
 
 afterEach(async () => {
@@ -144,6 +129,20 @@ describe("questions CLI lifecycle", () => {
 			expect(await read(q.id)).toEqual(q);
 			await cli([...args, `--note=${note}`]);
 			expect((await read(q.id)).answer?.note).toBe(note);
+		},
+		20000,
+	);
+
+	test.each(["--token", "--url", "--option", "--state", "--run", "--output"])(
+		"refuses an incomplete %s before a note instead of losing it",
+		async (flag) => {
+			const q = await ask("missing-operand");
+			const args = ["answer", q.id, "--option", "csv", flag];
+			for (const note of [["--note", "retain these headers"], ["--note=retain these headers"]]) {
+				const { code, out } = await invokeQuestions(server.base, [...args, ...note]);
+				expect({ code, answer: (await read(q.id)).answer }).toEqual({ code: 2, answer: null });
+				expect(JSON.parse(out).error.code).toBe("usage_error");
+			}
 		},
 		20000,
 	);
