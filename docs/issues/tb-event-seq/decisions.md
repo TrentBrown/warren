@@ -22,8 +22,13 @@ The design decisions D1 to D14 and amendments A1 to A4 are in
 - **S2 (A2):** The backfill renumbers each run in id (insertion) order with
   a running maximum. A Postgres residual is recorded for historical commit
   inversions.
-- **S3:** `tail` records echo a valid `--after` value as given until an
-  event is emitted.
+- **S3 (superseded by S11):** `tail` records originally echoed a valid
+  `--after` value as given until the first event was emitted.
+- **S11 (2026-12-09):** If `tail` accepts an `--after` cursor and emits
+  no events, its JSON result or error record carries the normalized cursor.
+  Program-level errors also use the normalized cursor when `--after` parses.
+  For example, `5:9` becomes `0~9` without changing the resume position
+  (see [scratchpad S11](scratchpad.md) and [spec AC9](spec.md)).
 - **S5:** The round-5 spec review's two medium wording findings stay as
   recorded. The implementation meets the stronger reading.
 - **Contract change:** the `tail`, `run` and `plan run` cursor is a bare
