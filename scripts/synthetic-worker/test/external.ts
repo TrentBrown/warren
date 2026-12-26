@@ -100,7 +100,7 @@ export class ExternalApi implements WorkerApi {
 }
 
 export class ExternalPod extends LocalPod {
-	async launch(pod: V1Pod, url: string) {
+	async launch(pod: V1Pod, url: string, session?: () => boolean) {
 		this.pod = pod;
 		const init = pod.spec?.initContainers?.[0];
 		const agent = pod.spec?.containers[0];
@@ -115,6 +115,7 @@ export class ExternalPod extends LocalPod {
 		};
 		const proc = Bun.spawn(init.command, { cwd: this.root, env, stderr: "pipe", stdout: "pipe" });
 		if ((await proc.exited) !== 0) throw new Error(await new Response(proc.stderr).text());
+		if (pod.spec?.initContainers?.[1] && !session?.()) throw new Error("Interactive init failed");
 		return this.start({
 			...this.env,
 			...values(agent),

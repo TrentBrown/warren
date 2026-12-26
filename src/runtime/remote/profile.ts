@@ -3,53 +3,23 @@ import { readFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import { parseDocument } from "yaml";
 import { z } from "zod";
-import { isId } from "../../core/ids.ts";
-import { privateIp } from "./https.ts";
+import {
+	certificate,
+	contractSchema,
+	interactiveStage,
+	ip,
+	relayWorkerContract,
+} from "./worker-contract.ts";
 
-const ip = z.string().refine(privateIp);
-export function imageReference(role: string) {
-	return z
-		.string()
-		.max(255)
-		.regex(
-			/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/(?:[a-z0-9]+(?:[-._][a-z0-9]+)*\/)*[a-z0-9-]+@sha256:[a-f0-9]{64}$/,
-		)
-		.refine((v) => v.includes(`/${role}@`));
-}
-const certificate = z
-	.string()
-	.max(8192)
-	.refine((v) => {
-		if (!/^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n?$/.test(v))
-			return false;
-		try {
-			return new X509Certificate(v).ca;
-		} catch {
-			return false;
-		}
-	});
-// Public inputs for offline policy generation. No identity material in the render.
-export const contractSchema = z
-	.object({
-		runId: z.string().refine((v) => isId("run", v)),
-		base: z.string().regex(/^[a-f0-9]{40}$/),
-		init: imageReference("warren-workspace-init"),
-		worker: imageReference("warren-synthetic"),
-		callbackIp: ip,
-		callbackCa: certificate,
-	})
-	.strict()
-	.refine((v) => v.init.slice(-64) !== v.worker.slice(-64));
-// Only the persistent worker link and its policy accept a registry reference.
-export function imageParent(ref: string) {
-	return ref.slice(0, ref.lastIndexOf("/"));
-}
-export const relayWorkerContract = contractSchema
-	.safeExtend({
-		pullSecret: z.enum(["worker-pull-a", "worker-pull-b"]).optional(),
-	})
-	.refine((c) => !c.pullSecret || imageParent(c.init) === imageParent(c.worker));
-export type WorkerContract = z.infer<typeof relayWorkerContract>;
+export {
+	contractSchema,
+	imageParent,
+	imageReference,
+	interactiveStage,
+	relayWorkerContract,
+	type WorkerContract,
+} from "./worker-contract.ts";
+
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
 export const transport = z
 	.strictObject({
@@ -94,12 +64,14 @@ function linkFor<T extends "read" | "worker">(access: T) {
 		})
 		.refine(
 			(v) =>
+				![v.apiIp, v.podIp, v.peer].includes(interactiveStage(v.contract)?.proxyIp ?? "") &&
 				transport.safeParse({
 					apiIp: v.apiIp,
 					callbackIp: v.contract.callbackIp,
 					podIp: v.podIp,
 					peer: v.peer,
-				}).success && v.apiCa.trim() !== v.contract.callbackCa.trim(),
+				}).success &&
+				v.apiCa.trim() !== v.contract.callbackCa.trim(),
 		);
 }
 export const linkSchema = linkFor("read");

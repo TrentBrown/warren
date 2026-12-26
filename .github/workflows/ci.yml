@@ -42,6 +42,8 @@ jobs:
       - run: bun run check:deps
       - run: bun run build:ui
       - run: bun run check:bundle-size
+      - name: Test interactive worker PTY isolation and refusal paths
+        run: python3 -IB scripts/uks/interactive/test_session.py
       - name: Run tests with coverage + JUnit reporter
         run: bun run check:coverage:ci
 
@@ -135,3 +137,6 @@ jobs:
 
       - name: Build the private fixture forwarder without publishing
         run: docker build --load --tag warren-forwarder:ci deploy/upcloud/relay
+
+      - name: Build and exercise the interactive worker with a disposable CLI
+        run: bash scripts/uks/interactive/smoke.sh

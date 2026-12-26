@@ -1,5 +1,7 @@
 # One synthetic worker through the persistent relay
 
+See [one supervised interactive task](interactive-worker.md) for the separate opt-in init stage before the disposable fixture. Its additional release and access checks apply only when selected.
+
 This is an offline qualification path. Keep Warren, its console, database and local runtime on the existing operator host. Only the disposable fixture runs remotely. The [read-only rehearsal](relay-host.md) stays locked. A healthy rehearsal cannot authorize a worker. Changing profile, opening admission, provisioning storage and attempting a live run each require separate operator approval.
 
 ## Review the installation with admission closed
