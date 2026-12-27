@@ -71,6 +71,13 @@ const CASES: readonly Case[] = [
 	{ command: "coordinator start", argv: ["coordinator", "start", "--json"] },
 	{ command: "coordinator show", argv: ["--json", "coordinator", "show", "crd_000000000000"] },
 	{ command: "coordinator list", argv: ["coordinator", "list", "--json", "--limit", "5"] },
+	{ command: "questions", argv: ["questions", "--json"] },
+	{ command: "questions list", argv: ["questions", "list", "--state", "open", "--json"] },
+	{ command: "questions show", argv: ["questions", "show", "qst_000000000000", "--json"] },
+	{
+		command: "questions answer",
+		argv: ["questions", "answer", "qst_000000000000", "--option", "yes", "--json"],
+	},
 	{ command: "runs", argv: ["runs", "--parent", "crd_000000000000", "--json"] },
 	{ command: "steer", argv: ["steer", "run_000000000000", "nudge", "--json"] },
 	{ command: "steers", argv: ["--json", "steers", "run_000000000000"] },

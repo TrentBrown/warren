@@ -38,6 +38,8 @@ import { runInit } from "./commands/init.ts";
 import { runPlanCancel, runPlanRun } from "./commands/plan-run.ts";
 import { runPlanList, runPlanStatus } from "./commands/plan-status.ts";
 import { runProjects } from "./commands/projects.ts";
+import { registerQuestionCommands } from "./commands/questions.ts";
+import { bindQuestionNotes } from "./commands/questions-options.ts";
 import { registerRunCommand } from "./commands/run.ts";
 import { registerRunsCommand } from "./commands/runs.ts";
 import { runServe } from "./commands/serve.ts";
@@ -63,8 +65,18 @@ import { installOutputMode } from "./output-mode.ts";
 import { reportProgramFailure } from "./program-failure.ts";
 import { registerRunCommands } from "./register-run-commands.ts";
 
+class WarrenProgram extends Command {
+	override parseOptions(argv: string[]) {
+		const args = bindQuestionNotes(argv);
+		if (!Array.isArray(args)) {
+			this.error(`error: ${args.error}`, { code: "commander.invalidArgument", exitCode: 2 });
+		}
+		return super.parseOptions(args);
+	}
+}
+
 export function buildProgram(baseContext: CliContext): Command {
-	const program = new Command();
+	const program = new WarrenProgram();
 	program
 		.name("warren")
 		.description("Control plane and UI for cloud-based custom agents")
@@ -421,6 +433,7 @@ export function buildProgram(baseContext: CliContext): Command {
 	// Agent-facing run read/control commands (warren-b048).
 	registerRunCommands(program, context);
 	registerCoordinatorCommands(program, context);
+	registerQuestionCommands(program, context);
 	registerRunsCommand(program, context);
 	registerSteerCommands(program, context);
 
