@@ -18,8 +18,15 @@ import {
 const OTHER_RUN = "run_000000000003";
 const LEGACY = `wf-${"c".repeat(32)}`;
 
-for (const index of [0, 1]) {
-	test(`keeps the verified replacement visible when park ${index + 1} needs manual attention`, async () => {
+const withheld = [
+	{ state: "earlier escalation", index: 0, patch: { needsT3: true }, warning: "manual attention" },
+	{ state: "current escalation", index: 1, patch: { needsT3: true }, warning: "manual attention" },
+	{ state: "answer", index: 1, patch: { answer: { optionId: "retry" } }, warning: "answered" },
+	{ state: "closure", index: 1, patch: { closed: { reason: "closed" } }, warning: "closed" },
+	{ state: "effect", index: 1, patch: { effect: {} }, warning: "reconciliation" },
+];
+for (const { state, index, patch, warning } of withheld) {
+	test(`keeps the verified replacement visible after a recorded ${state}`, async () => {
 		const { dir, snapshot, detail } = snapshotFixture();
 		stub(dir, "runs", {
 			...snapshot,
@@ -29,10 +36,13 @@ for (const index of [0, 1]) {
 		});
 		stub(dir, "show", { ...detail, id: OTHER_RUN }, OTHER_RUN);
 		const ledger = status(WF, PARENT, [RUN, OTHER_RUN], PROJECT);
-		ledger.lifecycle.parks = ledger.lifecycle.parks.map((park, i) =>
-			i === index ? { ...park, closed: null, needsT3: true } : park,
+		const parks = ledger.lifecycle.parks.map((park, i) =>
+			i === index ? { ...park, closed: null, ...patch } : park,
 		);
-		writeFileSync(join(dir, WF), JSON.stringify(ledger));
+		writeFileSync(
+			join(dir, WF),
+			JSON.stringify({ ...ledger, lifecycle: { ...ledger.lifecycle, parks } }),
+		);
 		const { report, reads } = await recover(dir, PARENT, [], undefined, 1);
 		expect(report.workflows).toEqual([]);
 		expect(report.unresolved).toEqual([
@@ -42,7 +52,7 @@ for (const index of [0, 1]) {
 				status: "parked",
 				prUrl: PR,
 				legacy: false,
-				reason: expect.stringContaining("manual attention"),
+				reason: expect.stringContaining(warning),
 				action: expect.stringContaining("Refresh"),
 			},
 		]);
@@ -88,13 +98,107 @@ test("keeps a verified legacy escalation separate and rejects an invalid link", 
 	writeFileSync(file, JSON.stringify(legacy));
 	const rejected = await recover(dir, PARENT, args, undefined, 1);
 	expect(rejected.report.unresolved[0].reason).toContain("Invalid PR URL");
+	expect(rejected.report.unresolved[0].reason).toContain("manual attention");
 	expect(rejected.report.unresolved[0]).not.toHaveProperty("prUrl");
 	expect(rejected.report.unresolved[0]).not.toHaveProperty("decision");
+});
+
+test("retains the escalation warning alongside later validation failures", async () => {
+	const { dir, ledger } = snapshotFixture();
+	const { workflow, lifecycle } = ledger;
+	const park = lifecycle.parks.at(-1);
+	if (!park) throw new Error("Expected a current park");
+	park.needsT3 = true;
+	for (const [reason, record] of [
+		["Invalid PR URL", { ...ledger, workflow: { ...workflow, pullRequest: { url: "PRIVATE" } } }],
+		[
+			"workload counts differ",
+			{
+				...ledger,
+				lifecycle: { ...lifecycle, workloads: [...lifecycle.workloads, { runId: OTHER_RUN }] },
+			},
+		],
+		["Pending dispatch", { ...ledger, lifecycle: { ...lifecycle, pending: {} } }],
+		["Conflicting retained", { ...ledger, workflow: { ...workflow, runId: "wrong" } }],
+	] as const) {
+		writeFileSync(join(dir, WF), JSON.stringify(record));
+		const { report } = await recover(dir, PARENT, [], undefined, 1);
+		expect(report.unresolved).toHaveLength(1);
+		const row = report.unresolved[0];
+		expect(row.reason).toContain(reason);
+		expect(row.reason).toContain("manual attention");
+		expect(row).not.toHaveProperty("prUrl");
+		expect(row).not.toHaveProperty("decision");
+		expect(report.workflows).toEqual([]);
+	}
+});
+
+test("withholds disputed details without losing the manual warning after a cross-check", async () => {
+	const { dir, ledger, legacy } = withLegacy();
+	const current = legacy.lifecycle.parks.at(-1);
+	if (!current) throw new Error("Expected a current park");
+	current.needsT3 = true;
+	writeFileSync(join(dir, LEGACY), JSON.stringify(legacy));
+	const conflict = { ...ledger, lifecycle: { ...ledger.lifecycle, active: OTHER_RUN } };
+	writeFileSync(join(dir, WF), JSON.stringify(conflict));
+	const { report } = await recover(dir, PARENT, ["--legacy", LEGACY], undefined, 1);
+	const row = report.unresolved.find(
+		(entry: { workflowId: string }) => entry.workflowId === LEGACY,
+	);
+	expect(row.reason).toContain("Conflicting workload histories");
+	expect(row.reason).toContain("manual attention");
+	expect(row).not.toHaveProperty("runId");
+	expect(row).not.toHaveProperty("prUrl");
+	expect(report.legacy).toEqual([]);
+	expect(report.workflows).toEqual([]);
 });
 
 const disputed = { runId: OTHER_RUN };
 const checkpoint = { writer: disputed };
 const workflow = { handback: disputed };
+const disputedStatus = status(WF, PARENT, [RUN, OTHER_RUN], PROJECT);
+const envelopes = {
+	array: [disputedStatus],
+	keyed: { data: { status: disputedStatus } },
+	mixed: { ...status(WF, PARENT, [RUN], PROJECT), held: [disputedStatus] },
+	misplacedWorkloads: { workflow: { workloads: [disputed] } },
+	misplacedParks: { workflow: { parks: disputedStatus.lifecycle.parks } },
+	correlation: [{ correlation: [{ warrenRunId: OTHER_RUN }] }],
+};
+async function expectDispute(dir: string, record: unknown) {
+	writeFileSync(join(dir, WF), JSON.stringify(record));
+	const { report, reads } = await recover(dir, PARENT, ["--legacy", LEGACY], undefined, 1);
+	expect(report.legacy).toEqual([]);
+	expect(report.workflows).toEqual([]);
+	expect(report.unresolved.map((row: { workflowId: string }) => row.workflowId).sort()).toEqual([
+		WF,
+		LEGACY,
+	]);
+	expect(JSON.stringify(report)).not.toContain(DECISION.question);
+	expect(report.ordinary[0].id).toBe(NORMAL);
+	expect(reads.filter((line) => line.startsWith("gatereeve"))).toHaveLength(2);
+}
+
+for (const [shape, record] of Object.entries(envelopes)) {
+	test(`withholds a disputed legacy choice for the ${shape} status envelope`, async () => {
+		await expectDispute(withLegacy().dir, record);
+	});
+}
+
+test("ignores workload-shaped authority and question content outside the status history", async () => {
+	const { dir, ledger } = withLegacy();
+	const record = {
+		...ledger,
+		authority: disputedStatus,
+		question: [disputedStatus],
+		options: [disputedStatus],
+	};
+	writeFileSync(join(dir, WF), JSON.stringify(record));
+	const { report } = await recover(dir, PARENT, ["--legacy", LEGACY]);
+	expect(report.legacy[0].decision).toEqual(DECISION);
+	expect(report.workflows[0].decision).toEqual(DECISION);
+});
+
 const wrapped = {
 	arrayCheckpoint: { checkpoint: [checkpoint] },
 	keyedCheckpoint: { checkpoint: { held: checkpoint } },
@@ -114,17 +218,7 @@ for (const [shape, patch] of Object.entries(wrapped)) {
 			"workflow" in patch || "lifecycle" in patch
 				? { ...ledger, ...patch }
 				: { ...ledger, lifecycle: { ...ledger.lifecycle, ...patch } };
-		writeFileSync(join(dir, WF), JSON.stringify(record));
-		const { report, reads } = await recover(dir, PARENT, ["--legacy", LEGACY], undefined, 1);
-		expect(report.legacy).toEqual([]);
-		expect(report.workflows).toEqual([]);
-		expect(report.unresolved.map((row: { workflowId: string }) => row.workflowId).sort()).toEqual([
-			WF,
-			LEGACY,
-		]);
-		expect(JSON.stringify(report)).not.toContain(DECISION.question);
-		expect(report.ordinary[0].id).toBe(NORMAL);
-		expect(reads.filter((line) => line.startsWith("gatereeve"))).toHaveLength(2);
+		await expectDispute(dir, record);
 	});
 }
 

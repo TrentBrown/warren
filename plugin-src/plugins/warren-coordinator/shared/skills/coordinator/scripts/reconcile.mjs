@@ -1,6 +1,6 @@
 // GateReeve owns workflow identity, workload order and pending decisions.
-import { verifyHistory } from "./history.mjs";
-import { check, detail, present, RUN, read, validLink } from "./operator-reads.mjs";
+import { escalationWarning, verifyHistory } from "./history.mjs";
+import { check, detail, present, RUN, read, readFailure, validLink } from "./operator-reads.mjs";
 
 const STATUS = new Set([
 	"running",
@@ -89,8 +89,7 @@ function verifyHandback(lifecycle, workflow, runId) {
 	}
 }
 
-export function reconcile(workflowId, group, parent, ledger, trackHistory) {
-	const record = read("gatereeve", ["warren", "status", workflowId, ...ledger]);
+function verifyWorkflow(record, workflowId, group, parent, trackHistory) {
 	const { admission, lifecycle, workflow } = record;
 	const history = verifyHistory(record, workflowId, trackHistory);
 	check(
@@ -110,12 +109,32 @@ export function reconcile(workflowId, group, parent, ledger, trackHistory) {
 		"Pending dispatch or conflicting active workload",
 	);
 	verifyHandback(lifecycle, workflow, runId);
+	return { runId, status, history };
+}
+
+function verifiedLink(workflow) {
 	const prUrl = workflow.pullRequest?.url ?? null;
 	check(workflow.pullRequest == null || validLink(prUrl), "Invalid PR URL");
-	check(status !== "recorded-ready-pr" || prUrl, "Recorded PR has no URL");
-	const { workloads } = lifecycle;
-	const row = { workflowId, runId, status, prUrl };
-	if (history.reason) return { row, workloads, reason: history.reason };
-	const decision = pendingDecision(lifecycle, runId, history.latest, status);
-	return { row: { ...row, decision }, workloads };
+	check(workflow.status !== "recorded-ready-pr" || prUrl, "Recorded PR has no URL");
+	return prUrl;
+}
+
+export function reconcile(workflowId, group, parent, ledger, trackHistory) {
+	const record = read("gatereeve", ["warren", "status", workflowId, ...ledger]);
+	const { lifecycle, workflow } = record;
+	const result = { row: { workflowId }, reason: escalationWarning(lifecycle?.parks) };
+	// Only retain fields after their checks pass. The caller still checks every
+	// validated workload for overlap before releasing even a partial row.
+	try {
+		const { runId, status, history } = verifyWorkflow(record, workflowId, group, parent, trackHistory);
+		result.workloads = lifecycle.workloads;
+		result.row = { workflowId, runId, status };
+		result.reason ??= history.reason;
+		result.row.prUrl = verifiedLink(workflow);
+		if (!result.reason)
+			result.row.decision = pendingDecision(lifecycle, runId, history.latest, status);
+	} catch (error) {
+		result.reason = [result.reason, readFailure(error)].filter(Boolean).join(". ");
+	}
+	return result;
 }

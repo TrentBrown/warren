@@ -1,7 +1,9 @@
 import { check, RUN } from "./operator-reads.mjs";
 
-// These fields contain question text, decisions and grants outside the workload history.
+// These fields are outside the workload history, even in a wrapped response.
 const CONTENT = new Set([
+	"admission",
+	"pullRequest",
 	"question",
 	"options",
 	"recommended",
@@ -20,21 +22,19 @@ const CONTENT = new Set([
 ]);
 
 const RUN_KEYS = new Set(["runId", "warrenRunId"]);
-const WORKLOAD_FIELDS = new Set(["workloads", "hostFinalization", "handback", "parks"]);
+const WORKLOAD_FIELDS = new Set(["workloads", "hostFinalization", "handback", "parks", "correlation"]);
 
 function isRunId(value) {
 	return typeof value === "string" && RUN.test(value);
 }
 
-// Keep the enclosing role through array and keyed wrappers. Workflow and
-// checkpoint runId fields name the retained GateReeve run, not a worker.
+// Recognize workload fields even when a wrapper displaces the lifecycle.
+// A status or checkpoint runId alone names the retained GateReeve run.
 function childRole(role, key) {
-	if (role === "lifecycle") {
-		if (key === "active" || key === "checkpoint") return key;
-		if (WORKLOAD_FIELDS.has(key)) return "workload";
-	}
+	if (role === "active" || role === "workload") return role;
+	if (key === "active" || key === "checkpoint") return key;
+	if (WORKLOAD_FIELDS.has(key)) return "workload";
 	if (role === "checkpoint" && key === "writer") return "workload";
-	if (role === "workflow" && key === "handback") return "workload";
 	return role;
 }
 
@@ -44,12 +44,8 @@ function namesWorker(role, key) {
 
 // Collect claims before rejecting a malformed history. A claim can dispute
 // ownership but never establish it. Only active names a worker directly.
-function collectClaims({ lifecycle, workflow, correlation }) {
-	const pending = [
-		[lifecycle, "lifecycle"],
-		[workflow, "workflow"],
-		[correlation, "workload"],
-	];
+function collectClaims(record) {
+	const pending = [[record, "status"]];
 	const claims = new Set();
 	while (pending.length) {
 		const [item, role] = pending.pop();

@@ -50,6 +50,13 @@ function validClosure(closed) {
 	return Number.isFinite(date.getTime()) && date.toISOString() === closed.at;
 }
 
+// A separate failure can invalidate the row, but cannot clear an escalation.
+// Later records, answers and attempted effects do not prove closure.
+export function escalationWarning(parks) {
+	if (Array.isArray(parks) && parks.some((p) => p?.needsT3 === true && !validClosure(p.closed)))
+		return "Park needs manual attention";
+}
+
 function verifyParks({ parks }, binding, workloadIds) {
 	// GateReeve may omit this field before the first park. A partial read
 	// with a missing history looks identical, so keep that uncertainty.
@@ -57,15 +64,12 @@ function verifyParks({ parks }, binding, workloadIds) {
 		return { reason: "GateReeve omitted park history. Decision state needs manual attention" };
 	check(Array.isArray(parks), MANUAL);
 	const seen = new Set();
-	let reason;
 	for (const park of parks) {
 		verifyPark(park, binding, workloadIds);
 		check(!seen.has(park.parkId), MANUAL);
 		seen.add(park.parkId);
-		// Later records, answers and attempted effects do not prove closure.
-		if (park.needsT3 && !validClosure(park.closed)) reason = "Park needs manual attention";
 	}
-	return { reason, latest: parks.at(-1) };
+	return { latest: parks.at(-1) };
 }
 
 export function verifyHistory(record, workflowId, trackHistory) {

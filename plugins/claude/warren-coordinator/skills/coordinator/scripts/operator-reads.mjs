@@ -16,6 +16,10 @@ export const present = (value) => typeof value === "string" && value.trim().leng
 
 export class ReadError extends Error {}
 
+export function readFailure(error) {
+	return error instanceof ReadError ? error.message : "Malformed operator response";
+}
+
 export function check(condition, reason) {
 	if (!condition) throw new ReadError(reason);
 }

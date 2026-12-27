@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Reconcile one complete operator snapshot. Never open the local index, grant or ledger files.
 import { parseArgs } from "node:util";
-import { check, classify, present, ReadError, snapshot, WORKFLOW } from "./operator-reads.mjs";
+import { check, classify, present, readFailure, snapshot, WORKFLOW } from "./operator-reads.mjs";
 import { reconcile } from "./reconcile.mjs";
 
 function recover(parent, legacy, ledger) {
@@ -17,8 +17,7 @@ function recover(parent, legacy, ledger) {
 		try {
 			return fn();
 		} catch (error) {
-			const reason = error instanceof ReadError ? error.message : "Malformed operator response";
-			unresolved(identity, reason);
+			unresolved(identity, readFailure(error));
 		}
 	}
 	const data = attempt({ coordinatorId: parent }, () => snapshot(parent));
@@ -56,18 +55,18 @@ function recover(parent, legacy, ledger) {
 		if (!result) continue;
 		candidates.push(result);
 	}
-	// Resolve overlaps only after reading every history, independent of order.
-	for (const { row, workloads, reason } of candidates) {
-		attempt({ workflowId: row.workflowId }, () => {
-			const tagged = groups.has(row.workflowId);
-			check(
-				!workloads.some((w) => conflicts.has(w.runId) || (!tagged && parentIds.has(w.runId))),
-				"Conflicting workload histories",
-			);
-			if (reason) unresolved({ ...row, legacy: !tagged }, reason);
-			else (tagged ? report.workflows : report.legacy).push(row);
-		});
+	function reportCandidate({ row, workloads, reason }) {
+		if (!workloads) return unresolved({ workflowId: row.workflowId }, reason);
+		const tagged = groups.has(row.workflowId);
+		if (workloads.some((w) => conflicts.has(w.runId) || (!tagged && parentIds.has(w.runId)))) {
+			const conflict = "Conflicting workload histories";
+			return unresolved({ workflowId: row.workflowId }, reason ? `${reason}. ${conflict}` : conflict);
+		}
+		if (reason) unresolved({ ...row, legacy: !tagged }, reason);
+		else (tagged ? report.workflows : report.legacy).push(row);
 	}
+	// Resolve overlaps only after reading every history, independent of order.
+	for (const candidate of candidates) reportCandidate(candidate);
 	return report;
 }
 
