@@ -88,7 +88,7 @@ function checkSkill(root: string, dir: string, problems: string[]): void {
 		problems.push(`${file}: front matter name is not coordinator`);
 	if (!/^description: \S.{40,}$/m.test(front))
 		problems.push(`${file}: front matter description missing`);
-	for (const script of ["dispatch.sh", "wait-workflow.sh"]) {
+	for (const script of ["dispatch.sh", "wait-workflow.sh", "recover.mjs"]) {
 		const abs = join(root, dir, "scripts", script);
 		if (!existsSync(abs) || (statSync(abs).mode & 0o111) === 0) {
 			problems.push(`${dir}/scripts/${script}: missing or not executable`);

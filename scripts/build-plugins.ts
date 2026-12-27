@@ -36,6 +36,8 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
+import { coordinatorWire } from "./coordinator-plugin-wire.ts";
+
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
 /** The plugins this repository publishes, by directory name under `plugin-src/plugins/`. */
@@ -124,6 +126,16 @@ export function planPlugins(root: string = REPO_ROOT): Plan {
 	for (const harness of HARNESSES) {
 		addFile(plan, root, harness.catalogSource, harness.catalogOutput);
 		for (const id of PLUGIN_IDS) addPluginTree(plan, root, harness, id);
+	}
+	// The skill runs under Node outside the repository. Ship the wire values it validates
+	// from the same source as the server, including in the shared tree used by fixtures.
+	const scripts = "skills/coordinator/scripts";
+	const source = `plugin-src/plugins/warren-coordinator/shared/${scripts}`;
+	if (existsSync(join(root, source, "operator-reads.mjs"))) {
+		const content = coordinatorWire();
+		for (const dir of [source, ...ownedDirectories().map((dir) => `${dir}/${scripts}`)]) {
+			plan.set(`${dir}/wire.mjs`, { content, executable: false });
+		}
 	}
 	return plan;
 }

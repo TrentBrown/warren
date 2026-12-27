@@ -179,9 +179,9 @@ TrentBrown/gatereeve#267:
    relies on its agent honoring the rule line. GateReeve's check reads
    `GET /runs/:id/steers` (body, kind and `kindSource`) against the
    mandate.
-2. **GateReeve dispatch has no workflow tag yet.** Its governed dispatch
-   does not pass `workflowId`, so its runs record a null run workflow
-   until it does.
+2. **Legacy workflow tags.** Earlier dispatches can lack a workflow tag.
+   GateReeve now sends `workflowId` and the admitted `coordinatorId` when
+   present. See [coordinator recovery](../coordinator-skill.md#gatereeve-governed-workers).
 
 ## 6. Not in this contract
 
