@@ -32,8 +32,18 @@ export function workerPolicy(input: string) {
 			(o) => !["Namespace", "Role", "ResourceQuota", "PersistentVolumeClaim"].includes(o.kind),
 		)
 		.map((o) => {
-			if (o.kind === "NetworkPolicy" && "spec" in o)
-				return { ...o, spec: { ...o.spec, podSelector: { matchLabels: run } } };
+			if (o.kind === "NetworkPolicy" && "spec" in o) {
+				const spec = o.spec;
+				if (!spec || !("egress" in spec) || !spec.egress)
+					throw new Error("Missing worker network rule");
+				const egress = [...spec.egress];
+				if (c.interactive)
+					egress.push({
+						to: [{ ipBlock: { cidr: `${c.interactive.proxyIp}/32` } }],
+						ports: [{ protocol: "TCP", port: 3128 }],
+					});
+				return { ...o, spec: { ...o.spec, egress, podSelector: { matchLabels: run } } };
+			}
 			return o;
 		});
 	const [close, hold] = gate(c, false, "hold");

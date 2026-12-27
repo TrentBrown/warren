@@ -14,7 +14,24 @@ import { createGitFixture } from "../../../src/workspace/git/test-fixture.ts";
 import { ExternalApi, ExternalPod, tlsFixture } from "../../synthetic-worker/test/external.ts";
 import { hostFixture } from "./host-fixture.ts";
 
-test("one isolated worker returns a verified receipt and reconciles after restart", async () => {
+test(
+	"one isolated worker returns a verified receipt and reconciles after restart",
+	() => exercise("original"),
+	30000,
+);
+if (process.platform === "linux") {
+	test(
+		"finish the interactive stage before the fixture and its authenticated receipt",
+		() => exercise("interactive"),
+		30000,
+	);
+	test(
+		"fail an interrupted interactive stage without the fixture or callback",
+		() => exercise("failure"),
+		30000,
+	);
+}
+async function exercise(mode: "original" | "interactive" | "failure") {
 	using f = hostFixture();
 	await using db = await withDb();
 	const fixture = await createGitFixture();
@@ -25,7 +42,20 @@ test("one isolated worker returns a verified receipt and reconciles after restar
 	await pod.prepare(fixture.path, "success\n");
 	const { apiKey, callbackKey } = f.profile;
 	const base = (await pod.git(pod.origin, "rev-parse", "main")).trim();
-	const contract = { ...f.link.contract, base, callbackCa: tls.cert };
+	const contract = {
+		...f.link.contract,
+		base,
+		callbackCa: tls.cert,
+		...(mode === "original"
+			? {}
+			: {
+					pullSecret: "worker-pull-a",
+					interactive: {
+						proxyIp: "10.0.0.10",
+						image: `example.invalid/warren-interactive@sha256:${"4".repeat(64)}`,
+					},
+				}),
+	};
 	const config = workerConfig(
 		{
 			mode: "relay-worker",
@@ -90,7 +120,42 @@ test("one isolated worker returns a verified receipt and reconciles after restar
 		);
 		const spec = api.current;
 		if (!spec) throw Error("No Pod");
-		const child = await pod.launch(spec, `https://127.0.0.1:${proxy.port}`);
+		expect((await repos.runs.require(id)).agentName).toBe(
+			mode === "original" ? "warren-synthetic" : "warren-interactive",
+		);
+		expect(spec.spec?.initContainers?.length).toBe(mode === "original" ? 1 : 2);
+		const launch = () =>
+			pod.launch(spec, `https://127.0.0.1:${proxy.port}`, () => {
+				expect(spec.spec?.initContainers?.[1]?.image).toBe(contract.interactive?.image);
+				const proof = Bun.spawnSync(
+					[
+						"python3",
+						"-IB",
+						"scripts/uks/interactive/test_session.py",
+						"stage",
+						id,
+						mode === "failure" ? "fail" : id,
+					],
+					{ timeout: 12000 },
+				);
+				expect(proof.exitCode).toBe(mode === "failure" ? 1 : 0);
+				expect(proof.stderr.length + proof.stdout.length).toBe(0);
+				return proof.exitCode === 0;
+			});
+		if (mode === "failure") {
+			await expect(launch()).rejects.toThrow("Interactive init failed");
+			spec.status = { phase: "Failed" };
+			await worker.tick();
+			await worker.tick();
+			expect((await repos.runs.require(id)).state).toBe("failed");
+			expect(pod.workers).toHaveLength(0);
+			expect(api.removed).toBe(1);
+			expect(
+				(await repos.events.listByRun(id)).filter((e) => e.kind === "worker.result"),
+			).toHaveLength(0);
+			return;
+		}
+		const child = await launch();
 		const capture = pod.capture(child, api);
 		expect(await child.exited).toBe(0);
 		await capture;
@@ -124,4 +189,4 @@ test("one isolated worker returns a verified receipt and reconciles after restar
 		await pod.stop();
 		fixture.cleanup();
 	}
-}, 30000);
+}

@@ -9,7 +9,7 @@ import type { RunRow } from "../../db/schema.ts";
 import { createHmacRunTokenMinter, verifyRunScopedToken } from "../../runs/spawn/run-token.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import { branchFor, namespace } from "./pod.ts";
-import { type ActiveConfig, binding } from "./profile.ts";
+import { type ActiveConfig, binding, interactiveStage } from "./profile.ts";
 import { basicReport } from "./relay/evidence.ts";
 import type { RelayGate } from "./relay/gate.ts";
 
@@ -55,13 +55,16 @@ export class WorkerIdentity {
 			return { row: prior, inserted: false };
 		}
 		gate?.reserve();
+		const interactive = "mode" in this.config && interactiveStage(this.config.contract);
 		const row = await runs.create({
 			id: this.id,
-			agentName: "warren-synthetic",
+			agentName: interactive ? "warren-interactive" : "warren-synthetic",
 			projectId: null,
 			workerId: REMOTE_WORKER,
 			trigger: "manual",
-			prompt: "Disposable Kubernetes fixture",
+			prompt: interactive
+				? "Interactive file task and disposable Kubernetes fixture"
+				: "Disposable Kubernetes fixture",
 			branch: branchFor(this.id),
 			baseCommit: this.config.contract.base,
 			renderedAgentJson: this.newDescriptor(),
@@ -153,6 +156,13 @@ export class WorkerIdentity {
 		const m = pod.metadata;
 		const d = descriptor(row);
 		const agent = pod.spec?.containers[0];
+		const stage = "mode" in this.config ? interactiveStage(this.config.contract) : undefined;
+		const init = pod.spec?.initContainers;
+		if (
+			stage &&
+			(init?.length !== 2 || init[1]?.name !== "interactive" || init[1].image !== stage.image)
+		)
+			throw new StateTransitionError("Interactive stage mismatch");
 		const bearer = agent?.env?.find((e) => e.name === "WARREN_API_TOKEN")?.value;
 		if (
 			!m?.uid ||

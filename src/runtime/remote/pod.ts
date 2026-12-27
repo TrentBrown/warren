@@ -1,4 +1,4 @@
-import type { V1Pod } from "@kubernetes/client-node";
+import type { V1Container, V1Pod } from "@kubernetes/client-node";
 import { DEFAULT_RUNTIME_ID } from "../../registry/schema.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
 import type { WorkerContract } from "./profile.ts";
@@ -40,6 +40,26 @@ export function workerPod(c: WorkerContract, token: string): V1Pod {
 			],
 		};
 	}
+	const workspace = container(true, { WARREN_REPO_URL: fixture });
+	const stages: V1Container[] = [workspace];
+	if (c.interactive)
+		stages.push({
+			name: "interactive",
+			image: c.interactive.image,
+			imagePullPolicy: "Always",
+			command: ["/usr/local/bin/python3", "-IB", "/opt/session.py", "wait"],
+			securityContext: { ...workspace.securityContext, readOnlyRootFilesystem: true },
+			resources: workspace.resources,
+			volumeMounts: [{ name: "session", mountPath: "/tmp" }],
+			env: [
+				{ name: "TASK_RUN", value: c.runId },
+				{
+					name: "TASK_UID",
+					valueFrom: { fieldRef: { apiVersion: "v1", fieldPath: "metadata.uid" } },
+				},
+				{ name: "HTTPS_PROXY", value: `http://${c.interactive.proxyIp}:3128` },
+			],
+		});
 	return {
 		apiVersion: "v1",
 		kind: "Pod",
@@ -53,12 +73,19 @@ export function workerPod(c: WorkerContract, token: string): V1Pod {
 			activeDeadlineSeconds: 600,
 			dnsPolicy: "None",
 			dnsConfig: { nameservers: ["127.0.0.1"] },
-			securityContext: { seccompProfile: { type: "RuntimeDefault" }, fsGroup: 1000 },
+			securityContext: {
+				seccompProfile: { type: "RuntimeDefault" },
+				fsGroup: 1000,
+				...(c.interactive && { supplementalGroupsPolicy: "Strict" }),
+			},
 			volumes: [
 				{ name: "workspace", emptyDir: { sizeLimit: "1Gi" } },
 				{ name: "fixture", persistentVolumeClaim: { claimName: "fixture" } },
+				...(c.interactive
+					? [{ name: "session", emptyDir: { medium: "Memory", sizeLimit: "256Mi" } }]
+					: []),
 			],
-			initContainers: [container(true, { WARREN_REPO_URL: fixture })],
+			initContainers: stages,
 			containers: [
 				container(false, {
 					WARREN_AGENT_RUNTIME: DEFAULT_RUNTIME_ID,

@@ -42,6 +42,10 @@ jobs:
       - run: bun run check:deps
       - run: bun run build:ui
       - run: bun run check:bundle-size
+      - name: Check the worker and egress proxy contracts together
+        run: bun scripts/uks/egress/check-worker.ts
+      - name: Test interactive worker PTY isolation and refusal paths
+        run: python3 -IB scripts/uks/interactive/test_session.py
       - name: Run tests with coverage + JUnit reporter
         run: bun run check:coverage:ci
 
@@ -135,3 +139,9 @@ jobs:
 
       - name: Build the private fixture forwarder without publishing
         run: docker build --load --tag warren-forwarder:ci deploy/upcloud/relay
+
+      - name: Build and exercise the interactive worker with a disposable CLI
+        run: bash scripts/uks/interactive/smoke.sh
+
+      - name: Verify the restricted worker proxy without upstream access
+        run: bash scripts/uks/egress/smoke.sh

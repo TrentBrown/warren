@@ -188,7 +188,8 @@ export async function buildSalvageBundle(
 		input.baseBranch !== undefined && input.baseBranch !== ""
 			? `${input.baseBranch}..HEAD`
 			: "HEAD";
-	const tmpPath = join(tmpdir(), `warren-salvage-${input.runId}.bundle`);
+	// Git locks the destination. Retries and concurrent captures can share a run ID.
+	const tmpPath = join(tmpdir(), `warren-salvage-${crypto.randomUUID()}.bundle`);
 	try {
 		const res = await deps.git(["bundle", "create", tmpPath, range], {
 			cwd: input.workspacePath,

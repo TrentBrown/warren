@@ -44,6 +44,7 @@ This table is the complete inventory. `Approved` means a design is coherent enou
 | [Questions inbox](./questions-inbox.md) | `contract` | `approved` | `unscheduled` | 2026-12-04 |
 | [Coordinator identity](./coordinators.md) | `contract` | `approved` | `unscheduled` | 2026-12-07 |
 | [Steering authority](./steering-authority.md) | `contract` | `approved` | `unscheduled` | 2026-12-08 |
+| [What a coordinator can decide](./coordinator-decision-limits.md) | `proposal` | `proposed` | `unscheduled` | 2026-12-26 |
 | [UI design review rubric](./ui-design-review.md) | `contract` | `approved` | `mixed` | 2026-10-08 |
 | [UI visual gate and baseline approval](./ui-visual-gate.md) | `contract` | `approved` | `mixed` | 2026-10-08 |
 | [Forge contract](./forge-contract.md) | `contract` | `approved` | `shipped` | 2026-08-11 |
@@ -64,7 +65,7 @@ This table is the complete inventory. `Approved` means a design is coherent enou
 
 ## Pre-roadmap discovery
 
-The current unscheduled records are the draft [corpus flywheel](./corpus-flywheel.md), the draft [MCP server](./mcp-server.md), the proposed [resumable agent environments](./resumable-agent-environments.md), the proposed [TypeSafe judge backend](./typesafe-judge.md), the proposed [judge on-demand evaluation](./judge-on-demand-evaluation.md) plan, and the proposed [team identity direction](./team-identity.md). They remain ideas until the roadmap promotes them.
+The current unscheduled records are the draft [corpus flywheel](./corpus-flywheel.md), the draft [MCP server](./mcp-server.md), the proposed [resumable agent environments](./resumable-agent-environments.md), the proposed [TypeSafe judge backend](./typesafe-judge.md), the proposed [judge on-demand evaluation](./judge-on-demand-evaluation.md) plan, the proposed [team identity direction](./team-identity.md), and the proposed [coordinator decision limits](./coordinator-decision-limits.md). They remain ideas until the roadmap promotes them.
 
 ## Build order
 

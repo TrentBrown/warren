@@ -3,6 +3,17 @@ import { namespace, workerPod } from "../../../src/runtime/remote/pod.ts";
 import type { WorkerContract } from "../../../src/runtime/remote/profile.ts";
 
 const literal = JSON.stringify;
+// Kubernetes CEL requires homogeneous map/list literals, even when the
+// value being compared is an unstructured API object.
+function celValue(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map((v) => `dyn(${celValue(v)})`).join(",")}]`;
+	if (value && typeof value === "object")
+		return `{${Object.entries(value)
+			.map(([k, v]) => `${literal(k)}:dyn(${celValue(v)})`)
+			.join(",")}}`;
+	return literal(value);
+}
+
 function container(c: string, expected: V1Container, id: string) {
 	const env = expected.env ?? [];
 	return [
@@ -39,15 +50,29 @@ export function admission(contract: WorkerContract) {
 	const reference = contract.pullSecret
 		? `has(${pulls}) && size(${pulls}) == 1 && ${pulls}[0].name == ${literal(contract.pullSecret)}`
 		: `!has(${pulls})`;
+	const stage = pod.spec?.initContainers?.[1];
 	const expressions = [
 		`request.operation=="CREATE" && request.userInfo.username=="system:serviceaccount:${namespace}:${controller}"`,
 		`object.metadata.name==${literal(pod.metadata?.name)} && object.metadata.labels["warren.io/run-id"]==${literal(contract.runId)}`,
 		`object.spec.serviceAccountName=="default" && !object.spec.automountServiceAccountToken && !object.spec.enableServiceLinks && ${reference}`,
 		'object.spec.restartPolicy=="Never" && object.spec.activeDeadlineSeconds==600 && !has(object.spec.runtimeClassName) && !has(object.spec.nodeName)',
 		'object.spec.dnsPolicy=="None" && object.spec.dnsConfig.nameservers==["127.0.0.1"] && !has(object.spec.dnsConfig.searches) && !has(object.spec.hostAliases)',
-		"size(object.spec.initContainers)==1 && size(object.spec.containers)==1 && !has(object.spec.ephemeralContainers)",
-		'size(object.spec.volumes)==2 && object.spec.volumes.exists_one(v,v.name=="workspace" && has(v.emptyDir) && v.emptyDir.sizeLimit=="1Gi") && object.spec.volumes.exists_one(v,v.name=="fixture" && has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName=="fixture" && (!has(v.persistentVolumeClaim.readOnly)||!v.persistentVolumeClaim.readOnly))',
+		`size(object.spec.initContainers)==${stage ? 2 : 1} && size(object.spec.containers)==1 && !has(object.spec.ephemeralContainers)`,
+		`size(object.spec.volumes)==${stage ? 3 : 2} && object.spec.volumes.exists_one(v,v.name=="workspace" && has(v.emptyDir) && dyn(v.emptyDir)=={"sizeLimit":"1Gi"}) && object.spec.volumes.exists_one(v,v.name=="fixture" && has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName=="fixture" && (!has(v.persistentVolumeClaim.readOnly)||!v.persistentVolumeClaim.readOnly))`,
 		'object.spec.securityContext.fsGroup==1000 && object.spec.securityContext.seccompProfile.type=="RuntimeDefault"',
+		...(stage
+			? [
+					`dyn(object.spec.securityContext) == ${celValue(pod.spec?.securityContext)}`,
+					// The API defaults termination fields before validating admission. Compare
+					// the entire object, including downward API, against that one shape.
+					`dyn(object.spec.initContainers[1]) == ${celValue({ ...stage, terminationMessagePath: "/dev/termination-log", terminationMessagePolicy: "File" })}`,
+					'object.spec.volumes.exists_one(v, v.name=="session" && has(v.emptyDir) && dyn(v.emptyDir)=={"medium":"Memory","sizeLimit":"256Mi"})',
+					...["hostPID", "hostIPC", "hostNetwork", "shareProcessNamespace"].map(
+						(k) => `!has(object.spec.${k}) || !object.spec.${k}`,
+					),
+					"!has(object.metadata.annotations) && !has(object.spec.dnsConfig.options)",
+				]
+			: []),
 		...container("variables.init", init, contract.runId),
 		...container("variables.agent", agent, contract.runId),
 	];
