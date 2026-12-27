@@ -1,10 +1,7 @@
-/**
- * The per-command half of the warren.cli/v1 contract (warren#22): what each
- * command emits under `--json`, and the rules paragraph. `src/cli/reference.ts`
- * renders both into the generated `docs/cli-reference.md`, and `warren prime`
- * carries them. A test fails while a runnable command has no entry, so a new
- * command (`warren steer`, `warren runs`, ...) must add one here.
+/** Per-command warren.cli/v1 records for the generated reference and prime.
+ * The contract test checks every runnable command against this table.
  */
+import { QUESTION_COMMANDS } from "./questions-contract.ts";
 
 export interface JsonContractEntry {
 	/** Full command path, as `collectCommandReference` names it. */
@@ -126,6 +123,7 @@ export const JSON_CONTRACT: readonly JsonContractEntry[] = [
 		result: "{coordinator: {id, label, createdAt, createdBy}}",
 	},
 	{ command: "coordinator list", ...ONE_SHOT, result: "{coordinators: [...]}, newest first" },
+	...QUESTION_COMMANDS.map(({ command, ...fields }) => ({ command, ...ONE_SHOT, ...fields })),
 	{
 		command: "runs",
 		...ONE_SHOT,

@@ -31,6 +31,7 @@ describe("buildProgram", () => {
 			"plan",
 			"prime",
 			"projects",
+			"questions",
 			"run",
 			"runs",
 			"serve",
