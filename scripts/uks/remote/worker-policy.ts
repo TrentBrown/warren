@@ -39,7 +39,8 @@ export function workerPolicy(input: string) {
 				const egress = [...spec.egress];
 				if (c.interactive)
 					egress.push({
-						to: [{ ipBlock: { cidr: `${c.interactive.proxyIp}/32` } }],
+						// Match the dedicated namespace from egress/prepare.py and its run in one peer.
+						to: [peer(`warren-egress-${c.runId.slice(4)}`, run)],
 						ports: [{ protocol: "TCP", port: 3128 }],
 					});
 				return { ...o, spec: { ...o.spec, egress, podSelector: { matchLabels: run } } };
