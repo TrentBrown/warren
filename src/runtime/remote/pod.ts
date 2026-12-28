@@ -42,12 +42,18 @@ export function workerPod(c: WorkerContract, token: string): V1Pod {
 	}
 	const workspace = container(true, { WARREN_REPO_URL: fixture });
 	const stages: V1Container[] = [workspace];
-	if (c.interactive)
+	const session = c.review ?? c.interactive;
+	if (session)
 		stages.push({
-			name: "interactive",
-			image: c.interactive.image,
+			name: c.review ? "review" : "interactive",
+			image: session.image,
 			imagePullPolicy: "Always",
-			command: ["/usr/local/bin/python3", "-IB", "/opt/session.py", "wait"],
+			command: [
+				"/usr/local/bin/python3",
+				"-IB",
+				c.review ? "/opt/review.py" : "/opt/session.py",
+				"wait",
+			],
 			securityContext: { ...workspace.securityContext, readOnlyRootFilesystem: true },
 			resources: workspace.resources,
 			volumeMounts: [{ name: "session", mountPath: "/tmp" }],
@@ -57,7 +63,8 @@ export function workerPod(c: WorkerContract, token: string): V1Pod {
 					name: "TASK_UID",
 					valueFrom: { fieldRef: { apiVersion: "v1", fieldPath: "metadata.uid" } },
 				},
-				{ name: "HTTPS_PROXY", value: `http://${c.interactive.proxyIp}:3128` },
+				{ name: "HTTPS_PROXY", value: `http://${session.proxyIp}:3128` },
+				...(c.review ? [{ name: "TASK_SHA256", value: c.review.packetSha256 }] : []),
 			],
 		});
 	return {
@@ -76,12 +83,12 @@ export function workerPod(c: WorkerContract, token: string): V1Pod {
 			securityContext: {
 				seccompProfile: { type: "RuntimeDefault" },
 				fsGroup: 1000,
-				...(c.interactive && { supplementalGroupsPolicy: "Strict" }),
+				...(session && { supplementalGroupsPolicy: "Strict" }),
 			},
 			volumes: [
 				{ name: "workspace", emptyDir: { sizeLimit: "1Gi" } },
 				{ name: "fixture", persistentVolumeClaim: { claimName: "fixture" } },
-				...(c.interactive
+				...(session
 					? [{ name: "session", emptyDir: { medium: "Memory", sizeLimit: "256Mi" } }]
 					: []),
 			],

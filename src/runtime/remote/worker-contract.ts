@@ -44,20 +44,30 @@ export function imageParent(ref: string) {
 export const relayWorkerContract = contractSchema
 	.safeExtend({
 		pullSecret: z.enum(["worker-pull-a", "worker-pull-b"]).optional(),
+		review: z
+			.strictObject({
+				image: imageReference("warren-review"),
+				proxyIp: ip,
+				packetSha256: z.string().regex(/^[a-f0-9]{64}$/),
+			})
+			.optional(),
 		interactive: z
 			.strictObject({ image: imageReference("warren-interactive"), proxyIp: ip })
 			.optional(),
 	})
-	.refine(
-		({ interactive: i, pullSecret, init, worker, callbackIp }) =>
+	.refine((c) => !(c.interactive && c.review))
+	.refine(({ interactive, review, pullSecret, init, worker, callbackIp }) => {
+		const i = interactive ?? review;
+		return (
 			!i ||
 			(!!pullSecret &&
 				imageParent(init) === imageParent(i.image) &&
 				![worker, init].some((ref) => ref.slice(-64) === i.image.slice(-64)) &&
-				callbackIp !== i.proxyIp),
-	)
+				callbackIp !== i.proxyIp)
+		);
+	})
 	.refine((c) => !c.pullSecret || imageParent(c.init) === imageParent(c.worker));
 export type WorkerContract = z.infer<typeof relayWorkerContract>;
-export function interactiveStage(contract: WorkerContract) {
-	return contract.interactive;
+export function sessionStage(contract: WorkerContract) {
+	return contract.review ?? contract.interactive;
 }
