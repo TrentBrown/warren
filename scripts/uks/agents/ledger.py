@@ -27,7 +27,7 @@ class Ledger:
         self.db.execute("""CREATE TABLE IF NOT EXISTS sessions(
             id TEXT PRIMARY KEY, project TEXT, repo TEXT, provider TEXT, base TEXT,
             prompt TEXT, state TEXT, reserved INTEGER DEFAULT 0, stop INTEGER DEFAULT 0,
-            profile TEXT, uid TEXT, result TEXT)""")
+            profile TEXT, uid TEXT, result TEXT, manifest TEXT)""")
 
     @contextmanager
     def transaction(self):
@@ -71,7 +71,7 @@ class Ledger:
     def cancel(self, job):
         with self.transaction():
             row = self.get(job)
-            require(row["state"] not in FINAL, "Session ended")
+            require(row["state"] not in (*FINAL, "publishing"), "Session ended or publishing")
             self.db.execute(
                 """UPDATE sessions SET stop=1, prompt='',
                 state=CASE WHEN state='pending' THEN 'cancelled' ELSE state END WHERE id=?""",
@@ -79,7 +79,7 @@ class Ledger:
             )
         return self.status(job)
 
-    def reserve(self, job, caps, profile):
+    def reserve(self, job, caps, profile, manifest=None):
         with self.transaction():
             row = self.get(job)
             require(row["state"] == "pending", "Request already claimed or cancelled")
@@ -90,8 +90,8 @@ class Ledger:
                 "Capacity unavailable. Request remains pending.",
             )
             self.db.execute(
-                "UPDATE sessions SET reserved=1,state='starting',profile=? WHERE id=?",
-                (profile, job),
+                "UPDATE sessions SET reserved=1,state='starting',profile=?,manifest=? WHERE id=?",
+                (profile, json.dumps(manifest), job),
             )
 
     def phase(self, job, state, uid=None):
@@ -101,13 +101,22 @@ class Ledger:
             (state, uid, job),
         )
 
-    def finish(self, job, publish=None):
+    def release(self, job):
+        # Cancellation wins until this transaction commits. Never lock other
+        # projects while waiting for Git or an operator.
+        with self.transaction():
+            row = self.get(job)
+            require(row["state"] == "account-check" and row["reserved"] and not row["stop"])
+            self.phase(job, "publishing")
+
+    def finish(self, job, delivery=None):
         with self.transaction():
             row = self.get(job)
             require(row["reserved"] and row["state"] not in FINAL)
             state, result = ("cancelled" if row["stop"] else "failed"), None
-            if publish and not row["stop"]:
-                result = json.dumps(publish())
+            if delivery is not None:
+                require(row["state"] == "publishing" and not row["stop"])
+                result = json.dumps(delivery)
                 state = "complete"
             self.db.execute(
                 "UPDATE sessions SET state=?,result=?,reserved=0,prompt='' WHERE id=?",

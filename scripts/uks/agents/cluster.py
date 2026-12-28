@@ -9,7 +9,7 @@ import time
 from contextlib import contextmanager
 
 from pod import NS, WORKER, observed
-from wire import MAX_WIRE, require, unframe
+from wire import MAX_WIRE, Refused, require, unframe
 
 
 def expired(*_):
@@ -114,6 +114,14 @@ class Cluster:
             finally:
                 if child.poll() is None:
                     child.kill()
+
+    def logout_if_present(self):
+        if self.get() is None:
+            return
+        try:
+            self.logout()
+        except (sp.SubprocessError, OSError, ValueError, KeyError, Refused):
+            print("Native logout unconfirmed. Check provider sessions before confirming closure.")
 
     def logout(self):
         sp.run(

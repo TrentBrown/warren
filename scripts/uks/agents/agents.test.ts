@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 
 if (process.platform === "linux") {
-	for (const suite of ["test_sessions", "test_adapters", "test_protocol"]) {
+	for (const suite of [
+		"test_sessions",
+		"test_adapters",
+		"test_protocol",
+		"test_recovery",
+		"test_cluster",
+	]) {
 		test(`supervised UKS agents: ${suite}`, () => {
 			const result = Bun.spawnSync(["python3", "-IB", `scripts/uks/agents/${suite}.py`], {
 				timeout: 25000,

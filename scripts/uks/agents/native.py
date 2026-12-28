@@ -64,11 +64,18 @@ def commands(provider):
     )
 
 
+def unique(pairs):
+    status = dict(pairs)
+    require(len(status) == len(pairs))
+    return status
+
+
 def check_route(provider, raw):
     if provider == "codex":
         require(raw.strip() == b"Logged in using ChatGPT")
         return
-    status = json.loads(raw)
+    status = json.loads(raw, object_pairs_hook=unique)
+    require(type(status) is dict)
     require(
         status.get("loggedIn") is True
         and status.get("authMethod") == "claude.ai"

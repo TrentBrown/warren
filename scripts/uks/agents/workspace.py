@@ -1,12 +1,31 @@
 """Use an isolated index. No checkout, project filters, helpers or hook execution."""
 
 import hashlib
+import json
 import os
 import subprocess
 import tempfile
 from pathlib import Path
 
 from wire import MAX_BYTES, MAX_FILES, REPORT, decode, encode, path_ok, require, text
+
+
+def identity():
+    # Resolve only from the installed controller, never the submitted project.
+    root = Path(__file__).resolve().parents[3]
+    code = 'import {warrenCommitIdentityEnv} from "./src/bot-identity.ts"; console.log(JSON.stringify(warrenCommitIdentityEnv()))'
+    env = {
+        k: os.environ[k] for k in ("PATH", "WARREN_BOT_NAME", "WARREN_BOT_EMAIL") if k in os.environ
+    }
+    return json.loads(
+        subprocess.check_output(
+            ["bun", "--no-env-file", "-e", code],
+            cwd=root,
+            env=env,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+        )
+    )
 
 
 class Workspace:
@@ -26,6 +45,8 @@ class Workspace:
             "GIT_ALLOW_PROTOCOL": "",
             "GIT_TERMINAL_PROMPT": "0",
         }
+        if args[0] == "commit-tree":
+            env.update(identity())
         if index:
             env["GIT_INDEX_FILE"] = index
         return subprocess.run(
@@ -37,10 +58,6 @@ class Workspace:
                 "core.hooksPath=/dev/null",
                 "-c",
                 "core.fsmonitor=false",
-                "-c",
-                "user.name=Warren UKS",
-                "-c",
-                "user.email=warren@localhost",
                 *args,
             ],
             cwd=self.repo,
@@ -111,7 +128,7 @@ class Workspace:
         require(self.entries(tree) == expected)
         return tree
 
-    def publish(self, raw):
+    def publish(self, raw, release=None):
         files = decode(raw)
         report = text(files.pop(REPORT, (0, b""))[1].decode(), 65536)
         tree = self.tree(files)
@@ -126,6 +143,8 @@ class Workspace:
             )
             require(self.git("rev-parse", commit + "^").strip().decode() == self.base)
         require(self.git("rev-parse", commit + "^{tree}").strip().decode() == tree)
+        if release is not None:
+            release()
         self.git("update-ref", "--no-deref", self.branch, commit, "0" * 40)
         return {
             "branch": self.branch,

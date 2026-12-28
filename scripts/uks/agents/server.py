@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -42,6 +43,12 @@ def listing():
 
 
 def call(ledger, params):
+    require(
+        type(params) is dict
+        and type(params.get("name")) is str
+        and params["name"] in FIELDS
+        and type(params.get("arguments")) is dict
+    )
     name, args = params["name"], params["arguments"]
     require(set(args) == set(FIELDS[name]) and all(type(v) is str for v in args.values()))
     actions = {
@@ -69,6 +76,11 @@ def handle(ledger, msg):
     try:
         data = call(ledger, msg["params"])
         return {"content": [{"type": "text", "text": json.dumps(data)}]}
+    except sqlite3.Error:
+        return {
+            "isError": True,
+            "content": [{"type": "text", "text": "Ledger unavailable. Verify session status."}],
+        }
     except Refused as exc:
         return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
 

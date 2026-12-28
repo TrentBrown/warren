@@ -59,6 +59,9 @@ class FakeCluster:
         self.files[wire.REPORT] = (0o644, b"findings")
         return wire.encode(self.files)
 
+    def logout_if_present(self):
+        self.logout_attempted = True
+
     def remove(self):
         self.removed = True
 

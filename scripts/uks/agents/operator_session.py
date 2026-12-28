@@ -81,7 +81,7 @@ class Supervisor:
 
     def execute(self, packet):
         pod = manifest(self.row, self.p, packet)
-        self.ledger.reserve(self.job, self.p["limits"], fingerprint(self.p))
+        self.ledger.reserve(self.job, self.p["limits"], fingerprint(self.p), pod)
         try:
             self.active()
             uid = self.cluster.create(pod)
@@ -99,10 +99,11 @@ class Supervisor:
             self.active()
             return self.cluster.save(), status
         finally:
-            self.ledger.phase(self.job, "cleanup-required", self.cluster.uid)
-            # Unknown create outcome: reconcile later, never release on a guess.
-            require(self.cluster.uid, "Creation unconfirmed. Reconcile the session.")
-            self.cluster.remove()
+            try:
+                self.ledger.phase(self.job, "cleanup-required", self.cluster.uid)
+            finally:
+                require(self.cluster.uid, "Creation unconfirmed. Reconcile the session.")
+                self.cluster.remove()
             self.ledger.phase(self.job, "account-check")
 
     def start(self):
@@ -131,12 +132,15 @@ class Supervisor:
             confirm("Confirm provider session closed and included usage only.", "CLOSED"),
             "Account check pending. Reconcile after verification.",
         )
-        if result is None:
-            self.ledger.finish(self.job)
-            return
-        output, check = result
-        require(confirm("Release reviewed workspace and optional report to T3?", "RELEASE"))
-        self.ledger.finish(self.job, lambda: dict(self.workspace.publish(output), check_exit=check))
+        delivery = None
+        try:
+            if result is not None:
+                output, check = result
+                require(confirm("Release reviewed workspace and optional report to T3?", "RELEASE"))
+                branch = self.workspace.publish(output, lambda: self.ledger.release(self.job))
+                delivery = {**branch, "check_exit": check}
+        finally:
+            self.ledger.finish(self.job, delivery)
 
     def reconcile(self):
         require(self.row["reserved"] and self.row["profile"] == fingerprint(self.p))
@@ -147,7 +151,12 @@ class Supervisor:
                 "RECONCILE",
             )
         )
-        self.cluster.remove()
+        self.cluster.expected = json.loads(self.row["manifest"])
+        try:
+            if self.cluster.uid and self.row["state"] in ("interactive", "cleanup-required"):
+                self.cluster.logout_if_present()
+        finally:
+            self.cluster.remove()
         self.close(None)
 
 

@@ -7,6 +7,7 @@ import stat
 import struct
 from pathlib import Path
 
+REPORT_BYTES = 65536
 MAX_BYTES = 128 << 20
 MAX_FILES = 12000
 MAX_WIRE = MAX_BYTES + MAX_FILES * 1032 + 100000
@@ -44,7 +45,9 @@ def path_ok(name):
 
 
 def encode(files):
-    require(len(files) <= MAX_FILES and sum(len(v) for _, v in files.values()) <= MAX_BYTES)
+    require(len(files) - (REPORT in files) <= MAX_FILES)
+    require(sum(len(v) for name, (_, v) in files.items() if name != REPORT) <= MAX_BYTES)
+    require(REPORT not in files or len(files[REPORT][1]) <= REPORT_BYTES)
     out = io.BytesIO()
     for path, (mode, body) in files.items():
         path_ok(path)
@@ -61,9 +64,15 @@ def decode(data):
     source, files, size = io.BytesIO(data), {}, 0
     while header := source.read(8):
         n, mode, length = struct.unpack(">HHI", header)
-        size += length
-        require(0 < n <= 1024 and size <= MAX_BYTES and len(files) < MAX_FILES)
-        path = source.read(n).decode()
+        require(0 < n <= 1024)
+        raw_name = source.read(n)
+        require(len(raw_name) == n)
+        path = raw_name.decode()
+        if path == REPORT:
+            require(length <= REPORT_BYTES)
+        else:
+            size += length
+            require(size <= MAX_BYTES and len(files) - (REPORT in files) < MAX_FILES)
         path_ok(path)
         require(path not in files and mode in (0o644, 0o755))
         body = source.read(length)
@@ -76,7 +85,9 @@ def decode(data):
 
 def install(root, raw):
     require(not list(root.iterdir()))
-    for name, (mode, body) in decode(raw).items():
+    files = decode(raw)
+    require(REPORT not in files)
+    for name, (mode, body) in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as target:
@@ -107,7 +118,10 @@ def collect(root):
         for entry in names:
             name = str((Path(parent) / entry).relative_to(root))
             path_ok(name)
-            require(len(files) < MAX_FILES)
+            if name == REPORT:
+                files[name] = read_file(fd, entry, REPORT_BYTES)
+                continue
+            require(len(files) - (REPORT in files) < MAX_FILES)
             files[name] = read_file(fd, entry, remaining)
             remaining -= len(files[name][1])
     return encode(files)
