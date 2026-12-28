@@ -7,6 +7,7 @@ if (process.platform === "linux") {
 		"test_protocol",
 		"test_recovery",
 		"test_cluster",
+		"test_terminal",
 	]) {
 		test(`supervised UKS agents: ${suite}`, () => {
 			const result = Bun.spawnSync(["python3", "-IB", `scripts/uks/agents/${suite}.py`], {

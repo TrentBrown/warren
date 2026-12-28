@@ -119,10 +119,9 @@ class Cluster:
                     child.kill()
 
     def logout_if_present(self):
-        if self.get() is None:
-            return
         try:
-            self.logout()
+            if self.get() is not None:
+                self.logout()
         except (sp.SubprocessError, OSError, ValueError, KeyError, Refused):
             print("Native logout unconfirmed. Check provider sessions before confirming closure.")
 

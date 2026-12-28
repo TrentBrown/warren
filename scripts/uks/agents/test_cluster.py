@@ -20,7 +20,8 @@ packet=base/'packet'
 def log(action):
     with calls.open('a') as out:
         print(action,file=out)
-assert sys.argv[1:7]==['--kubeconfig','offline','--context','test','--namespace','warren-supervised']
+assert sys.argv[2] in ('offline', str(base/'offline'))
+assert sys.argv[1:7]==['--kubeconfig',sys.argv[2],'--context','test','--namespace','warren-supervised']
 args=sys.argv[7:]
 if args[0]=='--request-timeout=20s': args=args[1:]
 cmd=args[0]
@@ -68,6 +69,11 @@ else:
             sys.stdout.buffer.write(hashlib.sha256(raw).digest()+raw)
         elif action=='open':
             assert args[1]=='-it'
+            if (base/'hold').exists():
+                import tty,signal
+                tty.setraw(0)
+                print('RAW SESSION',flush=True)
+                signal.pause()
         else:
             assert action=='logout'
 """
@@ -96,6 +102,30 @@ class Transport(SessionFixture):
             self.actions(), ["create", "load", "open", "tests", "save", "delete", "absent"]
         )
         self.assertEqual(self.store.result(job)["commit"], self.base)
+
+    def test_recovery_after_transient_probe_failure(self):
+        job = self.job()
+        s = self.controller(job)
+        with (
+            patch.object(s.cluster, "remove", side_effect=TimeoutError),
+            self.assertRaises(TimeoutError),
+        ):
+            s.start()
+        recovery = self.controller(job)
+        read = recovery.cluster.get
+        calls = 0
+
+        def transient():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise TimeoutError
+            return read()
+
+        recovery.cluster.get = transient
+        recovery.reconcile()
+        self.assertEqual(self.actions()[-2:], ["delete", "absent"])
+        self.assertFalse(self.store.get(job)["reserved"])
 
     def test_reconcile_reachable_login(self):
         job = self.job()

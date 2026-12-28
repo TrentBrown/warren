@@ -2,10 +2,13 @@
 
 import hashlib
 import json
+import os
 import select
 import subprocess as sp
 import sys
+import termios
 import time
+from contextlib import contextmanager
 
 from cluster import Cluster
 from pod import manifest
@@ -27,6 +30,17 @@ def fingerprint(p):
     return hashlib.sha256(json.dumps([p["context"], p["sha256"]]).encode()).hexdigest()
 
 
+@contextmanager
+def terminal_settings():
+    # kubectl exec -it can be killed before it restores the operator's TTY.
+    saved = termios.tcgetattr(0) if os.isatty(0) else None
+    try:
+        yield
+    finally:
+        if saved is not None:
+            termios.tcsetattr(0, termios.TCSAFLUSH, saved)
+
+
 class Supervisor:
     def __init__(self, ledger, job, p):
         self.ledger, self.job, self.p = ledger, job, p
@@ -39,7 +53,7 @@ class Supervisor:
 
     def monitor(self, command):
         self.active()
-        with sp.Popen(command, env=self.cluster.env) as child:
+        with terminal_settings(), sp.Popen(command, env=self.cluster.env) as child:
             try:
                 while child.poll() is None:
                     self.active()
@@ -164,4 +178,4 @@ class Supervisor:
                 self.cluster.logout_if_present()
         finally:
             self.cluster.remove()
-        self.close(None)
+            self.close(None)
