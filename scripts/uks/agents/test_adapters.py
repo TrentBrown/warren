@@ -1,13 +1,14 @@
 """Exercise provider invocation, exec transport and MCP framing without credentials."""
+
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess as sp
 import sys
 import tempfile
 import tomllib
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -16,11 +17,16 @@ import native
 import pod
 import wire
 from cluster import Cluster
-from test_sessions import CONFIG, UID
+from session_fixtures import CONFIG, UID
 
 HERE = Path(__file__).resolve().parent
-CLAUDE = dict(loggedIn=True, subscriptionType="max", apiProvider="firstParty",
-              apiKeySource=None, authMethod="claude.ai")
+CLAUDE = {
+    "loggedIn": True,
+    "subscriptionType": "max",
+    "apiProvider": "firstParty",
+    "apiKeySource": None,
+    "authMethod": "claude.ai",
+}
 LOGIN = b"Logged in using ChatGPT"
 
 
@@ -30,10 +36,16 @@ class Adapters(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.enterContext(patch.object(native, "HOME", self.root))
-        self.enterContext(patch.object(native, "ROOT", self.root/"work"))
+        self.enterContext(patch.object(native, "ROOT", self.root / "work"))
         self.enterContext(patch.object(os, "isatty", return_value=True))
-        self.enterContext(patch.dict(os.environ, HTTPS_PROXY="http://10.0.0.1:3128",
-                                     OPENAI_API_KEY="forbidden", ANTHROPIC_API_KEY="forbidden"))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                HTTPS_PROXY="http://10.0.0.1:3128",
+                OPENAI_API_KEY="forbidden",
+                ANTHROPIC_API_KEY="forbidden",
+            )
+        )
 
     def test_both_routes(self):
         for provider in ("claude", "codex"):
@@ -67,11 +79,16 @@ class Adapters(unittest.TestCase):
                     self.assertEqual(policy["approval_policy"], "never")
 
     def test_bad_route(self):
-        for bad in (dict(apiKeySource="env"), dict(subscriptionType=None), dict(loggedIn=False),
-                    dict(authMethod="console"), dict(apiProvider="bedrock")):
+        for bad in (
+            {"apiKeySource": "env"},
+            {"subscriptionType": None},
+            {"loggedIn": False},
+            {"authMethod": "console"},
+            {"apiProvider": "bedrock"},
+        ):
             with self.assertRaises(wire.Refused):
                 native.check_route("claude", json.dumps(CLAUDE | bad))
-        for raw in (b"Logged in with an API key", b"", LOGIN+b" plus extras"):
+        for raw in (b"Logged in with an API key", b"", LOGIN + b" plus extras"):
             with self.assertRaises(wire.Refused):
                 native.check_route("codex", raw)
 
@@ -85,14 +102,20 @@ class Adapters(unittest.TestCase):
                 self.assertEqual(run.call_args.args[1], ["auth", "logout"])
 
     def test_profile(self):
-        key = self.root/"offline"
+        key = self.root / "offline"
         key.write_bytes(b"fake")
-        config = CONFIG | dict(kubeconfig=str(key), sha256=hashlib.sha256(b"fake").hexdigest())
-        file = self.root/"profile"
+        config = CONFIG | {"kubeconfig": str(key), "sha256": hashlib.sha256(b"fake").hexdigest()}
+        file = self.root / "profile"
         file.write_text(json.dumps(config))
         self.assertEqual(pod.profile(file), config)
-        for bad in (dict(enabled=False), dict(sha256="a"*64), dict(proxy="1.1.1.1"),
-                    dict(image="latest"), dict(limits=dict(total=1)), dict(api_key="ignored")):
+        for bad in (
+            {"enabled": False},
+            {"sha256": "a" * 64},
+            {"proxy": "1.1.1.1"},
+            {"image": "latest"},
+            {"limits": {"total": 1}},
+            {"api_key": "ignored"},
+        ):
             file.write_text(json.dumps(config | bad))
             with self.assertRaises(wire.Refused):
                 pod.profile(file)
@@ -100,7 +123,7 @@ class Adapters(unittest.TestCase):
     def test_exec_transfer(self):
         cluster = Cluster(CONFIG, "job")
         cluster.uid = UID
-        fixture = self.root/"fake.py"
+        fixture = self.root / "fake.py"
         fixture.write_text("""
 import sys, hashlib
 action, uid = sys.argv[1:]
@@ -121,12 +144,27 @@ else:
 
     def test_mcp_stdio(self):
         def request(i, method, params):
-            return json.dumps(dict(jsonrpc="2.0", id=i, method=method, params=params))+"\n"
+            return (
+                json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n"
+            )
+
         payload = request(1, "initialize", {}) + request(2, "tools/list", {})
-        payload += request(3, "tools/call", dict(name="warren_agent_start",
-                           arguments=dict(provider="claude", commit="1"*40, prompt="never-echo-this")))
-        result = sp.check_output([sys.executable, "-IB", HERE/"server.py",
-                                  self.root/"private", "test", self.root], input=payload.encode())
+        payload += request(
+            3,
+            "tools/call",
+            {
+                "name": "warren_agent_start",
+                "arguments": {
+                    "provider": "claude",
+                    "commit": "1" * 40,
+                    "prompt": "never-echo-this",
+                },
+            },
+        )
+        result = sp.check_output(
+            [sys.executable, "-IB", HERE / "server.py", self.root / "private", "test", self.root],
+            input=payload.encode(),
+        )
         rows = [json.loads(line) for line in result.splitlines()]
         self.assertEqual(len(rows[1]["result"]["tools"]), 4)
         self.assertIn(b"pending", result)

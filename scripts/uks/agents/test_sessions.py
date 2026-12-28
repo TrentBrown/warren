@@ -1,116 +1,35 @@
 """Offline acceptance tests for Warren's interactive UKS controller."""
+
 import copy
 import json
-from pathlib import Path
 import subprocess as sp
 import sys
-import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import ledger
 import operator_session as op
 import pod
-import server
 import wire
+from session_fixtures import CONFIG, LIMITS, UID, SessionFixture, git
+
+import server
 import workspace
 
-LIMITS = dict(total=2, claude=2, codex=1)
-CONFIG = dict(enabled=True, image="ghcr.io/project/worker@sha256:"+"a"*64,
-              checks="ghcr.io/project/test@sha256:"+"b"*64, limits=LIMITS,
-              proxy="10.0.0.5", context="test", kubeconfig="offline", sha256="0"*64,
-              lifetime=1800, check=["/usr/bin/true"])
-UID = "00000000-0000-0000-0000-000000000001"
 
-
-class FakeCluster:
-    def __init__(self, barrier=None):
-        self.barrier = barrier
-        self.uid = None
-        self.removed = False
-
-    def create(self, spec):
-        self.uid = UID
-        self.spec = spec
-        return self.uid
-
-    def ready(self):
-        return True
-
-    def load(self, packet):
-        self.prompt, files = packet.split(b"\0", 1)
-        self.files = wire.decode(files)
-        if self.barrier:
-            self.barrier.wait(5)
-
-    def exec_args(self, action, tty):
-        assert action == "open" and tty
-        return [action]
-
-    def check_args(self, args):
-        return args
-
-    def save(self):
-        self.files["existing"] = (0o644, self.prompt)
-        self.files["nested/new"] = (0o755, b"new")
-        self.files.pop("gone")
-        self.files[wire.REPORT] = (0o644, b"findings")
-        return wire.encode(self.files)
-
-    def remove(self):
-        self.removed = True
-
-
-def git(repo, *args):
-    return sp.check_output(["git", *args], cwd=repo, stderr=sp.DEVNULL).decode().strip()
-
-
-class Sessions(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name) / "state"
-        self.repo = Path(tmp.name) / "project"
-        self.repo.mkdir()
-        git(self.repo, "init", "-q")
-        for key, value in (("user.name", "Tester"), ("user.email", "test@example.invalid")):
-            git(self.repo, "config", key, value)
-        (self.repo / "existing").write_bytes(b"base")
-        (self.repo / "gone").write_bytes(b"delete")
-        (self.repo / "link").symlink_to("existing")
-        git(self.repo, "add", ".")
-        git(self.repo, "commit", "-qm", "base")
-        self.base = git(self.repo, "rev-parse", "HEAD")
-        (self.repo / "existing").write_bytes(b"unsaved")
-        self.store = self.connect()
-        self.addCleanup(self.store.db.close)
-
-    def connect(self, project="first"):
-        return ledger.Ledger(self.root, project, self.repo)
-
-    def job(self, prompt="implement it"):
-        return self.store.request("claude", self.base, prompt)["id"]
-
-    def supervisor(self, store, job, barrier=None):
-        s = op.Supervisor(store, job, CONFIG)
-        s.cluster = FakeCluster(barrier)
-        s.monitor = lambda args: 0
-        return s
-
+class Sessions(SessionFixture):
     def test_parallel_claude_and_delivery(self):
         barrier = threading.Barrier(2)
-        errors = []
+
         def run(job):
             store = self.connect()
             try:
                 s = self.supervisor(store, job, barrier)
                 s.start()
                 self.assertTrue(s.cluster.removed)
-            except BaseException as error:
-                errors.append(error)
-                barrier.abort()
             finally:
                 store.db.close()
 
@@ -118,24 +37,24 @@ class Sessions(unittest.TestCase):
         hook.write_text("#!/bin/sh\ntouch hook-ran\nexit 1\n")
         hook.chmod(0o755)
         jobs = [self.job("implement"), self.job("debug")]
-        threads = [threading.Thread(target=run, args=(job,)) for job in jobs]
-        with patch.object(op, "confirm", return_value=True):
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join(15)
-                self.assertFalse(t.is_alive())
-        if errors:
-            raise errors[0]
+        with (
+            patch.object(op, "confirm", return_value=True),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            futures = [pool.submit(run, job) for job in jobs]
+            for future in futures:
+                future.result(timeout=15)
         for job, answer in zip(jobs, ("implement", "debug"), strict=True):
             result = self.store.result(job)
             ref = result["branch"]
             self.assertEqual(result["untrusted_report"], "findings")
-            self.assertEqual(git(self.repo, "show", ref+":existing"), answer)
-            self.assertEqual(git(self.repo, "show", ref+":link"), "existing")
-            self.assertEqual(git(self.repo, "rev-parse", ref+"^"), self.base)
-            self.assertEqual(git(self.repo, "diff", "--name-status", self.base, ref),
-                             "M\texisting\nD\tgone\nA\tnested/new")
+            self.assertEqual(git(self.repo, "show", ref + ":existing"), answer)
+            self.assertEqual(git(self.repo, "show", ref + ":link"), "existing")
+            self.assertEqual(git(self.repo, "rev-parse", ref + "^"), self.base)
+            self.assertEqual(
+                git(self.repo, "diff", "--name-status", self.base, ref),
+                "M\texisting\nD\tgone\nA\tnested/new",
+            )
         self.assertEqual(git(self.repo, "status", "--porcelain"), "M existing")
 
     def test_unchanged_review_and_link_collision(self):
@@ -189,9 +108,11 @@ class Sessions(unittest.TestCase):
         job, other = self.job(), self.job()
         self.store.reserve(other, LIMITS, "profile")
         s = self.supervisor(self.store, job)
+
         def stop(_):
             self.store.cancel(job)
             s.active()
+
         s.monitor = stop
         with patch.object(s.cluster, "logout", create=True) as logout:
             with self.assertRaises(wire.Refused):
@@ -203,12 +124,42 @@ class Sessions(unittest.TestCase):
         with self.assertRaises(wire.Refused):
             self.store.result(job)
 
+    def test_cancel_waiting_for_checks(self):
+        job = self.job()
+        s = self.supervisor(self.store, job)
+
+        def cancel(*_):
+            self.store.cancel(job)
+            return ([], [], [])
+
+        with (
+            patch.object(op.select, "select", side_effect=cancel),
+            patch("builtins.input", side_effect=["APPROVE", "CLOSED"]),
+            self.assertRaises(wire.Refused),
+        ):
+            s.start()
+        self.assertTrue(s.cluster.removed)
+        self.assertEqual(self.store.status(job)["state"], "cancelled")
+
+    @patch.object(op, "confirm", return_value=True)
+    def test_unready_pod_never_receives_workspace(self, _):
+        job = self.job()
+        s = self.supervisor(self.store, job)
+        s.cluster.ready = lambda: False
+        with patch.object(op.time, "sleep"), self.assertRaises(TimeoutError):
+            s.start()
+        self.assertTrue(s.cluster.removed)
+        self.assertFalse(hasattr(s.cluster, "files"))
+        self.assertEqual(self.store.status(job)["state"], "failed")
+
     def test_account_check(self):
         job = self.job()
         s = self.supervisor(self.store, job)
-        with patch.object(op, "confirm", side_effect=lambda message, word: word != "CLOSED"):
-            with self.assertRaises(wire.Refused):
-                s.start()
+        with (
+            patch.object(op, "confirm", side_effect=lambda message, word, *args: word != "CLOSED"),
+            self.assertRaises(wire.Refused),
+        ):
+            s.start()
         self.assertTrue(s.cluster.removed)
         self.assertEqual(self.store.status(job)["state"], "account-check")
         with self.assertRaises(wire.Refused):
@@ -216,17 +167,24 @@ class Sessions(unittest.TestCase):
 
     def test_mcp_protocol(self):
         def request(action, **args):
-            params = dict(name="warren_agent_"+action, arguments=args)
-            message = dict(method="tools/call", params=params, jsonrpc="2.0", id=1)
+            params = {"name": "warren_agent_" + action, "arguments": args}
+            message = {"method": "tools/call", "params": params, "jsonrpc": "2.0", "id": 1}
             return server.handle(self.store, message)
+
         result = request("start", provider="codex", commit=self.base, prompt="say hi")
         job = json.loads(result["content"][0]["text"])["id"]
         self.assertIn("pending", request("status", job=job)["content"][0]["text"])
         self.assertTrue(request("result", job=job)["isError"])
         self.assertIn("cancelled", request("cancel", job=job)["content"][0]["text"])
-        self.assertTrue(request("start", provider="claude", commit=self.base, prompt="do it", path="/")["isError"])
-        for provider, prompt in (("api", "ask"), ("claude", "x"*32769), ("codex", "")):
-            self.assertTrue(request("start", provider=provider, commit=self.base, prompt=prompt)["isError"])
+        self.assertTrue(
+            request("start", provider="claude", commit=self.base, prompt="do it", path="/")[
+                "isError"
+            ]
+        )
+        for provider, prompt in (("api", "ask"), ("claude", "x" * 32769), ("codex", "")):
+            self.assertTrue(
+                request("start", provider=provider, commit=self.base, prompt=prompt)["isError"]
+            )
 
     def test_pod_identity_and_placement(self):
         obj = pod.manifest(self.store.get(self.job()), CONFIG, b"secret prompt")
@@ -238,13 +196,26 @@ class Sessions(unittest.TestCase):
         self.assertFalse(any(v["name"] == "login" for v in spec["containers"][1]["volumeMounts"]))
         actual = copy.deepcopy(obj)
         actual["metadata"]["uid"] = UID
-        actual["status"] = dict(phase="Running", containerStatuses=[
-            dict(ready=True, restartCount=0, state={"running": {}})]*2)
+        actual["status"] = {
+            "phase": "Running",
+            "containerStatuses": [{"ready": True, "restartCount": 0, "state": {"running": {}}}] * 2,
+        }
+        # Kubernetes omits false on non-pointer bool fields when serializing.
+        mounts = actual["spec"]["containers"][0]["volumeMounts"]
+        mounts[0].pop("readOnly", None)
         self.assertTrue(pod.observed(actual, obj, UID))
+        writable_checks = copy.deepcopy(actual)
+        writable_checks["spec"]["containers"][1]["volumeMounts"][0].pop("readOnly")
+        with self.assertRaises(wire.Refused):
+            pod.observed(writable_checks, obj, UID)
         with self.assertRaises(wire.Refused):
             pod.observed(actual, obj, "new")
-        for key, val in (("automountServiceAccountToken", True), ("hostNetwork", True),
-                         ("activeDeadlineSeconds", 12345), ("volumes", [])):
+        for key, val in (
+            ("automountServiceAccountToken", True),
+            ("hostNetwork", True),
+            ("activeDeadlineSeconds", 12345),
+            ("volumes", []),
+        ):
             with self.assertRaises(wire.Refused):
                 pod.observed(dict(actual, spec=dict(spec, **{key: val})), obj, UID)
 

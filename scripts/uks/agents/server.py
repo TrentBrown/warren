@@ -1,13 +1,14 @@
 """Project-bound Warren MCP. Only the separate operator program can run a Pod."""
+
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ledger import Ledger, PROVIDERS
-from wire import require, Refused
+from ledger import PROVIDERS, Ledger
+from wire import Refused, require
 
 FIELDS = {
     "warren_agent_start": ("provider", "commit", "prompt"),
@@ -28,23 +29,38 @@ def listing():
         properties = {k: {"type": "string"} for k in keys}
         if "provider" in properties:
             properties["provider"]["enum"] = PROVIDERS
-        yield dict(name=name, description=help_text, inputSchema=dict(
-            type="object", properties=properties, required=keys, additionalProperties=False))
+        yield {
+            "name": name,
+            "description": help_text,
+            "inputSchema": {
+                "type": "object",
+                "properties": properties,
+                "required": keys,
+                "additionalProperties": False,
+            },
+        }
 
 
 def call(ledger, params):
     name, args = params["name"], params["arguments"]
     require(set(args) == set(FIELDS[name]) and all(type(v) is str for v in args.values()))
-    actions = dict(start=ledger.request, status=ledger.status,
-                   cancel=ledger.cancel, result=ledger.result)
+    actions = {
+        "start": ledger.request,
+        "status": ledger.status,
+        "cancel": ledger.cancel,
+        "result": ledger.result,
+    }
     return actions[name.split("_")[-1]](**args)
 
 
 def handle(ledger, msg):
     method = msg["method"]
     if method == "initialize":
-        return dict(protocolVersion="2025-06-18", capabilities={"tools": {}},
-                    serverInfo={"name": "warren-uks-agents", "version": "1"})
+        return {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "warren-uks-agents", "version": "1"},
+        }
     if method == "ping":
         return {}
     if method == "tools/list":
@@ -68,9 +84,9 @@ def serve(ledger):
                 continue
             ident = msg["id"]
             require(type(ident) in (str, int))
-            reply = dict(result=handle(ledger, msg))
+            reply = {"result": handle(ledger, msg)}
         except (KeyError, TypeError, ValueError, RecursionError, Refused):
-            reply = dict(error=dict(code=-32602, message="Invalid Warren request"))
+            reply = {"error": {"code": -32602, "message": "Invalid Warren request"}}
         print(json.dumps(dict(jsonrpc="2.0", id=ident, **reply)), flush=True)
 
 

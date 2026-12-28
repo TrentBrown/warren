@@ -1,9 +1,10 @@
 """Use an isolated index. No checkout, project filters, helpers or hook execution."""
+
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 from wire import MAX_BYTES, MAX_FILES, REPORT, decode, encode, path_ok, require, text
 
@@ -17,16 +18,38 @@ class Workspace:
         self.original = {}
 
     def git(self, *args, data=b"", index=None):
-        env = dict(PATH="/usr/bin:/bin", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-                   GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_NO_LAZY_FETCH": "1",
+            "GIT_ALLOW_PROTOCOL": "",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
         if index:
             env["GIT_INDEX_FILE"] = index
         return subprocess.run(
-            ["git", "--no-replace-objects", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null",
-             "-c", "core.fsmonitor=false", "-c", "user.name=Warren UKS",
-             "-c", "user.email=warren@localhost", *args], cwd=self.repo, env=env,
-            input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            check=True, timeout=60,
+            [
+                "git",
+                "--no-replace-objects",
+                "--literal-pathspecs",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "user.name=Warren UKS",
+                "-c",
+                "user.email=warren@localhost",
+                *args,
+            ],
+            cwd=self.repo,
+            env=env,
+            input=data,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=60,
         ).stdout
 
     def entries(self, commit):
@@ -53,15 +76,15 @@ class Workspace:
         require(REPORT not in self.original, "Reserved report path exists")
         self.links = {k: v for k, v in self.original.items() if v[0] == b"120000"}
         source = {k: v for k, v in self.original.items() if k not in self.links}
-        raw = self.git("cat-file", "--batch", data=b"".join(v[1]+b"\n" for v in source.values()))
+        raw = self.git("cat-file", "--batch", data=b"".join(v[1] + b"\n" for v in source.values()))
         pos = 0
         for name, (mode, oid) in source.items():
             end = raw.index(b"\n", pos)
             actual, kind, length = raw[pos:end].split()
             require(actual == oid and kind == b"blob")
             pos = end + 1 + int(length)
-            files[name] = int(mode[-3:], 8), raw[end+1:pos]
-            require(raw[pos:pos+1] == b"\n")
+            files[name] = int(mode[-3:], 8), raw[end + 1 : pos]
+            require(raw[pos : pos + 1] == b"\n")
             pos += 1
         require(pos == len(raw))
         return encode(files)
@@ -76,8 +99,10 @@ class Workspace:
             if old is None or old[1] != digest:
                 require(self.git("hash-object", "-w", "--stdin", data=body).strip() == digest)
             expected[name] = (b"100755" if mode == 0o755 else b"100644", digest)
-        records = b"".join(mode + b" " + oid + b"\t" + name.encode() + b"\0"
-                          for name, (mode, oid) in expected.items())
+        records = b"".join(
+            mode + b" " + oid + b"\t" + name.encode() + b"\0"
+            for name, (mode, oid) in expected.items()
+        )
         with tempfile.TemporaryDirectory() as temp:
             index = str(Path(temp) / "index")
             self.git("read-tree", "--empty", index=index)
@@ -92,9 +117,19 @@ class Workspace:
         tree = self.tree(files)
         commit = self.base
         if tree != self.git("rev-parse", self.base + "^{tree}").strip().decode():
-            commit = self.git("commit-tree", tree, "-p", self.base, "-m",
-                              "Record supervised Warren workspace").strip().decode()
-            require(self.git("rev-parse", commit+"^").strip().decode() == self.base)
-        require(self.git("rev-parse", commit+"^{tree}").strip().decode() == tree)
-        self.git("update-ref", "--no-deref", self.branch, commit, "0"*40)
-        return dict(branch=self.branch, commit=commit, base=self.base, untrusted_report=report)
+            commit = (
+                self.git(
+                    "commit-tree", tree, "-p", self.base, "-m", "Record supervised Warren workspace"
+                )
+                .strip()
+                .decode()
+            )
+            require(self.git("rev-parse", commit + "^").strip().decode() == self.base)
+        require(self.git("rev-parse", commit + "^{tree}").strip().decode() == tree)
+        self.git("update-ref", "--no-deref", self.branch, commit, "0" * 40)
+        return {
+            "branch": self.branch,
+            "commit": commit,
+            "base": self.base,
+            "untrusted_report": report,
+        }

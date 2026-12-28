@@ -1,4 +1,5 @@
 """Shared private ledger. Transactions never span provider or cluster calls."""
+
 import json
 import os
 import re
@@ -71,8 +72,11 @@ class Ledger:
         with self.transaction():
             row = self.get(job)
             require(row["state"] not in FINAL, "Session ended")
-            self.db.execute("""UPDATE sessions SET stop=1,
-                state=CASE WHEN state='pending' THEN 'cancelled' ELSE state END WHERE id=?""", (job,))
+            self.db.execute(
+                """UPDATE sessions SET stop=1, prompt='',
+                state=CASE WHEN state='pending' THEN 'cancelled' ELSE state END WHERE id=?""",
+                (job,),
+            )
         return self.status(job)
 
     def reserve(self, job, caps, profile):
@@ -81,8 +85,10 @@ class Ledger:
             require(row["state"] == "pending", "Request already claimed or cancelled")
             busy = [r[0] for r in self.db.execute("SELECT provider FROM sessions WHERE reserved=1")]
             provider = row["provider"]
-            require(len(busy) < caps["total"] and busy.count(provider) < caps[provider],
-                    "Capacity unavailable. Request remains pending.")
+            require(
+                len(busy) < caps["total"] and busy.count(provider) < caps[provider],
+                "Capacity unavailable. Request remains pending.",
+            )
             self.db.execute(
                 "UPDATE sessions SET reserved=1,state='starting',profile=? WHERE id=?",
                 (profile, job),

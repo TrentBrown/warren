@@ -1,8 +1,9 @@
 """Private TTY only. Never proxy, record or return a provider terminal."""
+
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 from wire import REPORT, require, text
 
@@ -20,19 +21,27 @@ default_permissions = "project-edit"
 enabled = false
 """
 PROMPT_SUFFIX = (
-    "\n\nWork only in this workspace. Save a brief response in " + REPORT +
-    ". The owner can run project checks separately. Do not include credentials."
+    "\n\nWork only in this workspace. Save a brief response in "
+    + REPORT
+    + ". The owner can run project checks separately. Do not include credentials."
 )
 
 
 def commands(provider):
     if provider == "claude":
-        return (["auth", "login", "--claudeai"], ["auth", "status", "--json"],
-                ["--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Edit,Write"],
-                ["auth", "logout"])
+        return (
+            ["auth", "login", "--claudeai"],
+            ["auth", "status", "--json"],
+            ["--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Edit,Write"],
+            ["auth", "logout"],
+        )
     require(provider == "codex")
-    return (["login", "--device-auth"], ["login", "status"],
-            ["--strict-config", "--ask-for-approval", "never"], ["logout"])
+    return (
+        ["login", "--device-auth"],
+        ["login", "status"],
+        ["--strict-config", "--ask-for-approval", "never"],
+        ["logout"],
+    )
 
 
 def check_route(provider, raw):
@@ -40,20 +49,42 @@ def check_route(provider, raw):
         require(raw.strip() == b"Logged in using ChatGPT")
         return
     status = json.loads(raw)
-    require(status.get("loggedIn") is True and status.get("authMethod") == "claude.ai"
-            and status.get("apiProvider") == "firstParty" and status.get("apiKeySource") is None
-            and status.get("subscriptionType") in ("pro", "max", "ultra", "team", "enterprise"))
+    require(
+        status.get("loggedIn") is True
+        and status.get("authMethod") == "claude.ai"
+        and status.get("apiProvider") == "firstParty"
+        and status.get("apiKeySource") is None
+        and status.get("subscriptionType") in ("pro", "max", "ultra", "team", "enterprise")
+    )
 
 
 def run(provider, args, private=False):
-    env = dict(HOME=str(HOME), PATH="/usr/local/bin:/usr/bin:/bin", LANG="C.UTF-8",
-               TERM="xterm-256color", HTTPS_PROXY=os.environ["HTTPS_PROXY"],
-               DISABLE_AUTOUPDATER="1", CODEX_HOME=str(HOME / ".codex"))
-    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                 timeout=30) if private else {}
-    result = subprocess.run(["/usr/local/bin/" + provider, *args],
-                            cwd=HOME if private or args[0] in ("auth", "login") else ROOT,
-                            env=env, check=True, **quiet)
+    env = {
+        "HOME": str(HOME),
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "TERM": "xterm-256color",
+        "HTTPS_PROXY": os.environ["HTTPS_PROXY"],
+        "DISABLE_AUTOUPDATER": "1",
+        "CODEX_HOME": str(HOME / ".codex"),
+    }
+    quiet = (
+        {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "timeout": 30,
+        }
+        if private
+        else {}
+    )
+    result = subprocess.run(
+        ["/usr/local/bin/" + provider, *args],
+        cwd=HOME if private or args[0] in ("auth", "login") else ROOT,
+        env=env,
+        check=True,
+        **quiet,
+    )
     return result.stdout
 
 

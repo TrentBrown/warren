@@ -1,9 +1,10 @@
 """Fixed worker operations. The Kubernetes exec command carries no project data."""
+
 import hashlib
 import os
-from pathlib import Path
 import signal
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native
@@ -46,8 +47,11 @@ def main():
         raise ValueError("Unknown worker operation")
 
 
+# Never display subprocess arguments, prompt text or malformed records on failures.
+def private_error(kind, error, traceback):
+    print("Worker stopped. Check account and cleanup.", file=sys.stderr)
+
+
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception:
-        sys.exit("Worker stopped. Check account and cleanup.")
+    sys.excepthook = private_error
+    main()

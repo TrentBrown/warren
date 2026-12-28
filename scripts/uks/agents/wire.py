@@ -1,4 +1,5 @@
 """Bounded path/bytes records. No tar extraction or provider transcripts."""
+
 import hashlib
 import io
 import os
@@ -30,10 +31,16 @@ def path_ok(name):
     text(name, 1024)
     require(name.isprintable() and "\\" not in name)
     parts = name.split("/")
-    require(len(parts) <= 64 and all(part not in ("", ".", "..") and
-            part.lower() not in (".git", ".codex") for part in parts))
-    require(not any(part.startswith(".env") and part != ".env.example" for part in parts),
-            "Remove environment files from the committed snapshot")
+    require(
+        len(parts) <= 64
+        and all(
+            part not in ("", ".", "..") and part.lower() not in (".git", ".codex") for part in parts
+        )
+    )
+    require(
+        not any(part.startswith(".env") and part != ".env.example" for part in parts),
+        "Remove environment files from the committed snapshot",
+    )
 
 
 def encode(files):

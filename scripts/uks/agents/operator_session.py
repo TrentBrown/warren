@@ -1,13 +1,15 @@
 """One trusted operator process per session. No model or cluster credentials in MCP."""
+
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
+import select
 import signal
 import subprocess as sp
 import sys
 import time
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -15,6 +17,7 @@ from cluster import Cluster
 from ledger import Ledger
 from pod import manifest, profile
 from wire import Refused, require
+
 from workspace import Workspace
 
 
@@ -22,8 +25,13 @@ def interrupted(*_):
     raise InterruptedError("Private session interrupted")
 
 
-def confirm(message, word):
-    return input(message + f" Type {word}: ") == word
+def confirm(message, word, active=None):
+    print(message + f" Type {word}: ", end="", flush=True)
+    if active:
+        while not select.select([sys.stdin], [], [], 1)[0]:
+            active()
+        active()
+    return input() == word
 
 
 def fingerprint(p):
@@ -65,7 +73,7 @@ class Supervisor:
         self.active()
         self.ledger.phase(self.job, "checking")
         print("Optional test command on a private copy:", ascii(self.p["check"]))
-        if confirm("Run in the checks container?", "TEST"):
+        if confirm("Run in the checks container?", "TEST", self.active):
             status = self.monitor(self.cluster.check_args(self.p["check"]))
             print("Check exit code", status)
             return status
@@ -83,6 +91,9 @@ class Supervisor:
                 if self.cluster.ready():
                     break
                 time.sleep(1)
+            else:
+                raise TimeoutError("Pod readiness timed out")
+            self.active()
             self.cluster.load(packet)
             status = self.conversation()
             self.active()
@@ -98,8 +109,10 @@ class Supervisor:
         require(self.row["state"] == "pending")
         payload = self.workspace.snapshot()
         packet = self.row["prompt"].encode() + b"\0" + payload
-        print("Project, commit, provider:", ascii((self.row["project"], self.row["base"],
-                                                  self.row["provider"])))
+        print(
+            "Project, commit, provider:",
+            ascii((self.row["project"], self.row["base"], self.row["provider"])),
+        )
         print("Entire committed workspace. Skipped links:", ascii(list(self.workspace.links)))
         print("Prompt:", ascii(self.row["prompt"]))
         print("Assignment SHA-256:", hashlib.sha256(packet).hexdigest())
@@ -114,8 +127,10 @@ class Supervisor:
                 self.close(result)
 
     def close(self, result):
-        require(confirm("Confirm provider session closed and included usage only.", "CLOSED"),
-                "Account check pending. Reconcile after verification.")
+        require(
+            confirm("Confirm provider session closed and included usage only.", "CLOSED"),
+            "Account check pending. Reconcile after verification.",
+        )
         if result is None:
             self.ledger.finish(self.job)
             return
@@ -126,8 +141,12 @@ class Supervisor:
     def reconcile(self):
         require(self.row["reserved"] and self.row["profile"] == fingerprint(self.p))
         self.cluster.uid = self.row["uid"]
-        require(confirm("Verify prior process ended, resolve unknown creates and discard pending work?",
-                        "RECONCILE"))
+        require(
+            confirm(
+                "Verify prior process ended, resolve unknown creates and discard pending work?",
+                "RECONCILE",
+            )
+        )
         self.cluster.remove()
         self.close(None)
 
@@ -150,10 +169,16 @@ def main(args):
         print(ledger.status(job)["state"])
 
 
+# Never display subprocess arguments, prompt text or malformed records on failures.
+def private_error(kind, error, traceback):
+    print(
+        str(error)
+        if isinstance(error, Refused)
+        else "Stopped. Check session status, provider logout, usage and Pod removal.",
+        file=sys.stderr,
+    )
+
+
 if __name__ == "__main__":
-    try:
-        main(sys.argv[1:])
-    except Refused as error:
-        sys.exit(str(error))
-    except (Exception, KeyboardInterrupt):
-        sys.exit("Stopped. Check session status, provider logout, usage and Pod removal.")
+    sys.excepthook = private_error
+    main(sys.argv[1:])
