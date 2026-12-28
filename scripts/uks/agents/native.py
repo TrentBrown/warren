@@ -20,6 +20,19 @@ default_permissions = "project-edit"
 [permissions.project-edit.network]
 enabled = false
 """
+# Absolute Claude permission patterns start with two slashes.
+CLAUDE_SETTINGS = json.dumps(
+    {
+        "permissions": {
+            "disableBypassPermissionsMode": "disable",
+            "deny": [
+                f"{action}(//{root}/**)"
+                for root in ("session", "proc", "tmp", "dev", "sys")
+                for action in ("Read", "Edit")
+            ],
+        }
+    }
+)
 PROMPT_SUFFIX = (
     "\n\nWork only in this workspace. Save a brief response in "
     + REPORT
@@ -32,7 +45,14 @@ def commands(provider):
         return (
             ["auth", "login", "--claudeai"],
             ["auth", "status", "--json"],
-            ["--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep,Edit,Write"],
+            [
+                "--restricted",
+                "--strict-mcp-config",
+                "--settings",
+                CLAUDE_SETTINGS,
+                "--tools",
+                "Read,Glob,Grep,Edit,Write",
+            ],
             ["auth", "logout"],
         )
     require(provider == "codex")

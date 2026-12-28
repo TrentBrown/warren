@@ -65,6 +65,11 @@ class Adapters(unittest.TestCase):
                 self.assertIn("logout", calls[-1].args[0])
                 if provider == "claude":
                     self.assertIn("--restricted", command)
+                    settings = json.loads(command[command.index("--settings") + 1])
+                    denied = settings["permissions"]["deny"]
+                    for root in ("session", "proc", "tmp", "dev", "sys"):
+                        self.assertIn(f"Read(//{root}/**)", denied)
+                        self.assertIn(f"Edit(//{root}/**)", denied)
                     self.assertIn("--strict-mcp-config", command)
                     self.assertIn("Read,Glob,Grep,Edit,Write", command)
                 else:
