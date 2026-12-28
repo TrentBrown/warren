@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { V1PodSpec } from "@kubernetes/client-node";
 import { createRepos } from "../../../src/db/repos/index.ts";
 import { withDb } from "../../../src/db/testing.ts";
 import { RunEventBroker } from "../../../src/runs/events.ts";
@@ -153,13 +154,57 @@ async function exercise(mode: "original" | "interactive" | "failure" | "review")
 		);
 		expect(spec.spec?.initContainers?.length).toBe(mode === "original" ? 1 : 2);
 		if (mode === "review") {
-			const changed = structuredClone(spec);
-			const stage = changed.spec?.initContainers?.[1];
-			if (!stage) throw Error("Missing review");
-			stage.env = stage.env?.filter((e) => e.name !== "TASK_SHA256");
 			const identity = new WorkerIdentity(config);
 			const row = await repos.runs.require(id);
-			expect(() => identity.verifyPod(row, changed)).toThrow("Review stage mismatch");
+			const defaulted = structuredClone(spec);
+			const review = defaulted.spec?.initContainers?.[1];
+			if (!review) throw Error("Missing review");
+			review.terminationMessagePath = "/dev/termination-log";
+			review.terminationMessagePolicy = "File";
+			delete defaulted.spec?.containers[0]?.volumeMounts?.[1]?.readOnly;
+			expect(identity.verifyPod(row, defaulted)).toBe("original");
+			const drift = (change: (pod: V1PodSpec) => void) => {
+				const copy = structuredClone(spec);
+				if (!copy.spec) throw Error("Missing Pod spec");
+				change(copy.spec);
+				expect(() => identity.verifyPod(row, copy)).toThrow("Review stage mismatch");
+			};
+			drift((pod) => {
+				const stage = pod.initContainers?.[1];
+				if (!stage) throw Error("Missing review");
+				stage.env = stage.env?.filter((e) => e.name !== "TASK_SHA256");
+			});
+			drift((pod) => {
+				delete pod.volumes?.find((v) => v.name === "session")?.emptyDir?.medium;
+			});
+			drift((pod) => {
+				pod.automountServiceAccountToken = true;
+			});
+			drift((pod) => {
+				delete pod.activeDeadlineSeconds;
+			});
+			drift((pod) => {
+				pod.activeDeadlineSeconds = 601;
+			});
+			drift((pod) => {
+				pod.shareProcessNamespace = true;
+			});
+			drift((pod) => {
+				delete pod.securityContext?.seccompProfile;
+			});
+			const shared = { name: "session", mountPath: "/extra" };
+			drift((pod) => {
+				pod.initContainers?.[0]?.volumeMounts?.push(shared);
+			});
+			drift((pod) => {
+				pod.containers[0]?.volumeMounts?.push(shared);
+			});
+			drift((pod) => {
+				pod.ephemeralContainers = [{ name: "other", volumeMounts: [shared] }];
+			});
+			drift((pod) => {
+				pod.containers.push({ name: "other", volumeMounts: [shared] });
+			});
 		}
 		const launch = () =>
 			pod.launch(spec, `https://127.0.0.1:${proxy.port}`, () => {

@@ -143,5 +143,8 @@ jobs:
       - name: Build and exercise the interactive worker with a disposable CLI
         run: bash scripts/uks/interactive/smoke.sh
 
+      - name: Exercise the private review image with a disposable CLI
+        run: bash scripts/uks/review/smoke.sh
+
       - name: Verify the restricted worker proxy without upstream access
         run: bash scripts/uks/egress/smoke.sh

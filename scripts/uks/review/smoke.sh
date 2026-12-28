@@ -13,7 +13,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$tmp/build"
-cp Dockerfile review.py packet.py "$tmp/build"
+cp Dockerfile review.py provider.py packet.py "$tmp/build"
 cat > "$tmp/build/claude" <<'PY'
 #!/usr/local/bin/python3 -I
 import os, sys, json

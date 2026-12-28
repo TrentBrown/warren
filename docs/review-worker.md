@@ -79,7 +79,7 @@ on the worker or Git credentials travel with the packet.
 
 1. Independently verify the unmodified native binary, its provenance, version,
    flags and licensing. Build the [image](../scripts/uks/review/Dockerfile)
-   in a clean isolated context with only the Dockerfile, review.py, packet.py
+   in a clean isolated context with only the Dockerfile, review.py, provider.py, packet.py
    and verified Linux amd64 claude executable. Pin the base and CLAUDE_SHA256.
    Verify the final image contains no saved state, keys, managed overrides,
    plugins or other provider configuration. Sign and privately qualify it,

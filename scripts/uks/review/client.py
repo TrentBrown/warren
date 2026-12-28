@@ -135,7 +135,8 @@ def main(args):
 if __name__ == "__main__":
     signal.signal(signal.SIGALRM, timeout)
     signal.alarm(240)
-    try:
-        main(sys.argv[1:])
-    except (Exception, KeyboardInterrupt):
-        sys.exit("Review failed or uncertain. Reconcile before further work.")
+    # An uncaught error must still exit nonzero. Tracebacks can disclose private input.
+    sys.excepthook = lambda *_: sys.stderr.write(
+        "Review failed or uncertain. Reconcile before further work.\n"
+    )
+    main(sys.argv[1:])

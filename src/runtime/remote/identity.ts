@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { V1Pod } from "@kubernetes/client-node";
+import type { V1Container, V1Pod } from "@kubernetes/client-node";
 import { StateTransitionError, ValidationError } from "../../core/errors.ts";
 import { generateId, isId } from "../../core/ids.ts";
 
@@ -26,6 +26,53 @@ export interface Descriptor {
 
 export function descriptor(row: RunRow) {
 	return row.renderedAgentJson as Descriptor;
+}
+
+// The API may omit a false readOnly field. Require exactly the rendered mounts
+// on the two fixture containers so neither can share the sign-in volume.
+function fixtureMounts(container?: V1Container) {
+	if (container?.volumeDevices !== undefined) return undefined;
+	return container?.volumeMounts?.map(({ readOnly = false, ...mount }) => ({ ...mount, readOnly }));
+}
+
+function verifyReview(pod: V1Pod, template: V1Pod) {
+	const spec = pod.spec;
+	const expected = template.spec;
+	const init = spec?.initContainers;
+	const {
+		terminationMessagePath = "/dev/termination-log",
+		terminationMessagePolicy = "File",
+		...actual
+	} = init?.[1] ?? {};
+	if (
+		!spec ||
+		!expected ||
+		init?.length !== 2 ||
+		spec.containers.length !== 1 ||
+		spec.ephemeralContainers !== undefined ||
+		spec.hostPID ||
+		spec.hostIPC ||
+		spec.hostNetwork ||
+		spec.shareProcessNamespace ||
+		spec.runtimeClassName !== undefined ||
+		spec.hostAliases !== undefined ||
+		spec.automountServiceAccountToken !== false ||
+		spec.enableServiceLinks !== false ||
+		spec.serviceAccountName !== expected.serviceAccountName ||
+		spec.activeDeadlineSeconds !== expected.activeDeadlineSeconds ||
+		spec.restartPolicy !== expected.restartPolicy ||
+		spec.dnsPolicy !== expected.dnsPolicy ||
+		!isDeepStrictEqual(spec.dnsConfig, expected.dnsConfig) ||
+		!isDeepStrictEqual(spec.securityContext, expected.securityContext) ||
+		!isDeepStrictEqual(spec.imagePullSecrets, expected.imagePullSecrets) ||
+		!isDeepStrictEqual(spec.volumes, expected.volumes) ||
+		!isDeepStrictEqual(fixtureMounts(init[0]), fixtureMounts(expected.initContainers?.[0])) ||
+		!isDeepStrictEqual(fixtureMounts(spec.containers[0]), fixtureMounts(expected.containers[0])) ||
+		terminationMessagePath !== "/dev/termination-log" ||
+		terminationMessagePolicy !== "File" ||
+		!isDeepStrictEqual(actual, expected.initContainers?.[1])
+	)
+		throw new StateTransitionError("Review stage mismatch");
 }
 
 export class WorkerIdentity {
@@ -163,19 +210,7 @@ export class WorkerIdentity {
 		const stage = "mode" in this.config ? sessionStage(this.config.contract) : undefined;
 		const init = pod.spec?.initContainers;
 		if (stage && "packetSha256" in stage) {
-			const expected = workerPod(this.config.contract, "").spec?.initContainers?.[1];
-			const {
-				terminationMessagePath = "/dev/termination-log",
-				terminationMessagePolicy = "File",
-				...actual
-			} = init?.[1] ?? {};
-			if (
-				init?.length !== 2 ||
-				terminationMessagePath !== "/dev/termination-log" ||
-				terminationMessagePolicy !== "File" ||
-				!isDeepStrictEqual(actual, expected)
-			)
-				throw new StateTransitionError("Review stage mismatch");
+			verifyReview(pod, workerPod(this.config.contract, ""));
 		} else if (
 			stage &&
 			(init?.length !== 2 || init[1]?.name !== "interactive" || init[1].image !== stage.image)

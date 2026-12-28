@@ -3,7 +3,7 @@ ARG BASE=python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc
 FROM ${BASE}
 ARG CLAUDE_SHA256
 COPY --chmod=0555 claude /usr/local/bin/claude
-COPY --chmod=0444 review.py packet.py /opt/
+COPY --chmod=0444 review.py provider.py packet.py /opt/
 RUN test "${#CLAUDE_SHA256}" = 64 && echo "$CLAUDE_SHA256  /usr/local/bin/claude" | sha256sum -c -
 USER 1000:1000
 CMD ["/usr/local/bin/python3", "-IB", "/opt/review.py", "wait"]
