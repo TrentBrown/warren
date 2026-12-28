@@ -90,7 +90,14 @@ test("keep the terminal and its memory separate from the fixture and controller"
 	const expected = structuredClone(base.prepare);
 	const network = expected[3] as { spec: { egress: unknown[] } };
 	network.spec.egress.push({
-		to: [{ ipBlock: { cidr: "10.0.0.10/32" } }],
+		to: [
+			{
+				namespaceSelector: {
+					matchLabels: { "kubernetes.io/metadata.name": `warren-egress-${c.runId.slice(4)}` },
+				},
+				podSelector: { matchLabels: { "warren.io/run-id": c.runId } },
+			},
+		],
 		ports: [{ protocol: "TCP", port: 3128 }],
 	});
 	const admission = JSON.stringify(policy.prepare[4]);

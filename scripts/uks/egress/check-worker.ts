@@ -34,7 +34,7 @@ const result = Bun.spawnSync(
 	{ stdin: Buffer.from(JSON.stringify(snapshot)) },
 );
 assert.equal(result.exitCode, 0, result.stderr.toString());
-const { policies } = JSON.parse(result.stdout.toString());
+const { policies, pod: proxy } = JSON.parse(result.stdout.toString());
 const [rule] = policies[1].spec.ingress;
 const [peer] = rule.from;
 assert.deepEqual(peer.namespaceSelector.matchLabels, {
@@ -44,7 +44,14 @@ assert.deepEqual(peer.podSelector.matchLabels, pod.metadata?.labels);
 assert.deepEqual(rule.ports, [{ protocol: "TCP", port: 3128 }]);
 const network = prepare[3] as { spec: { egress: unknown[] } };
 assert.deepEqual(network.spec.egress.at(-1), {
-	to: [{ ipBlock: { cidr: `${proxyIp}/32` } }],
+	to: [
+		{
+			namespaceSelector: {
+				matchLabels: { "kubernetes.io/metadata.name": proxy.metadata.namespace },
+			},
+			podSelector: { matchLabels: proxy.metadata.labels },
+		},
+	],
 	ports: rule.ports,
 });
 assert.equal(
