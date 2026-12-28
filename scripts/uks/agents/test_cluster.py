@@ -6,8 +6,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import operator_session as op
 from session_fixtures import CONFIG, SessionFixture
+
+import supervisor as op
 
 FAKE = r"""
 import hashlib,json,sys
@@ -105,6 +106,13 @@ class Transport(SessionFixture):
         ):
             s.start()
         self.store.phase(job, "interactive")
+        # The checks container exited while the native session was still up.
+        import json
+
+        path = self.root / "pod"
+        data = json.loads(path.read_text())
+        data["status"]["containerStatuses"][1].update(ready=False, state={"terminated": {}})
+        path.write_text(json.dumps(data))
         self.controller(job).reconcile()
         self.assertEqual(self.actions()[-3:], ["logout", "delete", "absent"])
         self.assertEqual(self.store.status(job)["state"], "failed")

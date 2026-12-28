@@ -80,7 +80,8 @@ class Workspace:
             name = path.decode()
             path_ok(name)
             require(kind == b"blob" and mode in (b"100644", b"100755", b"120000"))
-            size += int(length)
+            if mode != b"120000":
+                size += int(length)
             require(size <= MAX_BYTES)
             items[name] = (mode, oid)
         return items

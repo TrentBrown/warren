@@ -27,7 +27,7 @@ class Ledger:
         self.db.execute("""CREATE TABLE IF NOT EXISTS sessions(
             id TEXT PRIMARY KEY, project TEXT, repo TEXT, provider TEXT, base TEXT,
             prompt TEXT, state TEXT, reserved INTEGER DEFAULT 0, stop INTEGER DEFAULT 0,
-            profile TEXT, uid TEXT, result TEXT, manifest TEXT)""")
+            profile TEXT, uid TEXT, result TEXT, manifest TEXT, account_pending INTEGER DEFAULT 0)""")
 
     @contextmanager
     def transaction(self):
@@ -61,7 +61,10 @@ class Ledger:
 
     def status(self, job):
         row = self.get(job)
-        return {k: row[k] for k in ("id", "project", "provider", "base", "state", "stop")}
+        return {
+            k: row[k]
+            for k in ("id", "project", "provider", "base", "state", "stop", "account_pending")
+        }
 
     def result(self, job):
         row = self.get(job)
@@ -109,7 +112,12 @@ class Ledger:
             require(row["state"] == "account-check" and row["reserved"] and not row["stop"])
             self.phase(job, "publishing")
 
-    def finish(self, job, delivery=None):
+    def confirm_account(self, job):
+        with self.transaction():
+            require(self.get(job)["account_pending"])
+            self.db.execute("UPDATE sessions SET account_pending=0 WHERE id=?", (job,))
+
+    def finish(self, job, delivery=None, pending=False):
         with self.transaction():
             row = self.get(job)
             require(row["reserved"] and row["state"] not in FINAL)
@@ -119,6 +127,6 @@ class Ledger:
                 result = json.dumps(delivery)
                 state = "complete"
             self.db.execute(
-                "UPDATE sessions SET state=?,result=?,reserved=0,prompt='' WHERE id=?",
-                (state, result, job),
+                "UPDATE sessions SET state=?,result=?,reserved=0,prompt='',account_pending=? WHERE id=?",
+                (state, result, pending, job),
             )

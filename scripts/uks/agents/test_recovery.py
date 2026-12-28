@@ -11,14 +11,48 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native
-import operator_session as op
 import wire
 from session_fixtures import SessionFixture, git
 
 import server
+import supervisor as op
+import workspace
 
 
 class Recovery(SessionFixture):
+    def test_links_do_not_consume_regular_bytes(self):
+        work = workspace.Workspace(self.store.get(self.job()))
+        limit = sum(
+            len(git(self.repo, "show", self.base + ":" + name).encode())
+            for name in ("existing", "gone")
+        )
+        with patch.object(workspace, "MAX_BYTES", limit):
+            files = work.snapshot()
+            self.assertEqual(work.publish(files)["commit"], self.base)
+
+    def test_failed_after_hangup(self):
+        job = self.job()
+        s = self.supervisor(self.store, job)
+
+        def lost(message, word, *args):
+            if word == "CLOSED":
+                self.assertEqual(self.store.status(job)["state"], "failed")
+                raise EOFError
+            return True
+
+        with (
+            patch.object(op, "confirm", side_effect=lost),
+            patch.object(s.cluster, "load", side_effect=InterruptedError),
+            self.assertRaises(EOFError),
+        ):
+            s.start()
+        self.assertTrue(s.cluster.removed)
+        self.assertFalse(self.store.get(job)["reserved"])
+        self.assertTrue(self.store.status(job)["account_pending"])
+        with patch.object(op, "confirm", return_value=True):
+            self.supervisor(self.store, job).reconcile()
+        self.assertFalse(self.store.status(job)["account_pending"])
+
     def test_ambiguous_auth(self):
         raw = (
             b'{"loggedIn":true,"subscriptionType":"max","apiProvider":"firstParty",'

@@ -124,7 +124,7 @@ def manifest(row, p, packet):
     }
 
 
-def observed(actual, expected, uid):
+def observed(actual, expected, uid, logout=False):
     meta = actual["metadata"]
     require(
         meta["name"] == expected["metadata"]["name"]
@@ -151,6 +151,13 @@ def observed(actual, expected, uid):
     status = actual["status"]
     require(status["phase"] in ("Pending", "Running"))
     statuses = status.get("containerStatuses", [])
+    if logout:
+        # Never transfer project data in this mode. A failed checks sidecar
+        # must not prevent the still-running agent from signing out.
+        return any(
+            c.get("name") == "agent" and not c["restartCount"] and "running" in c["state"]
+            for c in statuses
+        )
     return (
         status["phase"] == "Running"
         and len(statuses) == 2

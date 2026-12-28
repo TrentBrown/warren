@@ -6,8 +6,9 @@ import unittest
 from pathlib import Path
 
 import ledger
-import operator_session as op
 import wire
+
+import supervisor as op
 
 LIMITS = {"total": 2, "claude": 2, "codex": 1}
 CONFIG = {

@@ -9,10 +9,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import operator_session as op
 import wire
 from session_fixtures import LIMITS, SessionFixture, git
 
+import supervisor as op
 import workspace
 
 
@@ -157,7 +157,9 @@ class Sessions(SessionFixture):
         ):
             s.start()
         self.assertTrue(s.cluster.removed)
-        self.assertEqual(self.store.status(job)["state"], "account-check")
+        self.assertEqual(self.store.status(job)["state"], "failed")
+        self.assertTrue(self.store.status(job)["account_pending"])
+        self.assertFalse(self.store.get(job)["reserved"])
         with self.assertRaises(wire.Refused):
             self.store.result(job)
 

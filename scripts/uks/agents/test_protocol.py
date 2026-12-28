@@ -7,12 +7,12 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import operator_session as op
 import pod
 import wire
 from session_fixtures import CONFIG, UID, SessionFixture
 
 import server
+import supervisor as op
 
 
 class Protocol(SessionFixture):

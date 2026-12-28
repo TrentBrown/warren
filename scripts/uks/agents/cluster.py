@@ -70,7 +70,10 @@ class Cluster:
         return observed(self.get(), self.expected, self.uid)
 
     def exec_args(self, action, tty=False):
-        require(self.ready())
+        if action == "logout":
+            require(observed(self.get(), self.expected, self.uid, logout=True))
+        else:
+            require(self.ready())
         return [
             *self.command,
             "exec",
