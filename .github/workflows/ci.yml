@@ -146,5 +146,8 @@ jobs:
       - name: Exercise the private review image with a disposable CLI
         run: bash scripts/uks/review/smoke.sh
 
+      - name: Exercise both supervised agent CLIs offline
+        run: bash scripts/uks/agents/smoke.sh
+
       - name: Verify the restricted worker proxy without upstream access
         run: bash scripts/uks/egress/smoke.sh
