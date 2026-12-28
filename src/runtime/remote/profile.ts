@@ -6,17 +6,17 @@ import { z } from "zod";
 import {
 	certificate,
 	contractSchema,
-	interactiveStage,
 	ip,
 	relayWorkerContract,
+	sessionStage,
 } from "./worker-contract.ts";
 
 export {
 	contractSchema,
 	imageParent,
 	imageReference,
-	interactiveStage,
 	relayWorkerContract,
+	sessionStage,
 	type WorkerContract,
 } from "./worker-contract.ts";
 
@@ -64,7 +64,7 @@ function linkFor<T extends "read" | "worker">(access: T) {
 		})
 		.refine(
 			(v) =>
-				![v.apiIp, v.podIp, v.peer].includes(interactiveStage(v.contract)?.proxyIp ?? "") &&
+				![v.apiIp, v.podIp, v.peer].includes(sessionStage(v.contract)?.proxyIp ?? "") &&
 				transport.safeParse({
 					apiIp: v.apiIp,
 					callbackIp: v.contract.callbackIp,

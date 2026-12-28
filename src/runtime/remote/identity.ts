@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { V1Pod } from "@kubernetes/client-node";
 import { StateTransitionError, ValidationError } from "../../core/errors.ts";
 import { generateId, isId } from "../../core/ids.ts";
@@ -8,8 +9,8 @@ import { REMOTE_WORKER } from "../../db/repos/runs-remote.ts";
 import type { RunRow } from "../../db/schema.ts";
 import { createHmacRunTokenMinter, verifyRunScopedToken } from "../../runs/spawn/run-token.ts";
 import { podNameForRun } from "../k8s/pod-name.ts";
-import { branchFor, namespace } from "./pod.ts";
-import { type ActiveConfig, binding, interactiveStage } from "./profile.ts";
+import { branchFor, namespace, workerPod } from "./pod.ts";
+import { type ActiveConfig, binding, sessionStage } from "./profile.ts";
 import { basicReport } from "./relay/evidence.ts";
 import type { RelayGate } from "./relay/gate.ts";
 
@@ -55,16 +56,19 @@ export class WorkerIdentity {
 			return { row: prior, inserted: false };
 		}
 		gate?.reserve();
-		const interactive = "mode" in this.config && interactiveStage(this.config.contract);
+		const stage = "mode" in this.config ? sessionStage(this.config.contract) : undefined;
+		const review = stage && "packetSha256" in stage;
 		const row = await runs.create({
 			id: this.id,
-			agentName: interactive ? "warren-interactive" : "warren-synthetic",
+			agentName: review ? "warren-review" : stage ? "warren-interactive" : "warren-synthetic",
 			projectId: null,
 			workerId: REMOTE_WORKER,
 			trigger: "manual",
-			prompt: interactive
-				? "Interactive file task and disposable Kubernetes fixture"
-				: "Disposable Kubernetes fixture",
+			prompt: review
+				? "Read-only review and disposable Kubernetes fixture"
+				: stage
+					? "Interactive file task and disposable Kubernetes fixture"
+					: "Disposable Kubernetes fixture",
 			branch: branchFor(this.id),
 			baseCommit: this.config.contract.base,
 			renderedAgentJson: this.newDescriptor(),
@@ -156,9 +160,23 @@ export class WorkerIdentity {
 		const m = pod.metadata;
 		const d = descriptor(row);
 		const agent = pod.spec?.containers[0];
-		const stage = "mode" in this.config ? interactiveStage(this.config.contract) : undefined;
+		const stage = "mode" in this.config ? sessionStage(this.config.contract) : undefined;
 		const init = pod.spec?.initContainers;
-		if (
+		if (stage && "packetSha256" in stage) {
+			const expected = workerPod(this.config.contract, "").spec?.initContainers?.[1];
+			const {
+				terminationMessagePath = "/dev/termination-log",
+				terminationMessagePolicy = "File",
+				...actual
+			} = init?.[1] ?? {};
+			if (
+				init?.length !== 2 ||
+				terminationMessagePath !== "/dev/termination-log" ||
+				terminationMessagePolicy !== "File" ||
+				!isDeepStrictEqual(actual, expected)
+			)
+				throw new StateTransitionError("Review stage mismatch");
+		} else if (
 			stage &&
 			(init?.length !== 2 || init[1]?.name !== "interactive" || init[1].image !== stage.image)
 		)

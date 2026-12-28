@@ -5,7 +5,8 @@ import { createRepos } from "../../../src/db/repos/index.ts";
 import { withDb } from "../../../src/db/testing.ts";
 import { RunEventBroker } from "../../../src/runs/events.ts";
 import { LifecycleStreamBroker } from "../../../src/runs/lifecycle-stream.ts";
-import { scope, workerConfig } from "../../../src/runtime/remote/profile.ts";
+import { WorkerIdentity } from "../../../src/runtime/remote/identity.ts";
+import { scope, sessionStage, workerConfig } from "../../../src/runtime/remote/profile.ts";
 import { channel, listen } from "../../../src/runtime/remote/relay/channel.ts";
 import { workerOperations } from "../../../src/runtime/remote/relay/worker-api.ts";
 import { workerProxy } from "../../../src/runtime/remote/relay/worker-callback.ts";
@@ -21,6 +22,11 @@ test(
 );
 if (process.platform === "linux") {
 	test(
+		"bind a private review before the independent fixture receipt",
+		() => exercise("review"),
+		30000,
+	);
+	test(
 		"finish the interactive stage before the fixture and its authenticated receipt",
 		() => exercise("interactive"),
 		30000,
@@ -31,7 +37,16 @@ if (process.platform === "linux") {
 		30000,
 	);
 }
-async function exercise(mode: "original" | "interactive" | "failure") {
+function reviewProof(run: string, ...args: string[]) {
+	const proof = Bun.spawnSync(
+		["python3", "-IB", "scripts/uks/review/test_review.py", "relay", run, ...args],
+		{ timeout: 12000 },
+	);
+	expect(proof.exitCode).toBe(0);
+	expect(proof.stderr.length).toBe(0);
+	return proof.stdout.toString().trim();
+}
+async function exercise(mode: "original" | "interactive" | "failure" | "review") {
 	using f = hostFixture();
 	await using db = await withDb();
 	const fixture = await createGitFixture();
@@ -48,13 +63,22 @@ async function exercise(mode: "original" | "interactive" | "failure") {
 		callbackCa: tls.cert,
 		...(mode === "original"
 			? {}
-			: {
-					pullSecret: "worker-pull-a",
-					interactive: {
-						proxyIp: "10.0.0.10",
-						image: `example.invalid/warren-interactive@sha256:${"4".repeat(64)}`,
-					},
-				}),
+			: mode === "review"
+				? {
+						pullSecret: "worker-pull-a",
+						review: {
+							image: `example.invalid/warren-review@sha256:${"4".repeat(64)}`,
+							proxyIp: "10.0.0.10",
+							packetSha256: reviewProof(f.link.contract.runId),
+						},
+					}
+				: {
+						pullSecret: "worker-pull-a",
+						interactive: {
+							proxyIp: "10.0.0.10",
+							image: `example.invalid/warren-interactive@sha256:${"4".repeat(64)}`,
+						},
+					}),
 	};
 	const config = workerConfig(
 		{
@@ -121,12 +145,32 @@ async function exercise(mode: "original" | "interactive" | "failure") {
 		const spec = api.current;
 		if (!spec) throw Error("No Pod");
 		expect((await repos.runs.require(id)).agentName).toBe(
-			mode === "original" ? "warren-synthetic" : "warren-interactive",
+			mode === "original"
+				? "warren-synthetic"
+				: mode === "review"
+					? "warren-review"
+					: "warren-interactive",
 		);
 		expect(spec.spec?.initContainers?.length).toBe(mode === "original" ? 1 : 2);
+		if (mode === "review") {
+			const changed = structuredClone(spec);
+			const stage = changed.spec?.initContainers?.[1];
+			if (!stage) throw Error("Missing review");
+			stage.env = stage.env?.filter((e) => e.name !== "TASK_SHA256");
+			const identity = new WorkerIdentity(config);
+			const row = await repos.runs.require(id);
+			expect(() => identity.verifyPod(row, changed)).toThrow("Review stage mismatch");
+		}
 		const launch = () =>
 			pod.launch(spec, `https://127.0.0.1:${proxy.port}`, () => {
-				expect(spec.spec?.initContainers?.[1]?.image).toBe(contract.interactive?.image);
+				if (mode === "review") {
+					const digest = spec.spec?.initContainers?.[1]?.env?.find(
+						(e) => e.name === "TASK_SHA256",
+					)?.value;
+					if (!digest) throw Error("Missing review digest");
+					return reviewProof(id, digest) === "";
+				}
+				expect(spec.spec?.initContainers?.[1]?.image).toBe(sessionStage(config.contract)?.image);
 				const proof = Bun.spawnSync(
 					[
 						"python3",

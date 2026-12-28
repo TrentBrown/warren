@@ -37,7 +37,7 @@ export function workerPolicy(input: string) {
 				if (!spec || !("egress" in spec) || !spec.egress)
 					throw new Error("Missing worker network rule");
 				const egress = [...spec.egress];
-				if (c.interactive)
+				if (c.interactive || c.review)
 					egress.push({
 						// Match the dedicated namespace from egress/prepare.py and its run in one peer.
 						to: [peer(`warren-egress-${c.runId.slice(4)}`, run)],
