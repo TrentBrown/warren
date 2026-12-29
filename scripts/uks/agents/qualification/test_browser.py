@@ -17,6 +17,7 @@ from exercise import AFTER, BEFORE
 from ledger import Ledger
 from page import ACK, PAGE, fetch, packet, receive
 from qualify import fixture, main, qualify
+from remote_browser import RemoteBrowser
 from test_delivery import run
 from test_qualification import UID, reply
 from transport import forward
@@ -77,14 +78,14 @@ class PageTransport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             profile = root / "private"
-            browser = Path(sys.executable)
+            browser = root / "browser"
             argv = [
                 "qualify",
                 "--state",
                 tmp,
                 "--codex",
                 sys.executable,
-                "--local-browser",
+                "--browser-profile",
                 str(browser),
                 "--uks-profile",
                 str(profile),
@@ -95,27 +96,59 @@ class PageTransport(unittest.TestCase):
             def exercise(owner, *_):
                 assignments.append(owner.job)
                 self.assertTrue(owner.store.get(owner.job)["reserved"])
-                self.assertEqual(owner.driver.target.browser, browser)
+                self.assertIsInstance(owner.driver.target.browser, RemoteBrowser)
                 owner.driver.observe(AFTER)
+
+            def create(target, job):
+                target.job = job
+                target.uid = (
+                    UID[:-1] + "2" if isinstance(target, RemoteBrowser) else UID
+                )
+                return target.uid
+
+            def probe(target, body, unsettled):
+                self.assertEqual(body, AFTER)
+                unsettled.set()
+                raise Refused()
 
             mask = os.umask(0o077)
             self.addCleanup(os.umask, mask)
             with (
                 patch.object(sys, "argv", argv),
-                patch("uks.profile", return_value={}) as load,
+                patch(
+                    "uks.profile",
+                    side_effect=[
+                        {
+                            "image": "worker@a",
+                            "context": "x",
+                            "sha256": "abc",
+                            "verified": {},
+                        },
+                        {
+                            "image": "browser@b",
+                            "context": "x",
+                            "sha256": "abc",
+                            "verified": {},
+                        },
+                    ],
+                ) as load,
                 patch.object(UKS, "guard"),
-                patch.object(UKS, "create", return_value=UID),
-                patch.object(UKS, "identity", return_value=UID),
+                patch.object(UKS, "create", create),
+                patch.object(UKS, "identity", lambda k: k.uid),
                 patch.object(UKS, "remove", return_value=True) as remove,
                 patch("qualify.run_turn", side_effect=exercise),
-                patch("browser.run", return_value=Mock(returncode=2)) as launch,
+                patch.object(RemoteBrowser, "probe", probe),
+                patch("browser.run") as launch,
                 self.assertRaises(Refused),
             ):
                 main()
-            load.assert_called_once_with(profile)
-            launch.assert_called_once()
-            self.assertEqual(launch.call_args.kwargs["env"]["CHROME_BIN"], str(browser))
-            remove.assert_called_once_with(UID)
+            self.assertEqual(
+                [c.args[0] for c in load.call_args_list], [profile, browser]
+            )
+            launch.assert_not_called()
+            self.assertEqual(
+                [c.args[0] for c in remove.call_args_list], [UID, UID[:-1] + "2"]
+            )
             (repo,) = (entry for entry in root.iterdir() if (entry / ".git").exists())
             store = Ledger(root, "qualification", repo)
             self.addCleanup(store.db.close)

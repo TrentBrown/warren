@@ -112,12 +112,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--codex", type=Path, required=True)
-    parser.add_argument(
-        "--local-browser",
-        type=Path,
-        required=True,
-        help="Controller Chromium for both backends",
-    )
+    parser.add_argument("--local-browser", type=Path)
+    parser.add_argument("--local-executor", type=Path)
+    parser.add_argument("--browser-profile", type=Path)
     parser.add_argument("--uks-profile", type=Path)
     parser.add_argument(
         "--confirm-synthetic-release", action="store_true", required=True
@@ -132,18 +129,24 @@ def main():
         args.state.lstat().st_uid == os.getuid()
         and not args.state.lstat().st_mode & 0o077
     )
-    require(args.local_browser.is_absolute() and args.local_browser.is_file())
     if args.uks_profile:
-        from uks import UKS
+        from remote_browser import Pair
 
-        target = UKS(args.uks_profile, args.local_browser)
+        require(
+            args.browser_profile and not args.local_browser and not args.local_executor
+        )
+        target = Pair(args.uks_profile, args.browser_profile, args.state)
+    else:
+        require(not args.browser_profile)
+        for path in (args.local_browser, args.local_executor):
+            require(path and path.is_absolute() and path.is_file())
     repo = args.state / secrets.token_hex(12)
     base = fixture(repo)
     store = Ledger(args.state, "qualification", repo)
     print("Fixture", repo, flush=True)
     with socket_directory() as folder:
         if not args.uks_profile:
-            target = Local(Path(folder), args.codex, args.local_browser)
+            target = Local(Path(folder), args.local_executor, args.local_browser)
 
         def confirm(step, job, proof):
             return (
@@ -156,6 +159,7 @@ def main():
         if args.uks_profile:
             data["operator_checks"] = target.p["verified"]
             data["image"] = target.p["image"]
+            data["browser"] = target.receipt()
         print(json.dumps(dict(mode="uks" if args.uks_profile else "local", **data)))
 
 

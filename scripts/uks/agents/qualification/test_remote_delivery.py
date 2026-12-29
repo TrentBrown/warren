@@ -1,0 +1,92 @@
+"""Exercise both remote observations and their teardown through the ledger."""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+from exercise import AFTER
+from ledger import Ledger
+from qualify import fixture, qualify
+from remote_browser import Pair
+from test_delivery import run
+from test_pair import OTHER
+from test_qualification import UID, reply
+from uks import UKS
+from wire import Refused
+
+from workspace import Workspace
+
+
+class RemoteDelivery(unittest.TestCase):
+    def attempt(self, fault):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        state = Path(tmp.name)
+        repo = state / "repo"
+        base = fixture(repo)
+        store = Ledger(state, "qualification", repo)
+        self.addCleanup(store.db.close)
+        common = {"context": "example", "sha256": "hash", "verified": {}}
+        profiles = [dict(common, image="a@a"), dict(common, image="b@b")]
+        with patch("uks.profile", side_effect=profiles), patch.object(UKS, "guard"):
+            pair = Pair(None, None, state)
+        order = []
+
+        def create(target, job):
+            target.job = job
+            target.uid = UID if target is pair.worker else OTHER
+            return target.uid
+
+        def exercise(owner, *_):
+            owner.driver.observe(AFTER)
+            return run(owner)
+
+        def remove(target, uid):
+            self.assertEqual(target.uid, uid)
+            order.append(uid)
+            return fault != uid
+
+        def invoke(*args):
+            self.assertEqual(args[-2:], ("observe", OTHER))
+            order.append("probe")
+            uid = UID if fault == "stale" and len(order) == 2 else OTHER
+            code = (
+                "import sys; data=sys.stdin.buffer.read(); "
+                f"assert data[32:]=={AFTER!r}; "
+                f"sys.stdout.buffer.write(data[:32]+{uid.encode()!r}+b'\\nPASS\\n')"
+            )
+            return [sys.executable, "-IB", "-c", code]
+
+        pair.worker.command = Mock(return_value=reply(AFTER))
+        pair.browser.args = invoke
+        with (
+            patch.object(UKS, "create", create),
+            patch.object(UKS, "identity", lambda pod: pod.uid),
+            patch.object(UKS, "remove", remove),
+            patch("qualify.run_turn", side_effect=exercise),
+            patch("transport.browse", side_effect=AssertionError("local fallback")),
+        ):
+            if fault:
+                with self.assertRaises(Refused):
+                    qualify(store, base, pair, None, lambda *_: True)
+            else:
+                result = qualify(store, base, pair, None, lambda *_: True)
+                self.assertEqual(result["events"][-2:], ["removed", "delivered"])
+        self.assertEqual(order, ["probe", "probe", UID, OTHER])
+        receipt = state / f"{pair.worker.job}.browser-created.json"
+        self.assertEqual(json.loads(receipt.read_text()), pair.receipt())
+        row = store.get(pair.worker.job)
+        refs = Workspace(row).git("for-each-ref", "refs/heads/warren/")
+        self.assertEqual(bool(refs), not fault)
+        if fault == "stale":
+            self.assertTrue(row["reserved"])
+
+    def test_only_matching_proof_and_two_clean_exits_deliver(self):
+        for fault in (None, "stale", UID, OTHER):
+            with self.subTest(fault=fault):
+                self.attempt(fault)

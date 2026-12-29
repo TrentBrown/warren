@@ -1,4 +1,4 @@
-"""Controller-only sandbox for the fixed browser. Inherit no network channels."""
+"""Disposable sandbox for the fixed browser. Inherit no network channels."""
 
 import ctypes as c
 import errno

@@ -40,14 +40,14 @@ def smoke(binary, folder):
     entry = shlex.join(ENTRY)
     check = f"""
 test "$(id -u):$(id -g)" = "1000:1000"
-{run} || exit 1
 cd /opt
+{run} || exit 1
 /usr/bin/python3 -B -c 'import page'
 {entry} stop smoke
 {entry} wait smoke
 """
     command = [
-        *box(binary),
+        *box(binary, executor=True),
         "--uid",
         "1000",
         "--gid",

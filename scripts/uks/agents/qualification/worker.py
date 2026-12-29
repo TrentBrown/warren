@@ -1,7 +1,9 @@
 """Fixed worker entry points. One framed stream carries executor traffic and a page."""
 
+import hashlib
 import os
 import select
+import shutil
 import signal
 import socket
 import stat
@@ -77,6 +79,21 @@ def relay(sock, listener, uid):
             pending.close()
 
 
+def executor():
+    path = shutil.which("codex-exec-server")
+    require(path and Path(path).is_absolute())
+    with open(path, "rb") as source:
+        require(
+            hashlib.file_digest(source, "sha256").hexdigest()
+            == "d4415cb2ac986feed65ce3eb7afdb17200b611e708f938f4911812212e466c9d"
+        )
+    require(
+        sp.check_output([path, "--version"], timeout=5).strip()
+        == b"codex-exec-server 0.177.1"
+    )
+    return path
+
+
 def serve(uid):
     print("READY", uid, flush=True)
     expected = encode(files(BEFORE))
@@ -86,14 +103,9 @@ def serve(uid):
     MARKER.write_text(uid)
     digest = sys.stdin.buffer.read(32)
     require(len(digest) == 32)
-    require(
-        sp.check_output(["codex", "--version"], timeout=5).strip()
-        == b"codex-cli 0.177.1"
-    )
     with sp.Popen(
         [
-            "codex",
-            "exec-server",
+            executor(),
             "--listen",
             "ws://127.0.0.1:18801",
             "--ws-auth",

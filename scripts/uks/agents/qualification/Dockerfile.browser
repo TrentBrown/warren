@@ -1,0 +1,10 @@
+# Dedicated private browser base. No project files or Codex credentials.
+ARG QUALIFIED_BROWSER_BASE
+FROM ${QUALIFIED_BROWSER_BASE}
+WORKDIR /opt
+COPY --chmod=0444 browser.py observer.py probe.cjs exercise.py wire.py /opt/
+COPY --chmod=0444 browser_worker.py /opt/worker.py
+USER 1000:1000
+RUN test -x "$CHROME_BIN" && \
+    node -e 'require("playwright-core")' && \
+    /usr/bin/python3 -B -c 'import worker, ctypes; ctypes.CDLL("libseccomp.so.2")'

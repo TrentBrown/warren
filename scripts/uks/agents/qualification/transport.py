@@ -13,6 +13,7 @@ from cluster import timeout
 from codex_controller import Checked, Removal
 from exercise import AFTER, BEFORE, files
 from page import ACK, DATA, PAGE, packet, receive
+from remote_browser import RemoteBrowser
 from wire import Refused, decode, require, unframe
 
 from workspace import Workspace
@@ -69,7 +70,7 @@ def forward(listener, process, broken, driver, uid):
                             client.sendall(data)
                     budget -= len(data)
                     require(budget > 0)
-    except (OSError, ValueError, Refused, sp.TimeoutExpired):
+    except (OSError, ValueError, Refused, sp.SubprocessError):
         driver.observed.clear()
         return
     finally:
@@ -97,7 +98,11 @@ class Driver:
         self.observed = threading.Event()
 
     def observe(self, body):
-        browse(self.target.browser, body, self.unsettled)
+        observer = self.target.browser
+        if isinstance(observer, RemoteBrowser):
+            observer.probe(body, self.unsettled)
+        else:
+            browse(observer, body, self.unsettled)
 
     def provision(self, job, payload):
         require(self.job is None and decode(payload) == files(BEFORE))
@@ -143,7 +148,7 @@ class Driver:
                 thread.join(3)
                 if thread.is_alive():
                     p.kill()
-                    thread.join(28)
+                    thread.join(72)
                 require(not thread.is_alive())
                 self.forwarding.clear()
                 require(p.wait(timeout=5) == 0)
