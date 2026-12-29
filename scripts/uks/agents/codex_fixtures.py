@@ -55,7 +55,12 @@ def open_thread(owner, client="t3"):
     selected = [dict(environmentId=conn.uid, cwd=CWD)]
     if not known:
         assert frame["params"]["environments"] == selected
-    thread = dict(id=known or owner.job, environments=[] if known else selected)
+    thread = dict(
+        id=known or owner.job,
+        cwd=CWD,
+        status=dict(type="idle"),
+        environments=[] if known else selected,
+    )
     conn.response(dict(id=1, result=dict(thread=thread)))
     return conn
 
@@ -65,7 +70,7 @@ def turn(c, name="one"):
     rid = len(c.used) + 20
     msg = c.request(dict(id=rid, method="turn/start", params=params))
     assert msg["params"]["environments"] == [dict(environmentId=c.uid, cwd=CWD)]
-    c.response(dict(id=rid, result={"turn": {"id": name}}))
+    c.response(dict(id=rid, result={"turn": {"id": name, "status": "inProgress"}}))
 
 
 def complete(c, status="completed"):

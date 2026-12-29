@@ -100,12 +100,22 @@ class Connection:
 
     def response(self, frame):
         """Process the matched success response before forwarding it to the client."""
+        try:
+            return self._response(frame)
+        except Exception:
+            # A second response must never rehabilitate a failed dispatch.
+            self.transport_lost()
+            raise
+
+    def _response(self, frame):
         require(self.pending and request_id(frame["id"]) == self.pending[0])
         require("error" not in frame and "method" not in frame)
         method = self.pending[1]
         if method == TURN:
             self.verify("sending")
-            tid = opaque(frame["result"]["turn"]["id"])
+            turn = frame["result"]["turn"]
+            require(turn.get("status") == "inProgress" and turn.get("error") is None)
+            tid = opaque(turn["id"])
             with self.owner.store.transaction():
                 inserted = self.owner.store.db.execute(
                     "INSERT OR IGNORE INTO codex_turns(job,turn) VALUES(?,?)", (self.owner.job, tid)
@@ -122,15 +132,17 @@ class Connection:
 
     def _thread(self, method, thread):
         known = self.verify("idle" if method == READ else "opening")
+        require(thread.get("status") == {"type": "idle"} and thread.get("cwd") == CWD)
+        require(thread.get("error") is None)
         tid = opaque(thread["id"])
         if method != START:
             require(tid == known)
-        if method == READ:
-            return
         choices = thread.get("environments")
         if choices is not None and choices != [] or method == START:
             require(type(choices) is list and len(choices) == 1)
             require(choices[0]["environmentId"] == self.uid and choices[0]["cwd"] == CWD)
+        if method == READ:
+            return
         with self.owner.store.transaction():
             self.owner.store.db.execute(
                 "UPDATE codex_bindings SET thread=? WHERE job=?", (tid, self.owner.job)

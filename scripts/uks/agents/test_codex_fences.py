@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from codex_controller import own, request
 from codex_fixtures import CAPS, Project, Worker, approval, complete, open_thread, turn
-from codex_protocol import APPROVAL
+from codex_protocol import APPROVAL, CWD
 from wire import Refused
 
 
@@ -64,6 +64,46 @@ class Fences(Project):
             with self.assertRaises(Refused):
                 owner.deliver(lambda *_: True)
             owner.reconcile()
+
+    def test_busy_resume(self):
+        with self.owner() as owner:
+            self.prepare(owner)
+            c = owner.attach("direct")
+            tid = owner.binding()["thread"]
+            c.request(dict(id=1, method="thread/resume", params=dict(threadId=tid, cwd=CWD)))
+            for status in ["active", "idle"]:
+                thread = dict(id=tid, cwd=CWD, environments=[], status=dict(type=status))
+                with self.assertRaises(Refused):
+                    c.response(dict(id=1, result=dict(thread=thread)))
+            with self.assertRaises(Refused):
+                turn(c, "two")
+        with self.owner() as owner:
+            with self.assertRaises(Refused):
+                owner.attach("direct")
+            owner.reconcile()
+
+    def test_failed_start_cannot_complete(self):
+        for index, status in enumerate(
+            [dict(status="failed"), dict(status="inProgress", error={}), {}]
+        ):
+            job = request(self.store, "job" + str(index), self.base)
+            with own(self.store, job, self.worker) as owner:
+                owner.start(CAPS)
+                c = open_thread(owner)
+                args = dict(threadId=c.thread, input=[dict(type="text", text="test")])
+                c.request(dict(id=2, method="turn/start", params=args))
+                for flags in [status, dict(status="inProgress")]:
+                    with self.assertRaises(Refused):
+                        c.response(dict(id=2, result=dict(turn=dict(id="bad", **flags))))
+                with self.assertRaises(Refused):
+                    c.completed(
+                        dict(
+                            method="turn/completed",
+                            params=dict(threadId=c.thread, turn=dict(id="bad", status="completed")),
+                        )
+                    )
+                self.assertEqual(owner.binding()["stage"], "interrupted")
+                owner.reconcile()
 
     def test_transport_loss(self):
         for mode in ["loss", "detach"]:

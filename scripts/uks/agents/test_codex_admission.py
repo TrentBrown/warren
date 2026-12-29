@@ -3,6 +3,7 @@
 import sys
 import threading
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -53,6 +54,23 @@ class Admission(Project):
         self.assertFalse(
             self.store.db.execute("SELECT 1 FROM codex_history WHERE job=?", (manual,)).fetchone()
         )
+
+    def test_lost_finish_reply(self):
+        finish = self.store.finish
+
+        def crash(*args):
+            finish(*args)
+            raise InterruptedError
+
+        with own(self.store, self.job_id, self.worker) as owner:
+            self.prepare(owner)
+            with patch.object(self.store, "finish", crash), self.assertRaises(InterruptedError):
+                owner.deliver(lambda *_: True)
+        with self.fresh() as db:
+            self.assertEqual(db.result(self.job_id)["base"], self.base)
+        events = [e["event"] for e in replay(self.root, "first", self.repo, self.job_id)]
+        self.assertEqual(events[-1], "delivered")
+        self.assertEqual(events.count("delivered"), 1)
 
     def test_no_worker(self):
         def refused(job, snapshot):

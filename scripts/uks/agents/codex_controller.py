@@ -152,7 +152,6 @@ class Controller:
         self.store.finish(self.job, result, pending)
         row = self.store.get(self.job)
         require(row["state"] in FINAL)
-        self.event("delivered" if row["state"] == "complete" else row["state"])
 
     def deliver(self, confirm):
         require(self.active is None and self.binding()["thread"])

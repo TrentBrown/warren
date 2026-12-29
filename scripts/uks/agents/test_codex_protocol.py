@@ -64,7 +64,11 @@ class Clients(Project):
                 id=12, method="thread/read", params=dict(threadId=d.thread, includeTurns=True)
             )
             self.assertEqual(d.request(frame), frame)
-            d.response(dict(id=12, result=dict(thread=dict(id=d.thread))))
+            d.response(
+                dict(
+                    id=12, result=dict(thread=dict(id=d.thread, cwd=CWD, status=dict(type="idle")))
+                )
+            )
             for i in range(38):
                 turn(d, str(i))
                 complete(d)
@@ -130,7 +134,14 @@ class Clients(Project):
                 msg["params"], dict(cwd=CWD, environments=[dict(cwd=CWD, environmentId=c.uid)])
             )
             with self.assertRaises(Refused):
-                c.response(dict(id=1, result=dict(thread=dict(id="id", environments=[]))))
+                c.response(
+                    dict(
+                        id=1,
+                        result=dict(
+                            thread=dict(id="id", cwd=CWD, status=dict(type="idle"), environments=[])
+                        ),
+                    )
+                )
 
 
 if __name__ == "__main__":
