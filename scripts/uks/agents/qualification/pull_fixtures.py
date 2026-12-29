@@ -62,10 +62,17 @@ class Pods:
 
     def delete(self, uid):
         require(self.obj["metadata"]["uid"] == uid)
+        name = self.obj["metadata"]["name"]
         self.calls.append("delete")
         self.obj = None
         return json.dumps(
-            {"kind": "Status", "status": "Success", "details": {"uid": uid}}
+            {
+                "kind": "Status",
+                "apiVersion": "v1",
+                "metadata": {},
+                "status": "Success",
+                "details": {"name": name, "kind": "pods", "uid": uid},
+            }
         ).encode()
 
 

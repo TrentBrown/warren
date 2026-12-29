@@ -8,9 +8,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
+from observations import Observations, deletion_status
+from pull_admission import pull_manifest
 from pull_fixtures import PullCase
 from qualification_profile import DEFAULTS
 from test_uks_lifecycle import terminal
+from test_uks_profile import IMAGE, JOB, UID
+from wire import Refused
 
 
 class PullRecords(PullCase):
@@ -55,6 +59,29 @@ class PullRecords(PullCase):
         self.assertIsNone(self.owner.uid())
         self.assertIsNotNone(current())
 
+    def bad_status(self, details):
+        delete = self.pods.delete
+
+        def changed(uid):
+            reply = json.loads(delete(uid))
+            reply["details"] = details
+            return json.dumps(reply).encode()
+
+        self.pods.delete = changed
+        self.blocked()
+        self.assertTrue(self.worker.observed.conflict)
+        self.assertIsNone(self.pods.current())
+        self.assertIsNone(self.owner.uid())
+
+    def test_foreign_status_no_uid(self):
+        self.bad_status({"kind": "pods", "name": "other"})
+
+    def test_foreign_status_correct_uid(self):
+        self.bad_status({"uid": UID, "kind": "pods", "name": "other"})
+
+    def test_malformed_status(self):
+        self.bad_status(None)
+
     def test_delete_old_label(self):
         self.bad_delete(
             lambda obj: obj["metadata"].update(
@@ -77,6 +104,47 @@ class PullRecords(PullCase):
 
     def test_delete_old_annotation(self):
         self.bad_delete(lambda obj: obj["metadata"].update(annotations={"other": "x"}))
+
+
+class LabReceipts(unittest.TestCase):
+    def pending(self):
+        pod = pull_manifest(JOB, IMAGE)
+        actual = copy.deepcopy(pod)
+        actual["metadata"].update(uid=UID, generation=1)
+        actual["status"] = {"phase": "Pending"}
+        return pod, actual
+
+    def test_preassigned_creation(self):
+        pod, actual = self.pending()
+        actual["spec"]["nodeName"] = "unexpected"
+        with self.assertRaises(Refused):
+            Observations().created(actual, pod, UID)
+
+    def test_other_deleted_pod(self):
+        pod, actual = self.pending()
+        observations = Observations()
+        self.assertEqual(observations.created(actual, pod, UID), "pending")
+        actual["metadata"]["uid"] = "different"
+        with self.assertRaises(Refused):
+            observations.deleted(actual, pod, UID, "pending", receipt=True)
+
+    def test_other_deleted_secret(self):
+        reply = {
+            "kind": "Status",
+            "apiVersion": "v1",
+            "metadata": {},
+            "status": "Success",
+            "details": {"name": "pull", "kind": "secrets", "uid": UID},
+        }
+        deletion_status(reply, "secrets", "pull", UID)
+        for key in ("uid", "name", "kind"):
+            with self.assertRaises(Refused):
+                deletion_status(
+                    reply | {"details": reply["details"] | {key: "other"}},
+                    "secrets",
+                    "pull",
+                    UID,
+                )
 
 
 if __name__ == "__main__":

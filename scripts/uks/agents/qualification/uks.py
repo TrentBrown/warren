@@ -102,10 +102,8 @@ class UKS:
     def identity(self):
         self.guard()
         if self.admission is not None:
-            # Scheduler binding belongs to a later GET, never the create reply.
-            require("nodeName" not in self.admission["spec"])
             require(
-                self.observed.observe(self.admission, self.expected, self.uid)
+                self.observed.created(self.admission, self.expected, self.uid)
                 in ("pending", "ready")
             )
             with timeout(120):
@@ -125,14 +123,7 @@ class UKS:
 
     def confirm_deletion(self, raw, state, *, receipt=False):
         observed = self.pod_reply(raw)
-        if receipt and observed.get("kind") == "Status":
-            require(observed["status"] == "Success")
-            require((observed.get("details") or {}).get("uid", self.uid) == self.uid)
-            return
-        require(
-            self.observed.observe(observed, self.expected, self.uid, deleting=True)
-            == state
-        )
+        self.observed.deleted(observed, self.expected, self.uid, state, receipt=receipt)
 
     def remove(self, uid):
         # A rejected or incomplete admission is an operator recovery case.

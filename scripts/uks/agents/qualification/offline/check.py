@@ -9,11 +9,14 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(BASE), str(BASE.parent), str(BASE / "offline")]
+import re
+
+from lab_requests import denied, request, wait_deny
 from mutations import exec_path, invalid_pods
-from observations import Observations
-from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, pull_manifest
-from pull_owner import synthetic_secret
-from qualification_profile import ENTRY
+from observations import Observations, deletion_status
+from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, UID, pull_manifest
+from pull_owner import encoded, synthetic_secret
+from qualification_profile import DEFAULTS, ENTRY, same_json
 from test_uks_profile import IMAGE, JOB
 from wire import require
 
@@ -85,32 +88,23 @@ def main():
     test_api()
 
 
-def request(method, path, user, body=None):
-    import http.client
-    import ssl
-
-    context = ssl.create_default_context(cafile="lab.crt")
-    context.load_cert_chain("client.crt", "client.key")
-    client = http.client.HTTPSConnection("127.0.0.1", 6443, context=context, timeout=5)
-    try:
-        client.request(
-            method,
-            "/api/v1/namespaces/" + NS + "/" + path,
-            json.dumps(body).encode() if body else None,
-            {"Impersonate-User": user, "Content-Type": "application/json"},
+def check_secret():
+    # Kubernetes CEL sees base64 text. Test exactly at and one byte over.
+    body = synthetic_secret(JOB)
+    for extra in (1, 0):
+        body["data"][".dockerconfigjson"] = encoded(
+            b"{}".ljust(MAX_ENCODED // 4 * 3 + extra)
         )
-        res = client.getresponse()
-        return res.status, json.loads(res.read())
-    finally:
-        client.close()
-
-
-def denied(result, rule):
-    code, data = result
-    require(
-        code in (403, 422) and f"ValidatingAdmissionPolicy '{rule}'" in data["message"],
-        f"Expected {rule}, got {code} {data.get('message', '')[:360]}",
-    )
+        code, data = request("POST", "secrets", OWNER, body)
+        if extra:
+            denied((code, data), "fixture-pull")
+    require(code == 201)
+    meta = data["metadata"].copy()
+    require(re.fullmatch(UID, meta.pop("uid")))
+    for field in ("resourceVersion", "creationTimestamp", "managedFields"):
+        meta.pop(field, None)
+    require(same_json(body, data | {"metadata": meta}))
+    return data
 
 
 def test_api():
@@ -120,33 +114,13 @@ def test_api():
         ("pods", DRIVER, pod, "fixture-worker"),
         ("secrets", OWNER, synthetic_secret(JOB), "fixture-pull"),
     ]:
-        for _ in range(50):
-            result = request("POST", path + "?dryRun=All", user, body)
-            if result[0] != 201:
-                denied(result, rule)
-                break
-            time.sleep(0.2)
-        else:
-            raise RuntimeError("Missing admission denial")
+        wait_deny(path + "?dryRun=All", user, body, rule)
     for bad in [
         synthetic_secret(JOB) | {"immutable": False},
         synthetic_secret("other"),
     ]:
         denied(request("POST", "secrets", OWNER, bad), "fixture-pull")
-    # The API exposes base64 text to CEL for this map. Use valid JSON at
-    # the exact limit, then one decoded byte above it.
-    from pull_owner import encoded
-
-    s = synthetic_secret(JOB)
-    for extra in (1, 0):
-        s["data"][".dockerconfigjson"] = encoded(
-            b"{}".ljust(MAX_ENCODED // 4 * 3 + extra)
-        )
-        code, data = request("POST", "secrets", OWNER, s)
-        if extra:
-            denied((code, data), "fixture-pull")
-    s = data
-    require(code == 201)
+    s = check_secret()
     for path in ("secrets", "secrets/" + PULL_NAME):
         require(request("GET", path, DRIVER)[0] == 403)
     require(request("POST", "pods", OWNER, pod)[0] == 403)
@@ -155,8 +129,12 @@ def test_api():
     code, actual = request("POST", "pods", DRIVER, pod)
     require(code == 201)
     uid = actual["metadata"]["uid"]
-    require(Observations().observe(actual, pod, uid) == "pending")
+    require(re.fullmatch(UID, uid))
+    observations = Observations()
+    require(observations.created(actual, pod, uid) == "pending")
+    require(same_json(actual["spec"], pod["spec"] | DEFAULTS))
     print("Rejected Pod mutations", count, "and accepted defaulted Pod")
+    wait_deny(exec_path(["probe"]), DRIVER, None, "fixture-exec")
     denied(request("POST", exec_path(["other"]), DRIVER), "fixture-exec")
     for action in ("serve", "check", "stop"):
         code, data = request("POST", exec_path([*ENTRY, action, uid]), DRIVER)
@@ -174,7 +152,14 @@ def test_api():
             "fixture-worker" if user == DRIVER else "fixture-pull",
         )
         options["preconditions"] = {"uid": item["metadata"]["uid"]}
-        require(request("DELETE", path, user, options)[0] == 200)
+        code, reply = request("DELETE", path, user, options)
+        require(code == 200)
+        if user == DRIVER:
+            observations.deleted(reply, pod, uid, "pending", receipt=True)
+            if reply["kind"] == "Pod":
+                require(same_json(reply["spec"], actual["spec"]))
+        else:
+            deletion_status(reply, "secrets", PULL_NAME, s["metadata"]["uid"])
         require(not kubectl("get", path, "--ignore-not-found", "-n", NS, "-oname"))
     print("PASS native admission, RBAC, exec admission and UID removal")
 

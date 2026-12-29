@@ -6,6 +6,22 @@ from qualification_profile import same_json, validate
 from wire import require
 
 
+def deletion_status(reply, resource, name, uid):
+    """A Status is evidence only for the exact core object being removed."""
+    require(
+        same_json(
+            reply,
+            {
+                "kind": "Status",
+                "apiVersion": "v1",
+                "metadata": {},
+                "status": "Success",
+                "details": {"name": name, "kind": resource, "uid": uid},
+            },
+        )
+    )
+
+
 class Observations:
     def __init__(self):
         self.node = None
@@ -14,6 +30,34 @@ class Observations:
         self.terminal = None
         self.deletion = None
         self.conflict = False
+
+    def created(self, pod, expected, uid):
+        # Only subsequent observations may contain a scheduler binding.
+        require("nodeName" not in pod["spec"])
+        return self.observe(pod, expected, uid)
+
+    def deleted(self, reply, expected, uid, state, *, receipt):
+        if receipt and reply.get("kind") == "Status":
+            require(not self.conflict)
+            self.conflict = True
+            if "imagePullSecrets" in expected["spec"]:
+                deletion_status(reply, "pods", expected["metadata"]["name"], uid)
+            else:
+                # Older transports can omit details. Never accept a
+                # contradictory identity when the server provides one.
+                require(reply["status"] == "Success")
+                details = reply.get("details", {})
+                require(isinstance(details, dict))
+                for key, value in {
+                    "uid": uid,
+                    "name": expected["metadata"]["name"],
+                    "kind": "pods",
+                    "group": "",
+                }.items():
+                    require(details.get(key, value) == value)
+            self.conflict = False
+            return
+        require(self.observe(reply, expected, uid, deleting=True) == state)
 
     def observe(self, pod, expected, uid, *, deleting=False):
         require(not self.conflict)
