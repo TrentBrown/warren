@@ -1,0 +1,18 @@
+import { expect, test } from "bun:test";
+
+if (process.platform === "linux") {
+	for (const suite of [
+		"test_codex_fences",
+		"test_codex_admission",
+		"test_codex_protocol",
+		"test_codex_lifecycle",
+	]) {
+		test(`Warren Codex controller: ${suite}`, () => {
+			const result = Bun.spawnSync(["python3", "-IB", `scripts/uks/agents/${suite}.py`], {
+				timeout: 25000,
+			});
+			if (result.exitCode !== 0) throw Error(result.stderr.toString());
+			expect(result.stderr.toString()).toContain("OK");
+		}, 30000);
+	}
+}
