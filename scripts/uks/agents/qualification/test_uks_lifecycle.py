@@ -15,6 +15,17 @@ from test_uks_profile import IMAGE, JOB, POLICY, UID, pod
 from uks import UKS
 from wire import Refused
 
+RECEIPT = b'{"kind":"Status","status":"Success"}'
+
+
+def terminal(exit_code=0):
+    data = pod()
+    data["status"]["phase"] = "Failed" if exit_code else "Succeeded"
+    data["status"]["containerStatuses"][0]["state"] = {
+        "terminated": {"exitCode": exit_code}
+    }
+    return data
+
 
 class Lifecycle(unittest.TestCase):
     def cluster(self):
@@ -33,7 +44,7 @@ class Lifecycle(unittest.TestCase):
         actual["status"]["containerStatuses"][0]["state"] = {
             "terminated": {"exitCode": 0}
         }
-        k.api.side_effect = [json.dumps(actual).encode()] * 2 + [b"{}", b""]
+        k.api.side_effect = [json.dumps(actual).encode()] * 2 + [RECEIPT, b""]
         self.assertTrue(k.remove(UID))
         calls = k.api.call_args_list
         self.assertEqual(
@@ -50,7 +61,7 @@ class Lifecycle(unittest.TestCase):
             actual["status"]["containerStatuses"][0]["state"] = {
                 "terminated": {"exitCode": code}
             }
-            k.api.side_effect = [json.dumps(actual).encode()] * 2 + [b"{}", b""]
+            k.api.side_effect = [json.dumps(actual).encode()] * 2 + [RECEIPT, b""]
             self.assertFalse(k.remove(UID))
             self.assertEqual(k.api.call_args_list[2].args[0], "delete")
 
@@ -86,6 +97,7 @@ class Lifecycle(unittest.TestCase):
                 self.assertEqual(actual["status"]["phase"], "Succeeded")
                 self.assertEqual(body["preconditions"], {"uid": UID})
                 actual.clear()
+                return RECEIPT
             return json.dumps(actual).encode() if actual else b""
 
         def stop(args, **kwargs):
@@ -114,7 +126,44 @@ class Lifecycle(unittest.TestCase):
         k.admission = pod()
         with self.assertRaises(Refused):
             k.identity()
+        with self.assertRaises(Refused):
+            k.remove(UID)
+        with self.assertRaises(Refused):
+            k.command("stop")
         k.api.assert_not_called()
+
+    def test_conflicting_terminal_observations(self):
+        success = json.dumps(terminal()).encode()
+        failed = json.dumps(terminal(1)).encode()
+        for pair in ((failed, success), (success, failed)):
+            k = self.cluster()
+            k.api.side_effect = pair
+            with self.assertRaises(Refused):
+                k.remove(UID)
+
+    def test_deleting_observations(self):
+        good = json.dumps(terminal()).encode()
+        for fault in ("phase", "restart", "generation", "shape", None):
+            record = terminal(int(fault == "phase"))
+            record["metadata"]["deletionTimestamp"] = "2026-01-01T00:00:00Z"
+            if fault == "restart":
+                record["status"]["containerStatuses"][0]["restartCount"] = 1
+            if fault == "generation":
+                record["metadata"]["generation"] = 2
+            if fault == "shape":
+                record["spec"]["hostPID"] = True
+            for response in (
+                [RECEIPT, json.dumps(record).encode()],
+                [json.dumps(record).encode()],
+            ):
+                k = self.cluster()
+                k.api.side_effect = [good, good, *response, b""]
+                if fault:
+                    with self.assertRaises(Refused):
+                        k.remove(UID)
+                else:
+                    with patch("uks.time.sleep"):
+                        self.assertTrue(k.remove(UID))
 
     def test_guard_changed(self):
         k = self.cluster()

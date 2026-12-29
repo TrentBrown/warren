@@ -87,7 +87,10 @@ class UKS:
         if self.admission is not None:
             # Scheduler binding belongs to a later GET, never the create reply.
             require("nodeName" not in self.admission["spec"])
-            validate(self.admission, self.expected, self.uid)
+            require(
+                validate(self.admission, self.expected, self.uid)
+                in ("pending", "ready")
+            )
             with timeout(120):
                 while (status := self.state()) != "ready":
                     require(status == "pending")
@@ -98,18 +101,28 @@ class UKS:
 
     def command(self, action):
         require(action in ("serve", "check", "stop"))
-        if action != "stop":
-            self.identity()
-        else:
-            require(self.state() == "ready")
+        self.identity()
         return self.args(
             "exec", "-i", self.job, "-c", "executor", "--", *ENTRY, action, self.uid
         )
 
+    def confirm_deletion(self, raw, state, *, receipt=False):
+        observed = json.loads(raw)
+        if receipt and observed.get("kind") == "Status":
+            require(observed["status"] == "Success")
+            require((observed.get("details") or {}).get("uid", self.uid) == self.uid)
+            return
+        require(observed["kind"] == "Pod")
+        # A deletion timestamp is now expected. All other constraints still apply.
+        observed["metadata"].pop("deletionTimestamp", None)
+        require(validate(observed, self.expected, self.uid) == state)
+
     def remove(self, uid):
-        require(self.uid and self.uid == uid)
+        # A rejected or incomplete admission is an operator recovery case.
+        require(self.uid and self.uid == uid and self.admission is None)
         with timeout(100):
-            if self.state() == "ready":
+            first = self.state()
+            if first == "ready":
                 sp.run(
                     self.command("stop"),
                     env=ENV,
@@ -119,15 +132,20 @@ class UKS:
                     stdout=sp.DEVNULL,
                     stderr=sp.DEVNULL,
                 )
-            while (state := self.state()) not in ("succeeded", "failed"):
+            require(first in ("ready", "pending", "succeeded", "failed"))
+            state = self.state()
+            if first in ("succeeded", "failed"):
+                require(first == state)
+            while state not in ("succeeded", "failed"):
                 require(state in ("ready", "pending"))
                 time.sleep(1)
+                state = self.state()
             options = {
                 "kind": "DeleteOptions",
                 "apiVersion": "v1",
                 "preconditions": {"uid": uid},
             }
-            self.api(
+            receipt = self.api(
                 "delete",
                 "--raw",
                 f"/api/v1/namespaces/{NS}/pods/{self.job}",
@@ -135,6 +153,7 @@ class UKS:
                 "-",
                 body=options,
             )
+            self.confirm_deletion(receipt, state, receipt=True)
             # A terminating or replaced record is not proof of absence.
             while True:
                 raw = self.api(
@@ -142,5 +161,5 @@ class UKS:
                 )
                 if not raw.strip():
                     return state == "succeeded"
-                require(json.loads(raw)["metadata"]["uid"] == uid)
+                self.confirm_deletion(raw, state)
                 time.sleep(1)
