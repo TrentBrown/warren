@@ -22,12 +22,12 @@ def restrict_network():
     rule = c.c_void_p(lib.seccomp_init(0x7FFF0000))  # SCMP_ACT_ALLOW
     require(rule.value)
     try:
-        for name in (b"connect", b"bind", b"listen", b"io_uring_setup"):
+        for name in (b"connect", b"bind", b"listen", b"io_uring_setup", b"socket"):
             nr = lib.seccomp_syscall_resolve_name(name)
             require(nr >= 0)
             require(lib.seccomp_rule_add(rule, 0x50000 | errno.EPERM, nr, 0) == 0)
 
-        # Limit new sockets to AF_UNIX, including connectionless traffic.
+        # Only connected IPC pairs. Datagram pairs can also send to named sockets.
         class Comparison(c.Structure):
             _fields_ = [
                 ("arg", c.c_uint),
@@ -36,24 +36,32 @@ def restrict_network():
                 ("b", c.c_uint64),
             ]
 
-        ne_unix = Comparison(0, 1, socket.AF_UNIX, 0)  # SCMP_CMP_NE
-        nr = lib.seccomp_syscall_resolve_name(b"socket")
-        require(
-            nr >= 0
-            and lib.seccomp_rule_add_array(
-                rule, 0x50000 | errno.EPERM, nr, 1, c.byref(ne_unix)
+        nr = lib.seccomp_syscall_resolve_name(b"socketpair")
+        require(nr >= 0)
+        # Linux also maps AF_UNIX SOCK_RAW to a datagram socket.
+        for kind in (socket.SOCK_DGRAM, socket.SOCK_RAW):
+            match = Comparison(1, 7, 0xF, kind)  # SCMP_CMP_MASKED_EQ
+            require(
+                lib.seccomp_rule_add_array(
+                    rule, 0x50000 | errno.EPERM, nr, 1, c.byref(match)
+                )
+                == 0
             )
-            == 0
-        )
         require(lib.seccomp_load(rule) == 0)
     finally:
         lib.seccomp_release(rule)
-    try:
-        socket.socket().close()
-    except OSError as exc:
-        require(exc.errno == errno.EPERM)
-    else:
-        raise RuntimeError("observer network filter inactive")
+    for attempt in (
+        socket.socket,
+        lambda: socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM),
+        lambda: socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM),
+        lambda: socket.socketpair(socket.AF_UNIX, socket.SOCK_RAW),
+    ):
+        try:
+            attempt()
+        except OSError as exc:
+            require(exc.errno == errno.EPERM)
+        else:
+            raise RuntimeError("observer network filter inactive")
 
 
 def browse(binary, body, unsettled):

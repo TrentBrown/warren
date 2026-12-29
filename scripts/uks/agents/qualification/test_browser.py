@@ -1,6 +1,7 @@
 """Fail closed on corrupt worker records and incomplete observer cleanup."""
 
 import io
+import os
 import socket
 import sys
 import tempfile
@@ -15,10 +16,11 @@ from browser import browse
 from exercise import AFTER, BEFORE
 from ledger import Ledger
 from page import ACK, PAGE, fetch, packet, receive
-from qualify import fixture, qualify
+from qualify import fixture, main, qualify
 from test_delivery import run
 from test_qualification import UID, reply
 from transport import forward
+from uks import UKS
 from wire import Refused
 
 from workspace import Workspace
@@ -70,6 +72,58 @@ class PageTransport(unittest.TestCase):
         with patch("browser.run") as launch, self.assertRaises(Refused):
             browse(Path(sys.executable), BEFORE, threading.Event())
         launch.assert_not_called()
+
+    def test_uks_cli_reserves_before_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile = root / "private"
+            browser = Path(sys.executable)
+            argv = [
+                "qualify",
+                "--state",
+                tmp,
+                "--codex",
+                sys.executable,
+                "--local-browser",
+                str(browser),
+                "--uks-profile",
+                str(profile),
+                "--confirm-synthetic-release",
+            ]
+            assignments = []
+
+            def exercise(owner, *_):
+                assignments.append(owner.job)
+                self.assertTrue(owner.store.get(owner.job)["reserved"])
+                self.assertEqual(owner.driver.target.browser, browser)
+                owner.driver.observe(AFTER)
+
+            mask = os.umask(0o077)
+            self.addCleanup(os.umask, mask)
+            with (
+                patch.object(sys, "argv", argv),
+                patch("uks.profile", return_value={}) as load,
+                patch.object(UKS, "guard"),
+                patch.object(UKS, "create", return_value=UID),
+                patch.object(UKS, "identity", return_value=UID),
+                patch.object(UKS, "remove", return_value=True) as remove,
+                patch("qualify.run_turn", side_effect=exercise),
+                patch("browser.run", return_value=Mock(returncode=2)) as launch,
+                self.assertRaises(Refused),
+            ):
+                main()
+            load.assert_called_once_with(profile)
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.kwargs["env"]["CHROME_BIN"], str(browser))
+            remove.assert_called_once_with(UID)
+            (repo,) = (entry for entry in root.iterdir() if (entry / ".git").exists())
+            store = Ledger(root, "qualification", repo)
+            self.addCleanup(store.db.close)
+            (job,) = assignments
+            row = store.get(job)
+            self.assertEqual(row["state"], "cleanup-required")
+            self.assertTrue(row["reserved"])
+            self.assertFalse(row["result"])
 
     def test_failed_observer_cannot_publish(self):
         for code, pending in ((20, False), (2, True)):

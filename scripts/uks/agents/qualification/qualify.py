@@ -7,17 +7,15 @@ import secrets
 import subprocess as sp
 import sys
 import tempfile
-import threading
 from pathlib import Path
 
 sys.path[:0] = [
     str(Path(__file__).resolve().parent),
     str(Path(__file__).resolve().parents[1]),
 ]
-from browser import browse
 from codex_controller import own, request
 from codex_history import replay
-from exercise import AFTER, BEFORE
+from exercise import BEFORE
 from host import run_turn
 from isolation import Local
 from ledger import Ledger
@@ -138,8 +136,6 @@ def main():
     if args.uks_profile:
         from uks import UKS
 
-        # Exercise the controller sandbox before contacting a real cluster.
-        browse(args.local_browser, AFTER, threading.Event())
         target = UKS(args.uks_profile, args.local_browser)
     repo = args.state / secrets.token_hex(12)
     base = fixture(repo)
