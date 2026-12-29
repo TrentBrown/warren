@@ -2,7 +2,7 @@
 
 import copy
 
-from qualification_profile import validate
+from qualification_profile import same_json, validate
 from wire import require
 
 
@@ -27,6 +27,23 @@ class Observations:
             self.deleting(meta)
         else:
             require(self.deletion is None and "deletionGracePeriodSeconds" not in meta)
+        if "imagePullSecrets" in expected["spec"]:
+            # Only API bookkeeping may accompany the opted-in trial's labels.
+            # Graceful deletion fields are checked separately above.
+            require(set(record) == {"apiVersion", "kind", "metadata", "spec", "status"})
+            allowed = {
+                "name",
+                "namespace",
+                "labels",
+                "uid",
+                "generation",
+                "creationTimestamp",
+                "managedFields",
+                "resourceVersion",
+            }
+            if deleting and self.deletion is not None:
+                allowed.add("deletionGracePeriodSeconds")
+            require(set(meta) <= allowed)
         result = validate(record, expected, uid)
         node = record["spec"].get("nodeName")
         if self.node is not None:
@@ -86,5 +103,5 @@ class Observations:
         exit_info = status["containerStatuses"][0]["state"]["terminated"]
         sample = (status["phase"], status.get("reason"), exit_info)
         if self.terminal is not None:
-            require(sample == self.terminal)
+            require(same_json(sample, self.terminal))
         self.terminal = sample

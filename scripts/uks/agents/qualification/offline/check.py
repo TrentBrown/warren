@@ -10,9 +10,10 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(BASE), str(BASE.parent), str(BASE / "offline")]
 from mutations import exec_path, invalid_pods
+from observations import Observations
 from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, pull_manifest
 from pull_owner import synthetic_secret
-from qualification_profile import ENTRY, validate
+from qualification_profile import ENTRY
 from test_uks_profile import IMAGE, JOB
 from wire import require
 
@@ -154,7 +155,7 @@ def test_api():
     code, actual = request("POST", "pods", DRIVER, pod)
     require(code == 201)
     uid = actual["metadata"]["uid"]
-    require(validate(actual, pod, uid) == "pending")
+    require(Observations().observe(actual, pod, uid) == "pending")
     print("Rejected Pod mutations", count, "and accepted defaulted Pod")
     denied(request("POST", exec_path(["other"]), DRIVER), "fixture-exec")
     for action in ("serve", "check", "stop"):

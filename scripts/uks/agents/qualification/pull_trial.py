@@ -59,6 +59,10 @@ class PullTrial(UKS):
             "options": body,
             "oldObject": self.pods.current(),
         }
+        # The deletion admission object is another observation of this
+        # generation, even when the API later returns only a Status.
+        require(self.observed.terminal is not None)
+        self.observed.observe(request["oldObject"], self.expected, self.uid)
         self.policy.check(request, pod_uid=self.uid)
         return self.pods.delete(body["preconditions"]["uid"])
 

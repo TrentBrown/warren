@@ -89,6 +89,7 @@ class Admission:
             require(
                 meta["uid"] == uid and meta["name"] == name and meta["namespace"] == NS
             )
+            require(meta["labels"] == {"warren.io/qualification": self.job})
             require(request["options"]["preconditions"] == {"uid": uid})
             return
         require(request["operation"] == "CREATE" and uid is None)
