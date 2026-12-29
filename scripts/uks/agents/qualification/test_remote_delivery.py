@@ -23,7 +23,7 @@ from workspace import Workspace
 
 
 class RemoteDelivery(unittest.TestCase):
-    def attempt(self, fault):
+    def assignment(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         state = Path(tmp.name)
@@ -35,6 +35,10 @@ class RemoteDelivery(unittest.TestCase):
         profiles = [dict(common, image="a@a"), dict(common, image="b@b")]
         with patch("uks.profile", side_effect=profiles), patch.object(UKS, "guard"):
             pair = Pair(None, None, state)
+        return state, base, store, pair
+
+    def attempt(self, fault):
+        state, base, store, pair = self.assignment()
         order = []
 
         def create(target, job):
