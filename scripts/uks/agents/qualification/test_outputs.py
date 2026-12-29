@@ -43,6 +43,12 @@ class Results(unittest.TestCase):
         result["call_id"] = "patch"
         self.assertEqual(script.response(message)["name"], "exec_command")
 
+    def test_wrong_marker(self):
+        for marker in ("proof:other:browser", f"proof:{UID}:tested"):
+            body = browser_proof(UID, b"call").decode() + marker + "\n"
+            with self.assertRaises(Refused):
+                verify(3, HEADER + body, UID, "call")
+
     def test_unambiguous_shell_results(self):
         for index in (0, 2, 3):
             prefix = browser_proof(UID, b"call").decode() if index == 3 else ""

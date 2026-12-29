@@ -12,7 +12,7 @@ sys.path[:0] = [
     str(Path(__file__).resolve().parents[1]),
 ]
 from codex_controller import request
-from exercise import AFTER, BEFORE, files, verify
+from exercise import AFTER, BEFORE, files
 from host import Client
 from ledger import Ledger
 from qualify import Approval, fixture, qualify, socket_directory
@@ -66,16 +66,6 @@ class Evidence(unittest.TestCase):
         )
         self.assertEqual(patch_call["name"], "apply_patch")
         self.assertNotEqual(patch_call["call_id"], first["call_id"])
-
-    def test_wrong_marker(self):
-        for result in [
-            "exited with code 0\nproof:other:browser",
-            f"proof:{UID}:browser",
-            f"exited with code 1\nproof:{UID}:tested",
-            f"exited with code 0\nproof:{UID}:tested",
-        ]:
-            with self.assertRaises(Refused):
-                verify(3, result, UID)
 
     def test_no_local_retry(self):
         broken = threading.Event()

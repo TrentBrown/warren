@@ -183,12 +183,6 @@ class Controller:
         return self._publish(ws, proof, confirm, verify_source)
 
     def _publish(self, ws, proof, confirm, verify_source):
-        def release():
-            # Tree and commit preparation may outlast the operator's decision.
-            if verify_source is not None:
-                verify_source()
-            self.store.release(self.job)
-
         result = None
         pending = True
         try:
@@ -196,12 +190,7 @@ class Controller:
             pending = False
             require(not self.store.get(self.job)["stop"])
             require(confirm("RELEASE", self.job, proof) is True)
-            published = publish(ws, proof, release)
-            # A conflicting observation after update-ref must leave the branch
-            # for manual reconciliation without recording a successful delivery.
-            if verify_source is not None:
-                verify_source()
-            result = published
+            result = publish(ws, proof, lambda: self.store.release(self.job), verify_source)
         finally:
             self._finish(result, pending)
         return result
