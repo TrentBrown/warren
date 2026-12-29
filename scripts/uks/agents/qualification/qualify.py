@@ -16,7 +16,8 @@ sys.path[:0] = [
 from codex_controller import own, request
 from codex_history import replay
 from exercise import BEFORE
-from host import Driver, run_turn
+from host import run_turn
+from transport import Driver
 from isolation import Local
 from ledger import Ledger
 from wire import require
@@ -127,10 +128,14 @@ def main():
         print(json.dumps(dict(mode="local" if args.local_browser else "uks", **data)))
 
 
+def stop(kind, error, traceback):
+    # No arguments, provider frames or kubeconfig values in operator diagnostics.
+    print(
+        f"Qualification stopped ({kind.__name__}). Check the ledger and reconcile before reuse.",
+        file=sys.stderr,
+    )
+
+
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as error:
-        sys.exit(
-            f"Qualification stopped ({type(error).__name__}). Check the ledger and reconcile before reuse."
-        )
+    sys.excepthook = stop
+    main()

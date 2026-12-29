@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise import MARKS, tool, verify
-from wire import require
+from wire import Refused, require
 
 
 class Script:
@@ -78,7 +78,7 @@ class Responder(http.server.BaseHTTPRequestHandler):
                 "response.completed",
                 response=dict(id=rid, status="completed", output=[item]),
             )
-        except Exception:
+        except (Refused, OSError, ValueError, TypeError, KeyError, IndexError):
             # Never include request data in HTTP diagnostics.
             os._exit(4)
 
