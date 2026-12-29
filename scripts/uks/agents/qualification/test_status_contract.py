@@ -17,10 +17,10 @@ from observations import Observations
 from qualification_profile import manifest
 from qualify import fixture, qualify
 from test_delivery import run
-from test_pair import wrap_worker
 from test_qualification import reply
 from test_uks_lifecycle import terminal
 from test_uks_profile import IMAGE, JOB, UID, pod
+from test_worker import wrap_worker
 from uks import UKS
 from wire import Refused
 
@@ -154,8 +154,7 @@ class ScriptedWorker(UKS):
 
 
 class Publication(unittest.TestCase):
-    @patch("transport.Driver.observe")
-    def exercise(self, fault, _observe):
+    def exercise(self, fault):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             repo = root / "repo"
@@ -163,15 +162,15 @@ class Publication(unittest.TestCase):
             store = Ledger(root, "qualification", repo)
             self.addCleanup(store.db.close)
             worker = ScriptedWorker(fault)
-            target = wrap_worker(root, worker)
+            target = wrap_worker(worker)
             confirm = Mock(return_value=True)
             with patch("qualify.run_turn", side_effect=run), patch("uks.time.sleep"):
                 if fault:
                     with self.assertRaises(Refused):
-                        qualify(store, base, target, None, confirm)
+                        qualify(store, base, target, None, confirm, consent=True)
                     confirm.assert_not_called()
                 else:
-                    qualify(store, base, target, None, confirm)
+                    qualify(store, base, target, None, confirm, consent=True)
             row = store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertEqual(worker.stops, 0 if fault == "eviction" else 1)
             self.assertEqual(worker.observed.conflict, bool(fault))

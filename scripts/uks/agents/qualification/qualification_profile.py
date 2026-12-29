@@ -8,7 +8,6 @@ import re
 import stat
 from pathlib import Path
 
-import browser_policy
 from container_status import classify
 from wire import require
 
@@ -31,16 +30,11 @@ def private(path):
     return path.read_bytes()
 
 
-def profile(path, *, browser=False):
+def profile(path):
     p = json.loads(private(path))
     keys = {"enabled", "context", "kubeconfig", "sha256", "image", "verified"}
-    guards = GUARDS
-    if browser:
-        keys.add("browser_seccomp_sha256")
-        guards = GUARDS | browser_policy.GUARDS
-        browser_policy.verify(p.get("browser_seccomp_sha256"))
     require(set(p) == keys)
-    require(p["enabled"] is True and p["verified"] == dict.fromkeys(guards, True))
+    require(p["enabled"] is True and p["verified"] == dict.fromkeys(GUARDS, True))
     require(all(flag is True for flag in p["verified"].values()))
     require(re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", p["context"]))
     require(

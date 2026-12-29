@@ -129,6 +129,8 @@ def run_turn(owner, binary, directory):
             )
             require(not broken.is_set() and p.poll() is None)
         connection.detach()
+        require(owner.active is None and owner.driver.closed)
+        owner.driver.turn_verified = True
         return receipt
     except BaseException:
         connection.transport_lost()

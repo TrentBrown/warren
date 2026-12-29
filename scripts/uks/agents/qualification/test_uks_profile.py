@@ -128,11 +128,18 @@ class Restrictions(unittest.TestCase):
         self.assertTrue(
             all(v["emptyDir"]["medium"] == "Memory" for v in spec["volumes"])
         )
+        self.assertEqual(len(spec["containers"]), 1)
+        self.assertEqual(
+            spec["securityContext"]["seccompProfile"], {"type": "RuntimeDefault"}
+        )
         security = spec["containers"][0]["securityContext"]
+        self.assertNotIn("seccompProfile", security)
         self.assertTrue(security["runAsNonRoot"] and security["readOnlyRootFilesystem"])
         self.assertFalse(security["allowPrivilegeEscalation"])
         self.assertEqual(security["capabilities"], {"drop": ["ALL"]})
         for mutation in (
+            {"containers": spec["containers"] * 2},
+            {"securityContext": {"seccompProfile": {"type": "Unconfined"}}},
             {"hostNetwork": True},
             {"automountServiceAccountToken": True},
             {"activeDeadlineSeconds": 900},

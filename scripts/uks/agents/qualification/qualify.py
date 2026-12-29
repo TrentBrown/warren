@@ -18,9 +18,8 @@ from codex_controller import own, request
 from codex_history import replay
 from exercise import BEFORE
 from host import run_turn
-from isolation import Local
 from ledger import Ledger
-from remote_browser import Pair
+from targets import Local, Remote
 from transport import Driver
 from wire import require
 
@@ -78,11 +77,13 @@ def verify_source(row):
     require(not ws.git("status", "--porcelain"))
 
 
-def qualify(store, base, target, binary, confirm):
+def qualify(store, base, target, binary, confirm, *, consent=False):
+    require(consent is True and callable(confirm))
     driver = Driver(store, target)
     job = request(store, secrets.token_hex(16), base)
     target.bind(job, lambda: not store.get(job)["stop"])
     print("Assignment", job, flush=True)
+    decisions = []
     with own(store, job, driver) as owner:
         try:
             owner.start({"total": 1, "codex": 1})
@@ -90,7 +91,10 @@ def qualify(store, base, target, binary, confirm):
                 proof = run_turn(owner, binary, Path(directory))
 
             def authorize(step, assigned, checked):
-                require(driver.clean_exit and confirm(step, assigned, checked) is True)
+                require(assigned == job and checked.uid == driver.uid)
+                require(driver.clean_exit and driver.browser_checked)
+                require(confirm(step, assigned, checked) is True)
+                decisions.append(step)
                 verify_source(store.get(job))
                 return True
 
@@ -99,7 +103,21 @@ def qualify(store, base, target, binary, confirm):
                 e["event"] for e in replay(store.root, store.project, store.repo, job)
             ]
             require(events[-2:] == ["removed", "delivered"])
-            return dict(result, proof=proof, events=events)
+            require(decisions == ["CLOSED", "RELEASE"])
+            require(result == store.result(job) and result["base"] == base)
+            require(result["branch"] == "refs/heads/warren/" + job)
+            require(result["commit"] != base)
+            verify_source(store.get(job))
+            return dict(
+                result,
+                proof=proof,
+                events=events,
+                decisions=decisions,
+                consent=True,
+                job=job,
+                browser_checks=["turn", "independent"],
+                transport_closed=driver.closed,
+            )
         except BaseException:
             row = store.get(job)
             if row["reserved"] and row["state"] not in (
@@ -112,15 +130,20 @@ def qualify(store, base, target, binary, confirm):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--codex", type=Path, required=True)
-    parser.add_argument("--local-browser", type=Path)
-    parser.add_argument("--local-executor", type=Path)
-    parser.add_argument("--browser-profile", type=Path)
-    parser.add_argument("--uks-profile", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--local-image", help="Combined local Docker image ID (sha256:...)"
+    )
+    mode.add_argument("--uks-profile", type=Path)
     parser.add_argument(
-        "--confirm-synthetic-release", action="store_true", required=True
+        "--confirm-synthetic-release",
+        action="store_true",
+        required=True,
+        help="Accept Chromium with its internal sandbox disabled inside this worker "
+        "for the fixed fixture and authorize only its checked local Git result after cleanup.",
     )
     args = parser.parse_args()
     os.umask(0o077)
@@ -132,22 +155,12 @@ def main():
         args.state.lstat().st_uid == os.getuid()
         and not args.state.lstat().st_mode & 0o077
     )
-    if args.uks_profile:
-        require(
-            args.browser_profile and not args.local_browser and not args.local_executor
-        )
-        target = Pair(args.uks_profile, args.browser_profile, args.state)
-    else:
-        require(not args.browser_profile)
-        for path in (args.local_browser, args.local_executor):
-            require(path and path.is_absolute() and path.is_file())
+    target = Remote(args.uks_profile) if args.uks_profile else Local(args.local_image)
     repo = args.state / secrets.token_hex(12)
     base = fixture(repo)
     store = Ledger(args.state, "qualification", repo)
     print("Fixture", repo, flush=True)
-    with closing(store.db), socket_directory() as folder:
-        if not args.uks_profile:
-            target = Local(Path(folder), args.local_executor, args.local_browser)
+    with closing(store.db):
 
         def confirm(step, job, proof):
             return (
@@ -156,11 +169,19 @@ def main():
                 and proof.check_exit == 0
             )
 
-        data = qualify(store, base, target, args.codex, confirm)
+        data = qualify(
+            store,
+            base,
+            target,
+            args.codex,
+            confirm,
+            consent=args.confirm_synthetic_release,
+        )
         if args.uks_profile:
             data["operator_checks"] = target.p["verified"]
             data["image"] = target.p["image"]
-            data["browser"] = target.receipt()
+        else:
+            data["image"] = target.image
         print(json.dumps(dict(mode="uks" if args.uks_profile else "local", **data)))
 
 

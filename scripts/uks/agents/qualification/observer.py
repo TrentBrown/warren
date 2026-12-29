@@ -37,17 +37,8 @@ def supervise(command, limit=20):
         ok = False
     if not reap():
         return 2
-    # 20 means the probe failed with confirmed cleanup. All unexpected
-    # wrapper exits (including interpreter failure) leave the slot held.
     return 0 if ok else 20
 
 
 if __name__ == "__main__":
-    sys.path[:0] = [
-        str(Path(__file__).resolve().parent),
-        str(Path(__file__).resolve().parents[1]),
-    ]
-    from browser import restrict_network
-
-    restrict_network()
-    sys.exit(supervise(sys.argv[1:]))
+    sys.exit(supervise(["node", "/opt/probe.cjs"]))

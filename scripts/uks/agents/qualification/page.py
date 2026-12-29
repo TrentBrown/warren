@@ -1,83 +1,44 @@
-"""One loopback GET of the synthetic page and bounded private stream records."""
+"""Fixed worker-only browser exercise. No URL, executable or script from the client."""
 
-import http.client
 import os
-import socket
-import struct
+import re
+import subprocess as sp
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from exercise import AFTER, ROOT
+from exercise import AFTER, ROOT, browser_proof
 from wire import require
 
-REQUEST = "/tmp/warren-browser.sock"
-DATA, PAGE, ACK = b"D", b"P", b"A"
+MARKER = Path("/tmp/worker-identity")
 
 
-def packet(kind, data):
-    require(kind in (DATA, PAGE, ACK) and 0 < len(data) <= 65536)
-    return kind + struct.pack(">I", len(data)) + data
-
-
-def exact(fd, size):
-    result = bytearray()
-    while len(result) < size:
-        chunk = os.read(fd, size - len(result))
-        require(chunk)
-        result.extend(chunk)
-    return bytes(result)
-
-
-def receive(fd):
-    kind = os.read(fd, 1)
-    if not kind:
-        return None, b""
-    size = int.from_bytes(exact(fd, 4), "big")
-    require(kind in (DATA, PAGE, ACK) and 0 < size <= 65536)
-    return kind, exact(fd, size)
-
-
-def fetch():
-    """Run both ends of the single-request HTTP fixture in the worker."""
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        server.settimeout(3)
-        port = server.getsockname()[1]
-        client = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
-        try:
-            client.request("GET", "/", headers={"Connection": "close"})
-            conn, _ = server.accept()
-            with conn, conn.makefile("rb") as request:
-                conn.settimeout(3)
-                require(conn.getpeername() == client.sock.getsockname())
-                require(request.readline(128) == b"GET / HTTP/1.1\r\n")
-                for _ in range(8):
-                    header = request.readline(256)
-                    require(header.endswith(b"\r\n"))
-                    if header == b"\r\n":
-                        break
-                else:
-                    raise ValueError()
-                with (ROOT / "index.html").open("rb") as page:
-                    body = page.read(len(AFTER) + 1)
-                require(body == AFTER)
-                conn.sendall(
-                    b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
-                    + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
-                    + body
-                )
-            with client.getresponse() as response:
-                received = response.read(len(AFTER) + 1)
-                require(response.status == 200 and received == AFTER)
-                return received
-        finally:
-            client.close()
+def probe(uid, challenge):
+    require(MARKER.read_text() == uid)
+    with (ROOT / "index.html").open("rb") as page:
+        require(page.read(len(AFTER) + 1) == AFTER)
+    with tempfile.TemporaryDirectory(dir="/tmp") as home:
+        result = sp.run(
+            ["/usr/bin/python3", "-IB", "/opt/observer.py"],
+            cwd=home,
+            env={
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                "HOME": home,
+                "TMPDIR": home,
+                "CHROME_BIN": os.environ["CHROME_BIN"],
+            },
+            stdin=sp.DEVNULL,
+            stdout=sp.PIPE,
+            stderr=sp.DEVNULL,
+            timeout=25,
+            check=True,
+        )
+        require(result.stdout == b"PASS\n")
+    return browser_proof(uid, challenge)
 
 
 if __name__ == "__main__":
-    with socket.socket(socket.AF_UNIX) as page:
-        page.settimeout(20)
-        page.connect(REQUEST)
-        page.sendall(fetch())
-        page.shutdown(socket.SHUT_WR)
-        require(page.recv(2) == ACK)
+    (call,) = sys.argv[1:]
+    require(re.fullmatch("call_[0-9a-f]{24}", call))
+    print(probe(MARKER.read_text(), call.encode()).decode())

@@ -14,10 +14,10 @@ sys.path[:0] = [
 from codex_controller import request
 from exercise import AFTER, BEFORE, files, verify
 from host import Client
-from isolation import Local
 from ledger import Ledger
 from qualify import fixture, qualify, socket_directory
 from responder import Script
+from targets import Local
 from transport import Driver
 from wire import Refused, encode
 
@@ -25,18 +25,17 @@ JOB = "agent-" + "a" * 32
 UID = "00000000-0000-0000-0000-000000000001"
 
 
+IMAGE_ID = "sha256:" + "a" * 64
+
+
 def reply(content, code=0, uid=UID, stale=False, *, corrupt_page=False):
-    suffix = uid.encode() + b"\n" + encode(files(content))
+    suffix = encode(files(content))
     source = f"""import hashlib,sys
 challenge=sys.stdin.buffer.read(32)
 prefix=(bytes(32) if {stale} else challenge)
-page=challenge+{UID.encode()!r}+bytes([10])+{AFTER!r}
-if {corrupt_page!r}:
-    page=prefix+{uid.encode()!r}+bytes([10])+{content!r}
-sys.stdout.buffer.write(b'P'+len(page).to_bytes(4,'big')+page)
-sys.stdout.buffer.flush()
-assert sys.stdin.buffer.read(37)==b'A'+(32).to_bytes(4,'big')+challenge
-data=prefix+{suffix!r}
+digest=hashlib.sha256({uid.encode()!r}+bytes(1)+prefix+{AFTER!r}).hexdigest()
+proof=b'browser:'+digest.encode()+bytes([10])
+data=(b'wrong' if {corrupt_page} else proof)+{suffix!r}
 sys.stdout.buffer.write(hashlib.sha256(data).digest()+data)
 sys.exit({code})"""
     return [sys.executable, "-IB", "-c", source]
@@ -94,8 +93,8 @@ class Evidence(unittest.TestCase):
             client.read()
 
 
-def local_target(browser=None):
-    target = Local(None, None, browser)
+def local_target():
+    target = Local(IMAGE_ID)
     target.create = Mock(return_value=UID)
     target.identity = Mock(return_value=UID)
     target.command = Mock()
@@ -116,8 +115,7 @@ class Host(unittest.TestCase):
 
     def test_check_exact(self):
         driver = Driver(self.store, self.target)
-        driver.observed.set()
-        driver.observe = Mock()
+        driver.turn_verified = driver.closed = True
         job = request(self.store, "check", self.base)
         driver.provision(job, encode(files(BEFORE)))
         for content, code, uid, stale in (
@@ -127,7 +125,7 @@ class Host(unittest.TestCase):
             (AFTER, 0, UID, True),
             (AFTER, 0, UID, False),
         ):
-            if content != AFTER or uid != UID or stale:
+            if not code:
                 self.target.command.return_value = reply(
                     content, code, uid, stale, corrupt_page=True
                 )
@@ -141,8 +139,7 @@ class Host(unittest.TestCase):
                 proof = driver.check(job, UID)
                 self.assertEqual(proof.snapshot, encode(files(AFTER)))
                 self.assertEqual(proof.check_exit, 0)
-        self.assertEqual(driver.observe.call_count, 5)
-        driver.observe.assert_called_with(AFTER)
+        self.assertTrue(driver.browser_checked)
 
     def test_cancel_during_turn(self):
         def cancel(owner, *_):
@@ -150,7 +147,9 @@ class Host(unittest.TestCase):
             raise Refused()
 
         with patch("qualify.run_turn", side_effect=cancel), self.assertRaises(Refused):
-            qualify(self.store, self.base, self.target, Path("unused"), Mock())
+            qualify(
+                self.store, self.base, self.target, Path("unused"), Mock(), consent=True
+            )
         row = self.store.db.execute("SELECT * FROM sessions").fetchone()
         self.assertEqual(row["state"], "cancelled")
         self.assertFalse(row["reserved"])
@@ -163,7 +162,9 @@ class Host(unittest.TestCase):
             patch("qualify.run_turn", side_effect=EOFError()),
             self.assertRaises(TimeoutError),
         ):
-            qualify(self.store, self.base, self.target, Path("unused"), Mock())
+            qualify(
+                self.store, self.base, self.target, Path("unused"), Mock(), consent=True
+            )
         row = self.store.db.execute("SELECT * FROM sessions").fetchone()
         self.assertEqual(row["state"], "cleanup-required")
         self.assertTrue(row["reserved"])
@@ -176,13 +177,13 @@ class Host(unittest.TestCase):
             socket_directory() as tmp,
         ):
             self.assertLess(len(tmp + "/worker"), 108)
-            target = Local(Path(tmp), None, None)
+            target = local_target()
             with (
-                patch("isolation.Local.command", side_effect=OSError()),
+                patch.object(target, "command", side_effect=OSError()),
                 self.assertRaises(OSError),
             ):
-                qualify(self.store, self.base, target, None, Mock())
-            self.assertIsNone(target.uid)
+                qualify(self.store, self.base, target, None, Mock(), consent=True)
+            target.remove.assert_called_once_with(UID)
             row = self.store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertFalse(row["reserved"])
             self.assertEqual(row["state"], "failed")

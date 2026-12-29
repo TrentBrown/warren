@@ -31,7 +31,7 @@ class Script:
                 == ("custom_tool_call_output" if index == 2 else "function_call_output")
             )
             require(result["call_id"] == self.calls[-1])
-            verify(index - 1, result["output"], self.uid)
+            verify(index - 1, result["output"], self.uid, self.calls[-1])
         if index == len(MARKS):
             Path("/link/verified").write_text(
                 json.dumps({"uid": self.uid, "calls": self.calls})

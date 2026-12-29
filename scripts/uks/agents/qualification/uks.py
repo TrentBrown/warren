@@ -6,7 +6,6 @@ import re
 import subprocess as sp
 import time
 
-import browser_policy
 from cluster import timeout
 from observations import Observations
 from qualification_profile import (
@@ -23,10 +22,8 @@ ENV = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": "/nonexistent"}
 
 
 class UKS:
-    browser_only = False
-
     def __init__(self, path):
-        self.p = profile(path, browser=self.browser_only)
+        self.p = profile(path)
         self.uid = None
         self.job = self.admission = None
         self.observed = Observations()
@@ -74,8 +71,6 @@ class UKS:
     def create(self, job, *, before_send=None):
         require(self.job is None)
         self.expected = manifest(job, self.p["image"])
-        if self.browser_only:
-            browser_policy.restrict(self.expected["spec"])
         self.guard()
         if before_send is not None:
             before_send()

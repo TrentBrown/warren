@@ -13,17 +13,17 @@ sys.path[:0] = [
 from codex_controller import request
 from codex_fixtures import complete, open_thread, turn
 from exercise import AFTER
-from isolation import Local
 from ledger import Ledger
 from qualify import fixture, qualify
-from test_qualification import local_target, reply
+from targets import Local
+from test_qualification import IMAGE_ID, local_target, reply
 from wire import Refused
 
 from workspace import Workspace
 
 
 def run(owner, *_):
-    owner.driver.observed.set()
+    owner.driver.closed = owner.driver.turn_verified = True
     conn = open_thread(owner, "direct")
     turn(conn)
     complete(conn)
@@ -39,7 +39,7 @@ class LocalAdmission(unittest.TestCase):
             base = fixture(repo)
             store = Ledger(root, "qualification", repo)
             self.addCleanup(store.db.close)
-            target = Local(root, None, None)
+            target = Local(IMAGE_ID)
             reserve = store.reserve
 
             def cancel(job, *args):
@@ -47,7 +47,7 @@ class LocalAdmission(unittest.TestCase):
                 store.cancel(job)
 
             with patch.object(store, "reserve", cancel), self.assertRaises(Refused):
-                qualify(store, base, target, None, Mock())
+                qualify(store, base, target, None, Mock(), consent=True)
             row = store.get(target.assignment)
             self.assertEqual(row["state"], "cancelled")
             self.assertFalse(row["reserved"])
@@ -58,20 +58,20 @@ class LocalAdmission(unittest.TestCase):
             reserve(another, {"total": 1, "codex": 1}, row["profile"])
 
     def test_no_unbound_foreign_or_uncertain_receipt(self):
-        with tempfile.TemporaryDirectory() as name:
-            root = Path(name)
-            target = Local(root, None, None)
-            with self.assertRaises(Refused):
-                target.fence("job")
-            target.bind("job", lambda: True)
-            with self.assertRaises(Refused):
-                target.fence("another")
-            (root / "temp").mkdir()
-            with self.assertRaises(FileExistsError):
-                target.create("job")
-            self.assertTrue((root / "work").exists())
-            with self.assertRaises(Refused):
-                target.fence("job")
+        target = Local(IMAGE_ID)
+        with self.assertRaises(Refused):
+            target.fence("job")
+        target.bind("job", lambda: True)
+        with self.assertRaises(Refused):
+            target.fence("another")
+        with (
+            patch("targets.docker", side_effect=TimeoutError),
+            self.assertRaises(TimeoutError),
+        ):
+            target.create("job")
+        self.assertTrue(target.submitted)
+        with self.assertRaises(Refused):
+            target.fence("job")
 
 
 class Delivery(unittest.TestCase):
@@ -92,12 +92,12 @@ class Delivery(unittest.TestCase):
                 (repo / "index.html").write_text("changed")
             return True
 
-        with patch("qualify.run_turn", side_effect=run), patch("transport.browse"):
+        with patch("qualify.run_turn", side_effect=run):
             if reason:
                 with self.assertRaises(Refused):
-                    qualify(store, base, target, None, approve)
+                    qualify(store, base, target, None, approve, consent=True)
             else:
-                qualify(store, base, target, None, approve)
+                qualify(store, base, target, None, approve, consent=True)
         row = store.db.execute("SELECT * FROM sessions").fetchone()
         self.assertFalse(row["reserved"])
         self.assertEqual(row["state"], "failed" if reason else "complete")
