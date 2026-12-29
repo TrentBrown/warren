@@ -152,3 +152,7 @@ class BrowserPolicy(unittest.TestCase):
             with self.assertRaises(Refused):
                 browser.identity()
             self.assertTrue(browser.observed.conflict)
+
+
+if __name__ == "__main__":
+    unittest.main()
