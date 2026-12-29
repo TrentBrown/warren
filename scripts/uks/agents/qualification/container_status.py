@@ -3,9 +3,25 @@
 from wire import require
 
 
+def check_pod(status):
+    # The approved manifest has one executor and no secondary containers.
+    # Validate Pod-wide evidence before even the empty Pending fast path.
+    for field in ("initContainerStatuses", "ephemeralContainerStatuses"):
+        require(status.get(field, []) == [])
+    if status["phase"] in ("Pending", "Running"):
+        require(status.get("reason", "") == "")
+    conditions = status.get("conditions", [])
+    require(isinstance(conditions, list))
+    for condition in conditions:
+        if condition["type"] == "DisruptionTarget":
+            require(condition["status"] == "False")
+
+
 def classify(status):
+    check_pod(status)
     entries = status.get("containerStatuses", [])
     phase = status["phase"]
+    require(isinstance(entries, list) and len(entries) <= 1)
     if phase == "Pending" and not entries:
         return "pending"
     (entry,) = entries

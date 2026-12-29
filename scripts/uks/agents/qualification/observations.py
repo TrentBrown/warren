@@ -10,6 +10,7 @@ class Observations:
     def __init__(self):
         self.node = None
         self.executor = None
+        self.running = False
         self.terminal = None
         self.deletion = None
         self.conflict = False
@@ -34,7 +35,12 @@ class Observations:
             require(isinstance(node, str) and node.strip())
             self.node = node
         require(self.node or result == "pending")
-        self.check_executor(record["status"])
+        status = record["status"]
+        if status["phase"] == "Running":
+            self.running = True
+        elif status["phase"] == "Pending":
+            require(not self.running)
+        self.check_executor(status)
         self.check_exit(record, result)
         self.conflict = False
         return result
