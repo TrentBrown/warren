@@ -22,6 +22,12 @@ def classify(status):
         code = evidence["exitCode"]
         signal = evidence.get("signal", 0)
         require(type(code) is int and type(signal) is int)
-        return "succeeded" if phase == "Succeeded" and code == signal == 0 else "failed"
+        clean = (
+            phase == "Succeeded"
+            and code == signal == 0
+            and evidence.get("reason") == "Completed"
+            and status.get("reason", "") in ("", "Completed")
+        )
+        return "succeeded" if clean else "failed"
     require(phase == "Running" and kind == "running" and type(entry["ready"]) is bool)
     return "ready" if entry["ready"] else "pending"

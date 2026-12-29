@@ -34,6 +34,7 @@ def pod():
                 "name": "executor",
                 "restartCount": 0,
                 "ready": True,
+                "containerID": "containerd://executor-a",
                 "state": {"running": {}},
             }
         ],

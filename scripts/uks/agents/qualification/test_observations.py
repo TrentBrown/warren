@@ -76,6 +76,45 @@ class Continuity(unittest.TestCase):
         with patch("uks.time.sleep"):
             self.assertTrue(self.k.remove(UID))
 
+    def test_executor_drift_before_exec(self):
+        other = pod()
+        other["status"]["containerStatuses"][0]["containerID"] = (
+            "containerd://different"
+        )
+        self.feed(pod(), other)
+        self.k.identity()
+        with self.assertRaises(Refused):
+            self.k.command("serve")
+
+    def test_executor_drift_during_removal(self):
+        for change in ("different", "missing", "inconsistent", "reason"):
+            self.setUp()
+            altered = terminal()
+            entry = altered["status"]["containerStatuses"][0]
+            exit_info = entry["state"]["terminated"]
+            if change == "different":
+                entry["containerID"] = exit_info["containerID"] = (
+                    "containerd://different"
+                )
+            elif change == "missing":
+                del entry["containerID"]
+            elif change == "inconsistent":
+                exit_info["containerID"] = "containerd://different"
+            else:
+                exit_info["reason"] = "OOMKilled"
+            self.feed(terminal(), terminal(), terminal(), altered)
+            with self.assertRaises(Refused):
+                self.k.remove(UID)
+
+    def test_oom_overrides_success(self):
+        bad = terminal()
+        bad["status"]["containerStatuses"][0]["state"]["terminated"]["reason"] = (
+            "OOMKilled"
+        )
+        self.feed(bad, bad, bad)
+        self.k.api.side_effect = [*self.k.api.side_effect, b""]
+        self.assertFalse(self.k.remove(UID))
+
     def test_deletion_node_changed(self):
         bad = terminal()
         bad["spec"]["nodeName"] = "other"

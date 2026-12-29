@@ -24,7 +24,7 @@ def terminal(exit_code=0):
     data["status"]["containerStatuses"][0]["ready"] = False
     data["status"]["phase"] = "Failed" if exit_code else "Succeeded"
     data["status"]["containerStatuses"][0]["state"] = {
-        "terminated": {"exitCode": exit_code}
+        "terminated": {"reason": "Completed", "exitCode": exit_code}
     }
     return data
 
@@ -46,7 +46,7 @@ class Lifecycle(unittest.TestCase):
         actual["status"]["phase"] = "Succeeded"
         actual["status"]["containerStatuses"][0]["ready"] = False
         actual["status"]["containerStatuses"][0]["state"] = {
-            "terminated": {"exitCode": 0}
+            "terminated": {"reason": "Completed", "exitCode": 0}
         }
         k.api.side_effect = [json.dumps(actual).encode()] * 2 + [RECEIPT, b""]
         self.assertTrue(k.remove(UID))
@@ -64,21 +64,22 @@ class Lifecycle(unittest.TestCase):
             actual["status"]["phase"] = phase
             actual["status"]["containerStatuses"][0]["ready"] = False
             actual["status"]["containerStatuses"][0]["state"] = {
-                "terminated": {"exitCode": code}
+                "terminated": {"reason": "Completed", "exitCode": code}
             }
             k.api.side_effect = [json.dumps(actual).encode()] * 2 + [RECEIPT, b""]
             self.assertFalse(k.remove(UID))
             self.assertEqual(k.api.call_args_list[2].args[0], "delete")
 
     def test_unverified_absence_or_replacement(self):
-        k = self.cluster()
         actual = pod()
         actual["metadata"]["uid"] = "replacement"
         for data in [b"", json.dumps(actual).encode()]:
+            k = self.cluster()
             k.api.return_value = data
             with self.assertRaises(Refused):
                 k.remove(UID)
-        self.assertTrue(all(call.args[0] == "get" for call in k.api.call_args_list))
+            k.api.assert_called_once()
+            self.assertEqual(k.api.call_args.args[0], "get")
 
     @patch("uks.verify_config")
     @patch("uks.sp.run")
@@ -117,7 +118,7 @@ class Lifecycle(unittest.TestCase):
             actual["status"]["phase"] = "Succeeded"
             actual["status"]["containerStatuses"][0]["ready"] = False
             actual["status"]["containerStatuses"][0]["state"] = {
-                "terminated": {"exitCode": 0}
+                "terminated": {"reason": "Completed", "exitCode": 0}
             }
 
         k.api.side_effect = reply

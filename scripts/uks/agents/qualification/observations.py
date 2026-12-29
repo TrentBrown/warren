@@ -9,6 +9,7 @@ from wire import require
 class Observations:
     def __init__(self):
         self.node = None
+        self.executor = None
         self.terminal = None
         self.deletion = None
         self.conflict = False
@@ -33,6 +34,7 @@ class Observations:
             require(isinstance(node, str) and node.strip())
             self.node = node
         require(self.node or result == "pending")
+        self.check_executor(record["status"])
         self.check_exit(record, result)
         self.conflict = False
         return result
@@ -52,13 +54,31 @@ class Observations:
             require(self.deletion == (generation, stamp, grace))
         self.deletion = (generation, stamp, grace)
 
+    def check_executor(self, status):
+        entries = status.get("containerStatuses", [])
+        if not entries:
+            require(self.executor is None)
+            return
+        entry = entries[0]
+        identity = entry.get("containerID")
+        if not identity:
+            require(self.executor is None and "waiting" in entry["state"])
+            return
+        require(isinstance(identity, str) and identity.strip())
+        observed = (identity, entry.get("imageID"), entry.get("image"))
+        if self.executor is not None:
+            require(observed == self.executor)
+        self.executor = observed
+        terminated = entry["state"].get("terminated", {})
+        require(terminated.get("containerID", identity) == identity)
+
     def check_exit(self, record, result):
         if result not in ("failed", "succeeded"):
             require(self.terminal is None)
             return
         status = record["status"]
         exit_info = status["containerStatuses"][0]["state"]["terminated"]
-        sample = (status["phase"], exit_info["exitCode"], exit_info.get("signal", 0))
+        sample = (status["phase"], status.get("reason"), exit_info)
         if self.terminal is not None:
             require(sample == self.terminal)
         self.terminal = sample
