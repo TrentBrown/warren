@@ -11,6 +11,7 @@ from exercise import AFTER
 from pull_admission import PULL_NAME, Admission
 from pull_fixtures import PullCase
 from pull_owner import synthetic_secret
+from qualification_profile import DEFAULTS
 from test_uks_profile import IMAGE, JOB, UID
 from wire import Refused
 
@@ -85,30 +86,29 @@ class PullLifecycle(PullCase):
         self.assertIsNone(self.owner.uid())
         self.assertEqual(self.pods.calls, ["create"])
 
-    def test_injected_reference_after_creation(self):
-        create = self.pods.create
-
-        def inject(body):
-            create(body)
-            self.pods.obj["spec"]["imagePullSecrets"] = [{"name": "unexpected"}]
-            return self.pods.read()
-
-        self.pods.create = inject
-        self.blocked()
-        self.assertEqual(self.pods.calls, ["create"])
-        self.assertIsNone(self.owner.uid())
-
-    def test_numeric_false_in_create_reply_blocks_delivery(self):
+    def refuse_receipt(self, change):
         create = self.pods.create
 
         def malformed(body):
             reply = json.loads(create(body))
-            reply["spec"]["automountServiceAccountToken"] = 0
+            reply["spec"].update(change)
             return json.dumps(reply).encode()
 
         self.pods.create = malformed
         self.blocked()
+        self.assertTrue(self.worker.observed.conflict)
         self.assertEqual(self.pods.calls, ["create"])
+        self.assertIsNone(self.owner.uid())
+
+    def test_injected_reference_after_creation(self):
+        self.refuse_receipt({"imagePullSecrets": [{"name": "unexpected"}]})
+
+    def test_numeric_false_in_create_reply_blocks_delivery(self):
+        self.refuse_receipt({"automountServiceAccountToken": 0})
+
+    def test_duplicate_default_in_create_reply_blocks_delivery(self):
+        pair = DEFAULTS["tolerations"]
+        self.refuse_receipt({"tolerations": [*pair, pair[0]]})
 
     def test_numeric_immutable_at_cleanup_blocks_delivery(self):
         delete = self.pods.delete

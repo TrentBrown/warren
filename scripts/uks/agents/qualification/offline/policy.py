@@ -3,25 +3,11 @@
 import json
 
 from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, pull_manifest
-from qualification_profile import ENTRY
+from qualification_profile import DEFAULTS, ENTRY
 from test_uks_profile import IMAGE, JOB
 from wire import require
 
 VERSION = "admissionregistration.k8s.io/v1"
-DEFAULTS = {
-    "priority": 0,
-    "preemptionPolicy": "PreemptLowerPriority",
-    "serviceAccount": "default",
-}
-TOLERATIONS = [
-    {
-        "key": "node.kubernetes.io/" + key,
-        "operator": "Exists",
-        "effect": "NoExecute",
-        "tolerationSeconds": 300,
-    }
-    for key in ("not-ready", "unreachable")
-]
 
 
 def exact(schema, definition, path, value):
@@ -115,7 +101,7 @@ def main_rules(name, actor, checks):
 
 
 def policies(schema):
-    spec = pull_manifest(JOB, IMAGE)["spec"] | DEFAULTS | {"tolerations": TOLERATIONS}
+    spec = pull_manifest(JOB, IMAGE)["spec"] | DEFAULTS
     checks = exact(schema, schema["io.k8s.api.core.v1.PodSpec"], "object.spec", spec)
     yield resources("fixture-worker", ["pods"], main_rules(JOB, DRIVER, checks))
     yield resources(

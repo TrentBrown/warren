@@ -8,6 +8,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from pull_fixtures import PullCase
+from pull_recovery import Journal
 from test_uks_profile import IMAGE, UID
 from wire import Refused
 
@@ -26,6 +27,27 @@ class Restart(PullCase):
         self.confirm.assert_not_called()
         with self.assertRaises(Refused):
             self.restart()
+
+    def test_cancel_after_intent_retires_only_the_unsent_assignment(self):
+        move = Journal.move
+
+        def cancel(journal, previous, phase, **kwargs):
+            move(journal, previous, phase, **kwargs)
+            if phase == "submitted":
+                self.store.cancel(journal.policy.job)
+
+        with patch.object(Journal, "move", cancel):
+            self.blocked()
+        self.assertFalse(self.pods.calls)
+        self.assertIsNone(self.owner.uid())
+        self.restart()
+        row = self.store.get(self.remote.assignment)
+        self.assertEqual(row["state"], "cancelled")
+        self.assertFalse(row["reserved"])
+        self.assertTrue(row["account_pending"])
+        self.assertIsNone(row["result"])
+        self.assertFalse(self.pods.calls)
+        self.confirm.assert_not_called()
 
     def test_reopen_before_pod_send(self):
         with (

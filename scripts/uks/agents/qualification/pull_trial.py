@@ -45,7 +45,13 @@ class PullTrial(UKS):
             self.policy.check(request, secret_uid=self.secret_uid)
             require(self.active())
             self.journal.move("ready", "submitted")
-            require(self.active())
+            try:
+                require(self.active())
+            except BaseException:
+                # The API call cannot have started. If this write fails or
+                # we crash, recovery still sees an uncertain submission.
+                self.journal.move("submitted", "ready")
+                raise
             return self.pods.create(body)
         require(verb == "delete" and kind == "--raw")
         require(args[0] == f"/api/v1/namespaces/{NS}/pods/{self.job}")
