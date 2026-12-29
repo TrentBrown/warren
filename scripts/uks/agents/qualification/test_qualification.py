@@ -14,10 +14,11 @@ sys.path[:0] = [
 from codex_controller import request
 from exercise import AFTER, BEFORE, files, verify
 from host import Client
-from transport import Driver
+from isolation import Local
 from ledger import Ledger
-from qualify import fixture, qualify
+from qualify import fixture, qualify, socket_directory
 from responder import Script
+from transport import Driver
 from wire import Refused, encode, frame
 
 JOB = "agent-" + "a" * 32
@@ -27,19 +28,19 @@ UID = "00000000-0000-0000-0000-000000000001"
 class Evidence(unittest.TestCase):
     def test_script_requires_correlated_output(self):
         script = Script(UID)
-        first = script.response(dict(tools=[{"name": "exec_command"}]))
+        first = script.response({"tools": [{"name": "exec_command"}]})
         self.assertEqual(first["name"], "exec_command")
-        result = dict(
-            type="function_call_output",
-            output=f"exited with code 0\nproof:{UID}:original",
-        )
+        result = {
+            "type": "function_call_output",
+            "output": f"exited with code 0\nproof:{UID}:original",
+        }
         with self.assertRaises(Refused):
-            script.response(dict(input=[dict(result, call_id="old")]))
+            script.response({"input": [dict(result, call_id="old")]})
         patch_call = script.response(
-            dict(
-                input=[dict(result, call_id=first["call_id"])],
-                tools=[dict(name="apply_patch")],
-            )
+            {
+                "input": [dict(result, call_id=first["call_id"])],
+                "tools": [{"name": "apply_patch"}],
+            }
         )
         self.assertEqual(patch_call["name"], "apply_patch")
         self.assertNotEqual(patch_call["call_id"], first["call_id"])
@@ -134,6 +135,23 @@ class Host(unittest.TestCase):
         self.assertTrue(row["reserved"])
         self.assertIsNone(row["result"])
         self.target.remove.assert_called_once_with(UID)
+
+    def test_local_bind_failure_releases_slot(self):
+        with (
+            patch("tempfile.tempdir", str(self.root / ("x" * 120))),
+            socket_directory() as tmp,
+        ):
+            self.assertLess(len(tmp + "/page-link/request"), 108)
+            target = Local(Path(tmp), None, None)
+            with (
+                patch("socket.socket.bind", side_effect=OSError()),
+                self.assertRaises(OSError),
+            ):
+                qualify(self.store, self.base, target, None, Mock())
+            self.assertIsNone(target.uid)
+            row = self.store.db.execute("SELECT * FROM sessions").fetchone()
+            self.assertFalse(row["reserved"])
+            self.assertEqual(row["state"], "failed")
 
     def test_wrong_initial_tree(self):
         with self.assertRaises(Refused):

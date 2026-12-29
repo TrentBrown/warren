@@ -27,12 +27,17 @@ def pod():
     actual = manifest(JOB, IMAGE)
     actual["metadata"].update(uid=UID, generation=1)
     actual["spec"].update(nodeName="node1", serviceAccount="default", priority=0)
-    actual["status"] = dict(
-        phase="Running",
-        containerStatuses=[
-            dict(name="executor", restartCount=0, ready=True, state={"running": {}})
+    actual["status"] = {
+        "phase": "Running",
+        "containerStatuses": [
+            {
+                "name": "executor",
+                "restartCount": 0,
+                "ready": True,
+                "state": {"running": {}},
+            }
         ],
-    )
+    }
     return actual
 
 
@@ -42,31 +47,31 @@ class Restrictions(unittest.TestCase):
             root = Path(name)
             config = root / "config"
             record = root / "profile"
-            raw = dict(
-                contexts=[
-                    dict(name="ctx", context=dict(cluster="dev", user="operator"))
+            raw = {
+                "contexts": [
+                    {"name": "ctx", "context": {"cluster": "dev", "user": "operator"}}
                 ],
-                clusters=[
-                    dict(
-                        name="dev",
-                        cluster={
+                "clusters": [
+                    {
+                        "name": "dev",
+                        "cluster": {
                             "server": "https://example.invalid",
                             "certificate-authority-data": "ca",
                         },
-                    )
+                    }
                 ],
-                users=[dict(name="operator", user={"token": "synthetic"})],
-            )
+                "users": [{"name": "operator", "user": {"token": "synthetic"}}],
+            }
             config.write_text(json.dumps(raw))
             config.chmod(0o600)
-            settings = dict(
-                enabled=True,
-                context="ctx",
-                image=IMAGE,
-                kubeconfig=str(config),
-                sha256=hashlib.sha256(config.read_bytes()).hexdigest(),
-                verified=dict.fromkeys(GUARDS, True),
-            )
+            settings = {
+                "enabled": True,
+                "context": "ctx",
+                "image": IMAGE,
+                "kubeconfig": str(config),
+                "sha256": hashlib.sha256(config.read_bytes()).hexdigest(),
+                "verified": dict.fromkeys(GUARDS, True),
+            }
             record.touch(mode=0o600)
             for mutation in (
                 {"enabled": False},
@@ -90,7 +95,7 @@ class Restrictions(unittest.TestCase):
             record.write_text(
                 json.dumps(
                     settings
-                    | dict(sha256=hashlib.sha256(config.read_bytes()).hexdigest())
+                    | {"sha256": hashlib.sha256(config.read_bytes()).hexdigest()}
                 )
             )
             with self.assertRaises(Refused):
@@ -142,9 +147,9 @@ class Restrictions(unittest.TestCase):
     def test_replacement(self):
         expected = manifest(JOB, IMAGE)
         for patch_meta in (
-            dict(uid="other"),
-            dict(generation=2),
-            dict(deletionTimestamp="now"),
+            {"uid": "other"},
+            {"generation": 2},
+            {"deletionTimestamp": "now"},
         ):
             actual = pod()
             actual["metadata"].update(patch_meta)

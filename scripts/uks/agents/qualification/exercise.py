@@ -27,9 +27,12 @@ def files(content):
 
 def tool(index, call):
     if index == 1:
-        return dict(
-            type="custom_tool_call", name="apply_patch", call_id=call, input=PATCH
-        )
+        return {
+            "type": "custom_tool_call",
+            "name": "apply_patch",
+            "call_id": call,
+            "input": PATCH,
+        }
     commands = {
         0: "grep -q pending index.html",
         2: TEST,
@@ -42,12 +45,12 @@ def tool(index, call):
         + MARKS[index]
         + '\\n" "$(cat /tmp/worker-identity)"'
     )
-    return dict(
-        type="function_call",
-        name="exec_command",
-        call_id=call,
-        arguments=json.dumps(dict(cmd=cmd, yield_time_ms=25000)),
-    )
+    return {
+        "type": "function_call",
+        "name": "exec_command",
+        "call_id": call,
+        "arguments": json.dumps({"cmd": cmd, "yield_time_ms": 25000}),
+    }
 
 
 def verify(index, output, uid):

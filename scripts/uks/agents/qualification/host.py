@@ -56,46 +56,46 @@ class Client:
 
     def initialize(self, port, secret):
         self.rpc(
-            dict(
-                id=1,
-                method="initialize",
-                params=dict(
-                    clientInfo=dict(name="warren", version="1"),
-                    capabilities=dict(experimentalApi=True),
-                ),
-            ),
+            {
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "clientInfo": {"name": "warren", "version": "1"},
+                    "capabilities": {"experimentalApi": True},
+                },
+            },
             True,
         )
-        self.send(dict(method="initialized", params={}))
+        self.send({"method": "initialized", "params": {}})
         self.rpc(
-            dict(
-                id=2,
-                method="environment/add",
-                params=dict(
-                    environmentId=self.conn.uid,
-                    execServerUrl=f"ws://127.0.0.1:{port}",
-                    authBearerToken=secret,
-                    connectTimeoutMs=5000,
-                ),
-            ),
+            {
+                "id": 2,
+                "method": "environment/add",
+                "params": {
+                    "environmentId": self.conn.uid,
+                    "execServerUrl": f"ws://127.0.0.1:{port}",
+                    "authBearerToken": secret,
+                    "connectTimeoutMs": 5000,
+                },
+            },
             True,
         )
 
     def exercise(self):
         start = self.conn.request(
-            dict(id=3, method="thread/start", params=dict(cwd=CWD))
+            {"id": 3, "method": "thread/start", "params": {"cwd": CWD}}
         )
         start["params"].update(approvalPolicy="never")
         self.rpc(start)
-        args = dict(
-            cwd=CWD,
-            threadId=self.conn.thread,
-            input=[dict(type="text", text="fixed local qualification")],
-        )
-        turn = self.conn.request(dict(id=4, method="turn/start", params=args))
+        args = {
+            "cwd": CWD,
+            "threadId": self.conn.thread,
+            "input": [{"type": "text", "text": "fixed local qualification"}],
+        }
+        turn = self.conn.request({"id": 4, "method": "turn/start", "params": args})
         turn["params"].update(
             approvalPolicy="never",
-            sandboxPolicy=dict(type="externalSandbox", networkAccess="enabled"),
+            sandboxPolicy={"type": "externalSandbox", "networkAccess": "enabled"},
         )
         self.rpc(turn)
         for _ in range(512):
@@ -112,21 +112,22 @@ def run_turn(owner, binary, directory):
     token = os.urandom(32).hex()
     connection = owner.attach("direct")
     try:
-        with timeout(150), owner.driver.tunnel(directory, token) as broken:
-            with child(app(binary, directory, connection.uid)) as p:
-                port = int(p.stdout.readline(10))
-                require(0 < port < 65536)
-                client = Client(p, connection, broken)
-                client.initialize(port, token)
-                client.exercise()
-                receipt = json.loads((directory / "verified").read_bytes())
-                require(
-                    receipt["uid"] == connection.uid
-                    and len(receipt["calls"])
-                    == len(set(receipt["calls"]))
-                    == len(MARKS)
-                )
-                require(not broken.is_set() and p.poll() is None)
+        with (
+            timeout(150),
+            owner.driver.tunnel(directory, token) as broken,
+            child(app(binary, directory, connection.uid)) as p,
+        ):
+            port = int(p.stdout.readline(10))
+            require(0 < port < 65536)
+            client = Client(p, connection, broken)
+            client.initialize(port, token)
+            client.exercise()
+            receipt = json.loads((directory / "verified").read_bytes())
+            require(
+                receipt["uid"] == connection.uid
+                and len(receipt["calls"]) == len(set(receipt["calls"])) == len(MARKS)
+            )
+            require(not broken.is_set() and p.poll() is None)
         connection.detach()
         return receipt
     except BaseException:

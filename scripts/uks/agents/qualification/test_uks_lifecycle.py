@@ -11,7 +11,7 @@ sys.path[:0] = [
     str(Path(__file__).resolve().parents[1]),
 ]
 from qualification_profile import NS, manifest
-from test_uks_profile import JOB, UID, IMAGE, POLICY, pod
+from test_uks_profile import IMAGE, JOB, POLICY, UID, pod
 from uks import UKS
 from wire import Refused
 
@@ -56,14 +56,14 @@ class Lifecycle(unittest.TestCase):
     def test_full_api_sequence(self, run, config):
         k = self.cluster()
         k.job = k.uid = None
-        k.p = dict(image=IMAGE, context="dev", kubeconfig="/private/qualification")
+        k.p = {"image": IMAGE, "context": "dev", "kubeconfig": "/private/qualification"}
         actual = pod()
         requests = []
 
         def reply(verb, kind, *args, body=None):
             requests.append((verb, kind))
             if kind == "networkpolicies.networking.k8s.io":
-                return json.dumps(dict(items=[POLICY])).encode()
+                return json.dumps({"items": [POLICY]}).encode()
             if verb == "create":
                 self.assertEqual(body, manifest(JOB, IMAGE))
             if verb == "delete":
@@ -94,7 +94,7 @@ class Lifecycle(unittest.TestCase):
 
     def test_guard_changed(self):
         k = self.cluster()
-        k.api.return_value = json.dumps(dict(items=[POLICY, POLICY])).encode()
+        k.api.return_value = json.dumps({"items": [POLICY, POLICY]}).encode()
         with self.assertRaises(ValueError):
             k.command("serve")
         self.assertEqual(k.api.call_count, 1)

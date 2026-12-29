@@ -17,10 +17,15 @@ from codex_controller import own, request
 from codex_history import replay
 from exercise import BEFORE
 from host import run_turn
-from transport import Driver
 from isolation import Local
 from ledger import Ledger
+from transport import Driver
 from wire import require
+
+
+def socket_directory():
+    # Linux sun_path is 108 bytes. Managed runner TMPDIR can exceed that alone.
+    return tempfile.TemporaryDirectory(dir="/tmp", prefix="warren-")
 
 
 def fixture(path):
@@ -64,7 +69,7 @@ def qualify(store, base, target, binary, confirm):
     with own(store, job, Driver(store, target)) as owner:
         try:
             owner.start({"total": 1, "codex": 1})
-            with tempfile.TemporaryDirectory(prefix="warren-link-") as directory:
+            with socket_directory() as directory:
                 proof = run_turn(owner, binary, Path(directory))
             result = owner.deliver(confirm)
             require((Path(store.repo) / "index.html").read_bytes() == BEFORE)
@@ -112,7 +117,7 @@ def main():
     base = fixture(repo)
     store = Ledger(args.state, "qualification", repo)
     print("Fixture", repo, flush=True)
-    with tempfile.TemporaryDirectory(prefix="warren-local-") as folder:
+    with socket_directory() as folder:
         if args.local_browser:
             require(args.local_browser.is_absolute() and args.local_browser.is_file())
             target = Local(Path(folder), args.codex, args.local_browser)

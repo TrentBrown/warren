@@ -34,13 +34,13 @@ class Script:
             verify(index - 1, result["output"], self.uid)
         if index == len(MARKS):
             Path("/link/verified").write_text(
-                json.dumps(dict(uid=self.uid, calls=self.calls))
+                json.dumps({"uid": self.uid, "calls": self.calls})
             )
-            item = dict(
-                type="message",
-                role="assistant",
-                content=[dict(type="output_text", text="verified")],
-            )
+            item = {
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "verified"}],
+            }
         else:
             call = "call_" + os.urandom(12).hex()
             item = tool(index, call)
@@ -71,12 +71,12 @@ class Responder(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             rid = f"resp_{script.position}"
             self.send_event(
-                "response.created", response=dict(id=rid, status="in_progress")
+                "response.created", response={"id": rid, "status": "in_progress"}
             )
             self.send_event("response.output_item.done", output_index=0, item=item)
             self.send_event(
                 "response.completed",
-                response=dict(id=rid, status="completed", output=[item]),
+                response={"id": rid, "status": "completed", "output": [item]},
             )
         except (Refused, OSError, ValueError, TypeError, KeyError, IndexError):
             # Never include request data in HTTP diagnostics.

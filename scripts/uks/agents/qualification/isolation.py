@@ -50,14 +50,14 @@ def box(binary):
     ]
     for script in ("responder.py", "exercise.py", "worker.py", "probe.cjs"):
         args += ["--ro-bind", str(HERE / script), "/opt/" + script]
-    for k, v in dict(
-        PATH="/tools:/usr/bin:/bin",
-        HOME="/sandbox",
-        CODEX_HOME="/sandbox",
-        LANG="C.UTF-8",
-        USER="worker",
-        SHELL="/bin/bash",
-    ).items():
+    for k, v in {
+        "PATH": "/tools:/usr/bin:/bin",
+        "HOME": "/sandbox",
+        "CODEX_HOME": "/sandbox",
+        "LANG": "C.UTF-8",
+        "USER": "worker",
+        "SHELL": "/bin/bash",
+    }.items():
         args += ["--setenv", k, v]
     return args
 
@@ -103,6 +103,7 @@ def observe(listener, directory, browser):
                     stdout=sp.DEVNULL,
                     stderr=sp.DEVNULL,
                     timeout=20,
+                    check=False,
                 )
                 if result.returncode == 0:
                     client.sendall(b"PASS")
@@ -121,12 +122,13 @@ class Local:
         self.browser = browser
         self.uid = None
         self.listener = None
+        self.observer = None
 
     def create(self, job):
         require(self.uid is None)
-        self.uid = os.urandom(16).hex()
         for name in ("page-link", "work", "temp"):
             (self.folder / name).mkdir()
+        self.uid = os.urandom(16).hex()
         directory = self.folder / "page-link"
         self.listener = socket.socket(socket.AF_UNIX)
         self.listener.bind(str(directory / "request"))
@@ -170,9 +172,11 @@ class Local:
 
     def remove(self, uid):
         require(self.uid and self.uid == uid)
-        self.listener.close()
-        self.observer.join(23)
-        require(not self.observer.is_alive())
+        if self.listener is not None:
+            self.listener.close()
+        if self.observer is not None and self.observer.is_alive():
+            self.observer.join(23)
+            require(not self.observer.is_alive())
         shutil.rmtree(self.folder / "work")
         shutil.rmtree(self.folder / "temp")
         self.uid = None

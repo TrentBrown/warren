@@ -91,7 +91,7 @@ def manifest(job, image):
             "readOnlyRootFilesystem": True,
             "capabilities": {"drop": ["ALL"]},
         },
-        "volumeMounts": [dict(name=k, mountPath=v) for k, v in mounts.items()],
+        "volumeMounts": [{"name": k, "mountPath": v} for k, v in mounts.items()],
         "env": [
             uid,
             {"name": "HOME", "value": "/tmp"},
@@ -155,12 +155,12 @@ def validate(pod, expected, uid):
         )
         require(
             toleration
-            == dict(
-                key=toleration["key"],
-                operator="Exists",
-                effect="NoExecute",
-                tolerationSeconds=300,
-            )
+            == {
+                "key": toleration["key"],
+                "operator": "Exists",
+                "effect": "NoExecute",
+                "tolerationSeconds": 300,
+            }
         )
     require(spec == expected["spec"])
     status = pod["status"]

@@ -115,9 +115,11 @@ class UKS:
             while (state := self.state()) != "terminal":
                 require(state in ("ready", "pending"))
                 time.sleep(1)
-            options = dict(
-                kind="DeleteOptions", apiVersion="v1", preconditions={"uid": uid}
-            )
+            options = {
+                "kind": "DeleteOptions",
+                "apiVersion": "v1",
+                "preconditions": {"uid": uid},
+            }
             self.api(
                 "delete",
                 "--raw",
