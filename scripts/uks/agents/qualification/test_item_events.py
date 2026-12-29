@@ -66,13 +66,25 @@ class Notifications(unittest.TestCase):
                 with self.subTest(index=index, fault=fault), self.assertRaises(Refused):
                     observe(frames).finish(SUMMARY, CALLS)
 
-    def exercise(self, frames):
+    def exercise(self, frames, *, buffered=b"", trailing=b"", exit_code=0):
         conn = Mock(thread=CONN.thread, turn=CONN.turn, uid="worker")
         conn.request.side_effect = lambda frame: frame
         client = Client(Mock(), conn, Mock())
+        client.p.poll.return_value = None
+        client.p.stdout.read.return_value = trailing
+        client.p.wait.return_value = exit_code
+        client.broken.is_set.return_value = False
+        client.buffer = buffered
+        start = {
+            "method": "turn/started",
+            "params": {
+                "threadId": CONN.thread,
+                "turn": {"id": CONN.turn, "items": [], "status": "inProgress"},
+            },
+        }
         client.rpc = Mock(return_value={"result": {"turn": {"items": []}}})
         end = {"method": "turn/completed", "params": {"turn": SUMMARY}}
-        client.read = Mock(side_effect=[*frames, end])
+        client.read = Mock(side_effect=[start, *frames, end])
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root)
             (directory / "verified").write_text(
@@ -87,6 +99,30 @@ class Notifications(unittest.TestCase):
         frames[7]["params"]["item"].update(status="failed", exitCode=1)
         with self.assertRaises(Refused):
             self.exercise(frames)
+
+    def test_early_turn_rejected_during_rpc(self):
+        client = Client(Mock(), Mock(), Mock())
+        client.send = Mock()
+        early = {
+            "method": "turn/started",
+            "params": {"turn": {"items": [{"status": "failed"}]}},
+        }
+        client.read = Mock(side_effect=[early, {"id": 4, "result": {}}])
+        with self.assertRaises(Refused):
+            client.rpc({"id": 4})
+
+    def test_only_eof_and_clean_exit_can_finish(self):
+        for trailing in (
+            b'{"method":"item/completed","params":{"item":{"id":"3","status":"failed"}}}\n',
+            b'{"id":5,"method":"item/fileChange/requestApproval"}\n',
+            b"{",
+        ):
+            with self.assertRaises(Refused):
+                self.exercise(events(), buffered=trailing)
+            with self.assertRaises(Refused):
+                self.exercise(events(), trailing=trailing[:1])
+        with self.assertRaises(Refused):
+            self.exercise(events(), exit_code=1)
 
     def test_missing_duplicate_and_misbound(self):
         for index in range(12):

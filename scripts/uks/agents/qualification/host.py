@@ -52,8 +52,8 @@ class Client:
             if "id" in reply:
                 require(reply["id"] == frame["id"] and "result" in reply)
                 return reply if initialize else self.conn.response(reply)
-            require(reply["method"] not in ("turn/completed", "error"))
-            require(not reply["method"].startswith("item/"))
+            require(reply["method"] != "error")
+            require(not reply["method"].startswith(("item/", "turn/")))
         raise ValueError()
 
     def initialize(self, port, secret):
@@ -83,6 +83,15 @@ class Client:
             True,
         )
 
+    def close_stream(self):
+        # Final in-band success must also be the last record in the pipe.
+        # run_turn's deadline covers the EOF read. Driver.tunnel separately
+        # checks orderly forwarding shutdown after this intentional EOF.
+        require(not self.buffer and not self.broken.is_set() and self.p.poll() is None)
+        self.p.stdin.close()
+        require(self.p.stdout.read(1) == b"")
+        require(self.p.wait(timeout=7) == 0)
+
     def exercise(self, directory):
         start = self.conn.request(
             {"id": 3, "method": "thread/start", "params": {"cwd": CWD}}
@@ -102,12 +111,17 @@ class Client:
         started = self.rpc(turn)["result"]["turn"]
         require(started["items"] == [])
         items = Items()
+        active = None
         for _ in range(512):
             frame = self.read()
             require("id" not in frame and frame["method"] != "error")
             if frame["method"] in ("item/started", "item/completed"):
+                require(active is not None)
                 items.record(frame, self.conn)
             elif frame["method"] == "turn/started":
+                require(
+                    active is None and frame["params"]["threadId"] == self.conn.thread
+                )
                 active = frame["params"]["turn"]
                 require(active["id"] == self.conn.turn and active["items"] == [])
                 require(
@@ -120,10 +134,14 @@ class Client:
                     and len(receipt["calls"]) == len(MARKS)
                 )
                 items.finish(frame["params"]["turn"], receipt["calls"])
+                self.close_stream()
                 self.conn.completed(frame)
                 return receipt
-            elif frame["method"].startswith("item/"):
-                require(frame["method"] == "item/commandExecution/outputDelta")
+            elif frame["method"].startswith(("item/", "turn/")):
+                require(
+                    frame["method"]
+                    in ("item/commandExecution/outputDelta", "turn/diff/updated")
+                )
         raise ValueError()
 
 
@@ -141,7 +159,6 @@ def run_turn(owner, binary, directory):
             client = Client(p, connection, broken)
             client.initialize(port, token)
             receipt = client.exercise(directory)
-            require(not broken.is_set() and p.poll() is None)
         connection.detach()
         require(owner.active is None and owner.driver.closed)
         owner.driver.turn_verified = True

@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from package_check import FILES, stage
 from targets import Local, Remote
+from targets import docker as inspect_docker
 from test_qualification import IMAGE_ID, JOB
 from wire import Refused
 from worker import executor
@@ -122,6 +123,12 @@ class Worker(unittest.TestCase):
             docker.assert_any_call("rm", cid)
             self.assertIsNone(local.uid)
             return clean
+
+    def test_absence_probe_preserves_nonempty_output(self):
+        with patch("targets.sp.check_output") as output:
+            for raw in (b"", b" ", b"\n", b"\f", b"container\n"):
+                output.return_value = raw
+                self.assertEqual(inspect_docker("ps", "-aq"), raw.decode())
 
     def test_bad_sample_survives_clean_teardown(self):
         self.assertTrue(self.remove_with())

@@ -73,7 +73,7 @@ class UKS:
 
     def state(self):
         raw = self.api("get", "pod", self.job, "--ignore-not-found", "-o", "json")
-        if not raw.strip():
+        if raw == b"":
             self.observed.conflict = True
             return "absent"
         require(self.uid)
@@ -175,7 +175,7 @@ class UKS:
                 raw = self.api(
                     "get", "pod", self.job, "--ignore-not-found", "-o", "json"
                 )
-                if not raw.strip():
+                if raw == b"":
                     return state == "succeeded"
                 self.confirm_deletion(raw, state)
                 time.sleep(1)

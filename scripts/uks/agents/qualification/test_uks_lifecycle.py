@@ -42,12 +42,7 @@ class Lifecycle(unittest.TestCase):
 
     def test_terminal_precedes_uid_delete(self):
         k = self.cluster()
-        actual = pod()
-        actual["status"]["phase"] = "Succeeded"
-        actual["status"]["containerStatuses"][0]["ready"] = False
-        actual["status"]["containerStatuses"][0]["state"] = {
-            "terminated": {"reason": "Completed", "exitCode": 0}
-        }
+        actual = terminal()
         k.api.side_effect = [json.dumps(actual).encode()] * 2 + [RECEIPT, b""]
         self.assertTrue(k.remove(UID))
         calls = k.api.call_args_list
@@ -56,6 +51,16 @@ class Lifecycle(unittest.TestCase):
         )
         self.assertEqual(calls[2].kwargs["body"]["preconditions"], {"uid": UID})
         self.assertIn(f"/api/v1/namespaces/{NS}/pods/{JOB}", calls[2].args)
+
+    def test_only_empty_bytes_prove_absence(self):
+        good = json.dumps(terminal()).encode()
+        for raw in (b" ", b"\n", b"\v", b"\f", b"\r\n", b"{"):
+            k = self.cluster()
+            k.api.side_effect = [good, good, RECEIPT, raw, b""]
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                k.remove(UID)
+            self.assertTrue(k.observed.conflict)
+            self.assertEqual(k.api.call_count, 4)
 
     def test_failed_exit_still_removes_but_forbids_release(self):
         for phase, code in (("Failed", 1), ("Failed", 0), ("Succeeded", 1)):

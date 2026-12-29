@@ -39,17 +39,14 @@ class Remote(CreationFence):
 
 
 def docker(*args):
-    return (
-        sp.check_output(
-            ["docker", *args],
-            stdin=sp.DEVNULL,
-            stderr=sp.DEVNULL,
-            env=ENV,
-            timeout=25,
-        )
-        .decode()
-        .strip()
-    )
+    output = sp.check_output(
+        ["docker", *args],
+        stdin=sp.DEVNULL,
+        stderr=sp.DEVNULL,
+        env=ENV,
+        timeout=25,
+    ).decode()
+    return output if args[0] == "ps" else output.removesuffix("\n")
 
 
 def healthy(state):
@@ -148,6 +145,6 @@ class Local(CreationFence):
         state = self.inspect()
         require(state["Status"] == "exited")
         require(docker("rm", self.cid) == self.cid)
-        require(not docker("ps", "-aq", "--no-trunc", "--filter", "id=" + self.cid))
+        require(docker("ps", "-aq", "--no-trunc", "--filter", "id=" + self.cid) == "")
         self.uid = None
         return status == "0" and self.healthy
