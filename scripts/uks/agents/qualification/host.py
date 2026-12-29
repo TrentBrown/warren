@@ -8,10 +8,8 @@ from cluster import timeout
 from codex_protocol import CWD
 from exercise import MARKS
 from isolation import app
-from wire import require
-
-
 from transport import child, write
+from wire import require
 
 
 class Client:
