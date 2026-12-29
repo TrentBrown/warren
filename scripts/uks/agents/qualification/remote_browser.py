@@ -4,7 +4,7 @@ import json
 import os
 import subprocess as sp
 
-from codex_controller import NeverCreated
+from creation import CreationFence
 from exercise import AFTER
 from uks import ENTRY, ENV, UKS
 from wire import require
@@ -40,7 +40,7 @@ class RemoteBrowser(UKS):
         unsettled.clear()
 
 
-class Pair:
+class Pair(CreationFence):
     def __init__(self, worker_profile, browser_profile, state):
         self.worker = UKS(worker_profile)
         self.browser = RemoteBrowser(browser_profile)
@@ -49,8 +49,7 @@ class Pair:
         require(all(self.p[k] == other[k] for k in ("context", "sha256")))
         require(self.p["image"].split("@")[1] != other["image"].split("@")[1])
         self.state = state
-        self.assignment = self.active = None
-        self.submitted = False
+        super().__init__()
         self.attempted = False
         self.ready = False
 
@@ -58,28 +57,14 @@ class Pair:
     def uid(self):
         return self.worker.uid
 
-    def bind(self, job, active):
-        # Bound only to the new assignment in qualify(), never on recovery.
-        require(self.assignment is None and job and callable(active))
-        self.assignment, self.active = job, active
-
     def fence(self, job):
-        require(job == self.assignment and self.active is not None)
-        require(not self.submitted and not self.attempted)
-        require(self.worker.job is None and self.worker.uid is None)
+        require(not self.attempted and self.worker.job is None)
         require(self.browser.job is None and self.browser.uid is None)
-        self.active = None
-        return NeverCreated(job)
+        return super().fence(job)
 
     def create(self, job):
-        def authorize():
-            require(self.active and self.active() and not self.submitted)
-            # From this point even a lost reply needs operator reconciliation.
-            self.submitted = True
-
-        require(job == self.assignment and not self.submitted)
-        require(self.active and self.active())
-        return self.worker.create(job, before_send=authorize)
+        self.check_creation(job)
+        return self.worker.create(job, before_send=lambda: self.begin_creation(job))
 
     def receipt(self):
         return {

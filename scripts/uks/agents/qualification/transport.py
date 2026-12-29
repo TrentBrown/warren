@@ -184,7 +184,7 @@ class Driver:
         return Checked(uid, data, ws.tree(files(AFTER)), p.returncode)
 
     def remove(self, job, uid):
-        if type(self.target) is Pair and self.uid is None and uid is None:
+        if self.uid is None and uid is None:
             return self.target.fence(job)
         require(self.uid and self.job == job and uid in (None, self.uid))
         self.clean_exit = self.target.remove(self.uid) is True

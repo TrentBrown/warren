@@ -4,14 +4,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path[:0] = [
     str(Path(__file__).resolve().parent),
     str(Path(__file__).resolve().parents[1]),
 ]
+from codex_controller import request
 from codex_fixtures import complete, open_thread, turn
 from exercise import AFTER
+from isolation import Local
 from ledger import Ledger
 from qualify import fixture, qualify
 from test_qualification import local_target, reply
@@ -27,6 +29,49 @@ def run(owner, *_):
     complete(conn)
     conn.detach()
     return {}
+
+
+class LocalAdmission(unittest.TestCase):
+    def test_cancel_after_reservation(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            repo = root / "repo"
+            base = fixture(repo)
+            store = Ledger(root, "qualification", repo)
+            self.addCleanup(store.db.close)
+            target = Local(root, None, None)
+            reserve = store.reserve
+
+            def cancel(job, *args):
+                reserve(job, *args)
+                store.cancel(job)
+
+            with patch.object(store, "reserve", cancel), self.assertRaises(Refused):
+                qualify(store, base, target, None, Mock())
+            row = store.get(target.assignment)
+            self.assertEqual(row["state"], "cancelled")
+            self.assertFalse(row["reserved"])
+            self.assertFalse((root / "work").exists())
+            with self.assertRaises(Refused):
+                target.create(target.assignment)
+            another = request(store, "another", base)
+            reserve(another, {"total": 1, "codex": 1}, row["profile"])
+
+    def test_no_unbound_foreign_or_uncertain_receipt(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            target = Local(root, None, None)
+            with self.assertRaises(Refused):
+                target.fence("job")
+            target.bind("job", lambda: True)
+            with self.assertRaises(Refused):
+                target.fence("another")
+            (root / "temp").mkdir()
+            with self.assertRaises(FileExistsError):
+                target.create("job")
+            self.assertTrue((root / "work").exists())
+            with self.assertRaises(Refused):
+                target.fence("job")
 
 
 class Delivery(unittest.TestCase):

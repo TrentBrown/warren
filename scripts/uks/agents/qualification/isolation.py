@@ -4,6 +4,7 @@ import os
 import shutil
 from pathlib import Path
 
+from creation import CreationFence
 from wire import require
 
 HERE = Path(__file__).resolve().parent
@@ -78,10 +79,11 @@ def app(binary, link, uid):
     ]
 
 
-class Local:
+class Local(CreationFence):
     """Fresh PID and network namespaces on each invocation, shared private scratch."""
 
     def __init__(self, folder, binary, browser):
+        super().__init__()
         self.folder = folder
         self.binary = binary
         self.browser = browser
@@ -89,6 +91,7 @@ class Local:
 
     def create(self, job):
         require(self.uid is None)
+        self.begin_creation(job)
         for name in ("work", "temp"):
             (self.folder / name).mkdir()
         self.uid = os.urandom(16).hex()

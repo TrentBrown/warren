@@ -7,6 +7,7 @@ import secrets
 import subprocess as sp
 import sys
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 sys.path[:0] = [
@@ -80,8 +81,7 @@ def verify_source(row):
 def qualify(store, base, target, binary, confirm):
     driver = Driver(store, target)
     job = request(store, secrets.token_hex(16), base)
-    if type(target) is Pair:
-        target.bind(job, lambda: not store.get(job)["stop"])
+    target.bind(job, lambda: not store.get(job)["stop"])
     print("Assignment", job, flush=True)
     with own(store, job, driver) as owner:
         try:
@@ -145,7 +145,7 @@ def main():
     base = fixture(repo)
     store = Ledger(args.state, "qualification", repo)
     print("Fixture", repo, flush=True)
-    with socket_directory() as folder:
+    with closing(store.db), socket_directory() as folder:
         if not args.uks_profile:
             target = Local(Path(folder), args.local_executor, args.local_browser)
 
