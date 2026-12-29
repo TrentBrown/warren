@@ -28,6 +28,19 @@ def setup(db):
     db.execute("""CREATE TABLE IF NOT EXISTS codex_history(
         job TEXT, position INTEGER, event TEXT, client TEXT, PRIMARY KEY(job,position))""")
 
+    db.execute("""CREATE TABLE IF NOT EXISTS codex_turns(
+        job TEXT, turn TEXT, PRIMARY KEY(job,turn))""")
+    # Ledger.cancel ends pending jobs without a controller. Limit this hook to
+    # controller assignments so the manual workflow remains independent.
+    db.execute("""CREATE TRIGGER IF NOT EXISTS codex_pending_cancel
+        AFTER UPDATE OF state ON sessions
+        WHEN OLD.state='pending' AND NEW.state='cancelled'
+        AND EXISTS (SELECT 1 FROM codex_bindings WHERE job=NEW.id)
+        BEGIN
+            INSERT INTO codex_history SELECT NEW.id,coalesce(max(position),0)+1,'cancelled',NULL
+            FROM codex_history WHERE job=NEW.id;
+        END""")
+
 
 def emit(db, job, event, client=None):
     if event not in EVENTS or client not in (None, "t3", "direct"):

@@ -1,12 +1,9 @@
-"""Admission, live connection fencing and client-independent replay."""
+"""Live connection fencing and client-independent replay."""
 
 import json
 import subprocess
 import sys
-import threading
 import unittest
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,79 +29,10 @@ def answer(ticket, decision="accept"):
 
 
 class Clients(Project):
-    @contextmanager
-    def fresh(self, project="first"):
-        ld = self.connect(project)
-        with closing(ld.db):
-            yield ld
-
     def setUp(self):
         super().setUp()
         self.job_id = request(self.store, "request", self.base)
         self.worker = Worker(self.store)
-
-    def test_exactly_once_and_capacity(self):
-        with self.assertRaises(Refused):
-            request(self.store, "request", "0" * 40)
-        self.assertEqual(1, self.store.db.execute("select count(*) from sessions").fetchone()[0])
-        with self.assertRaises(ValueError):
-            request(self.store, "x" * 129, self.base)
-        with self.fresh("other") as other:
-            with self.assertRaises(Refused), own(other, self.job_id, self.worker):
-                pass
-            with self.assertRaises(ValueError):
-                replay(self.root, "other", self.repo, self.job_id)
-            blocked = request(other, "request", self.base)
-            with own(self.store, self.job_id, self.worker) as first:
-                first.start(CAPS)
-                with self.assertRaises(BlockingIOError), own(self.store, self.job_id, self.worker):
-                    pass
-                with own(other, blocked, Worker(other)) as owner:
-                    for caps in [dict(total=1, codex=2), dict(total=2, codex=1)]:
-                        with self.assertRaises(Refused):
-                            owner.start(caps)
-                        self.assertEqual(other.status(blocked)["state"], "pending")
-
-    def test_racing_identical_requests(self):
-        barrier = threading.Barrier(2)
-
-        def admit():
-            with self.fresh() as ld:
-                barrier.wait(5)
-                try:
-                    return request(ld, "same", self.base)
-                except Refused:
-                    return None
-
-        with ThreadPoolExecutor(2) as pool:
-            jobs = [pool.submit(admit) for _ in range(2)]
-            self.assertEqual(sum(bool(j.result()) for j in jobs), 1)
-
-    def test_parallel_approvals(self):
-        barrier = threading.Barrier(2)
-        tickets = {}
-
-        def run(key):
-            with self.fresh() as ld:
-                job = request(ld, key, self.base)
-                with own(ld, job, Worker(ld)) as owner:
-                    owner.start(CAPS)
-                    c = open_thread(owner)
-                    turn(c)
-                    tickets[key] = approval(c)
-                    barrier.wait(5)
-                    with self.assertRaises(Refused):
-                        c.decision(answer(tickets["b" if key == "a" else "a"]))
-                    self.assertEqual(
-                        c.decision(answer(tickets[key], "decline")), answer(8, "decline")
-                    )
-                    complete(c)
-                    c.detach()
-                    owner.reconcile()
-                    return c.uid
-
-        with ThreadPoolExecutor(2) as pool:
-            self.assertEqual(len(set(pool.map(run, ["a", "b"]))), 2)
 
     def test_turn_fence_and_replay(self):
         with own(self.store, self.job_id, self.worker) as owner:
@@ -176,7 +104,7 @@ class Clients(Project):
                 )
             with self.assertRaises(Refused):
                 client.request(dict(method="thread/read", id=2, params=dict(threadId="wrong")))
-            turn(client)
+            turn(client, "next")
             token = approval(client)
             self.store.cancel(self.job_id)
             with self.assertRaises(Refused):

@@ -32,11 +32,13 @@ class Connection:
         self.turn = None
         self.pending = None
         self.tickets = {}
+        self.issued = set()
+        self.lost = False
         self.used = set()
 
     def verify(self, stage):
         current = self.owner.binding()
-        require(self.owner.active is self and current["attachment"] == self.token)
+        require(not self.lost and self.owner.active is self and current["attachment"] == self.token)
         require(self.owner.live(stage) == self.uid)
         return current["thread"]
 
@@ -45,15 +47,25 @@ class Connection:
             self.owner.move(stage)
             self.owner.event(event, self.client)
 
+    def transport_lost(self):
+        """Unexpected loss is terminal, even when the other endpoint is still alive."""
+        current = self.owner.binding()
+        require(self.owner.active is self and current["attachment"] == self.token)
+        if not self.lost:
+            self.lost = True
+            self.tickets.clear()
+            self.mark("interrupted", "interrupted")
+
     def detach(self):
-        require(self.pending is None and not self.tickets and not self.turn)
+        if self.pending or self.tickets or self.turn:
+            self.transport_lost()
         self.verify("idle")
         self.owner.event("detached", self.client)
         self.owner.active = None
 
     def request(self, frame):
         """Filter to the provider's text-only subset. Bind before forwarding."""
-        require(self.pending is None)
+        require(self.pending is None and "result" not in frame and "error" not in frame)
         method = frame["method"]
         rid = request_id(frame["id"])
         params = frame["params"]
@@ -93,8 +105,16 @@ class Connection:
         method = self.pending[1]
         if method == TURN:
             self.verify("sending")
-            self.turn = opaque(frame["result"]["turn"]["id"])
-            self.mark("running", "started")
+            tid = opaque(frame["result"]["turn"]["id"])
+            with self.owner.store.transaction():
+                inserted = self.owner.store.db.execute(
+                    "INSERT OR IGNORE INTO codex_turns(job,turn) VALUES(?,?)", (self.owner.job, tid)
+                )
+                require(inserted.rowcount == 1)
+                self.owner.move("running")
+                self.owner.event("started", self.client)
+            self.turn = tid
+            self.issued.clear()
         else:
             self._thread(method, frame["result"]["thread"])
         self.pending = None
@@ -125,7 +145,11 @@ class Connection:
         require(params["threadId"] == self.verify("running") == self.thread)
         require(params["turnId"] == self.turn and params.get("grantRoot") is None)
         rid = request_id(frame["id"])
-        require(rid not in self.tickets.values())
+        require("result" not in frame and "error" not in frame)
+        item = opaque(params["itemId"])
+        require(type(params["startedAtMs"]) is int)
+        require(("rpc", rid) not in self.issued and ("item", item) not in self.issued)
+        self.issued.update({("rpc", rid), ("item", item)})
         token = secrets.token_hex(24)
         self.tickets[token] = rid
         self.owner.event("approval", self.client)
@@ -133,6 +157,8 @@ class Connection:
 
     def decision(self, frame):
         require(self.turn and self.verify("running") == self.thread)
+        require(set(frame) == {"id", "result"} and type(frame["result"]) is dict)
+        require(set(frame["result"]) == {"decision"})
         token = frame["id"]
         require(token in self.tickets)
         answer = frame["result"]["decision"]
@@ -142,6 +168,7 @@ class Connection:
 
     def completed(self, frame):
         require(frame["method"] == "turn/completed" and self.turn)
+        require(not {"error", "result", "id"}.intersection(frame))
         params = frame["params"]
         require(params["threadId"] == self.verify("running") == self.thread)
         turn = params["turn"]

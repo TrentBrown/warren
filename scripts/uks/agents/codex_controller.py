@@ -4,29 +4,16 @@ import fcntl
 import secrets
 import sqlite3
 from contextlib import contextmanager
-from dataclasses import dataclass
 
+from codex_delivery import Checked, NeverCreated, Removal, checked_workspace, publish, removed_uid
 from codex_history import emit, opaque, setup
 from ledger import FINAL
-from wire import REPORT, Refused, decode, require
+from wire import Refused, require
 from workspace import Workspace
 
+__all__ = ["Checked", "NeverCreated", "Removal", "own", "request"]
+
 PROFILE = "warren-codex-controller-v1"
-
-
-@dataclass(frozen=True)
-class Checked:
-    uid: str
-    snapshot: bytes
-    tree: str
-    check_exit: int
-
-
-@dataclass(frozen=True)
-class Removal:
-    uid: str
-    worker_absent: bool
-    processes_gone: bool
 
 
 def request(ledger, request_id, base):
@@ -146,11 +133,9 @@ class Controller:
         # A missing uid means provision may have crashed. Driver must reconcile
         # by immutable job identity and return proof for the original generation.
         receipt = self.driver.remove(self.job, row["uid"])
-        require(isinstance(receipt, Removal) and opaque(receipt.uid))
-        require(row["uid"] is None or receipt.uid == row["uid"])
-        require(receipt.worker_absent is True and receipt.processes_gone is True)
+        uid = removed_uid(self.job, row["uid"], receipt)
         with self.store.transaction():
-            self.store.phase(self.job, "account-check", receipt.uid)
+            self.store.phase(self.job, "account-check", uid)
             self.event("removed")
 
     def reconcile(self):
@@ -186,11 +171,7 @@ class Controller:
             require(isinstance(proof, Checked) and proof.uid == uid)
             require(type(proof.check_exit) is int and proof.check_exit == 0)
             require(type(proof.snapshot) is bytes and self.driver.identity(self.job) == uid)
-            ws = Workspace(self.store.get(self.job))
-            ws.snapshot()
-            files = decode(proof.snapshot)
-            files.pop(REPORT, None)
-            require(ws.tree(files) == proof.tree)
+            ws = checked_workspace(self.store.get(self.job), proof)
             self.event("checked")
         finally:
             self._remove()
@@ -204,15 +185,7 @@ class Controller:
             pending = False
             require(not self.store.get(self.job)["stop"])
             require(confirm("RELEASE", self.job, proof) is True)
-            data = ws.publish(proof.snapshot, lambda: self.store.release(self.job))
-            branch = data["branch"]
-            commit = data["commit"]
-            require(ws.git("rev-parse", branch).strip().decode() == commit)
-            require(ws.git("rev-parse", branch + "^{tree}").strip().decode() == proof.tree)
-            if commit != ws.base:
-                parents = ws.git("rev-list", "--parents", "-n1", commit).decode().split()
-                require(parents == [commit, ws.base])
-            result = dict(data, check_exit=proof.check_exit, tree=proof.tree)
+            result = publish(ws, proof, lambda: self.store.release(self.job))
         finally:
             self._finish(result, pending)
         return result

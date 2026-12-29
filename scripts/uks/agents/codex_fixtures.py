@@ -1,5 +1,7 @@
 """Offline worker and Codex 0.177.1 protocol fixtures."""
 
+from contextlib import closing, contextmanager
+
 from codex_controller import Checked, Removal
 from codex_protocol import APPROVAL, CWD
 from session_fixtures import SessionFixture
@@ -81,6 +83,12 @@ def approval(c):
 
 
 class Project(SessionFixture):
+    @contextmanager
+    def fresh(self, project="first"):
+        ld = self.connect(project)
+        with closing(ld.db):
+            yield ld
+
     def prepare(self, owner):
         owner.start(CAPS)
         conn = open_thread(owner)
