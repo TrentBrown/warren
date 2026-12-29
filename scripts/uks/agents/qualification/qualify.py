@@ -66,12 +66,13 @@ def fixture(path):
 def qualify(store, base, target, binary, confirm):
     job = request(store, secrets.token_hex(16), base)
     print("Assignment", job, flush=True)
-    with own(store, job, Driver(store, target)) as owner:
+    driver = Driver(store, target)
+    with own(store, job, driver) as owner:
         try:
             owner.start({"total": 1, "codex": 1})
             with socket_directory() as directory:
                 proof = run_turn(owner, binary, Path(directory))
-            result = owner.deliver(confirm)
+            result = owner.deliver(lambda *args: driver.clean_exit and confirm(*args))
             require((Path(store.repo) / "index.html").read_bytes() == BEFORE)
             events = [
                 e["event"] for e in replay(store.root, store.project, store.repo, job)
@@ -130,6 +131,9 @@ def main():
             )
 
         data = qualify(store, base, target, args.codex, confirm)
+        if args.uks_profile:
+            data["operator_checks"] = target.p["verified"]
+            data["image"] = target.p["image"]
         print(json.dumps(dict(mode="local" if args.local_browser else "uks", **data)))
 
 

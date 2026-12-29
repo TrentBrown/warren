@@ -20,6 +20,7 @@ class Lifecycle(unittest.TestCase):
     def cluster(self):
         k = UKS.__new__(UKS)
         k.uid = UID
+        k.admission = None
         k.job = JOB
         k.expected = manifest(JOB, IMAGE)
         k.api = Mock()
@@ -33,13 +34,25 @@ class Lifecycle(unittest.TestCase):
             "terminated": {"exitCode": 0}
         }
         k.api.side_effect = [json.dumps(actual).encode()] * 2 + [b"{}", b""]
-        k.remove(UID)
+        self.assertTrue(k.remove(UID))
         calls = k.api.call_args_list
         self.assertEqual(
             [call.args[0] for call in calls], ["get", "get", "delete", "get"]
         )
         self.assertEqual(calls[2].kwargs["body"]["preconditions"], {"uid": UID})
         self.assertIn(f"/api/v1/namespaces/{NS}/pods/{JOB}", calls[2].args)
+
+    def test_failed_exit_still_removes_but_forbids_release(self):
+        for phase, code in (("Failed", 1), ("Failed", 0), ("Succeeded", 1)):
+            k = self.cluster()
+            actual = pod()
+            actual["status"]["phase"] = phase
+            actual["status"]["containerStatuses"][0]["state"] = {
+                "terminated": {"exitCode": code}
+            }
+            k.api.side_effect = [json.dumps(actual).encode()] * 2 + [b"{}", b""]
+            self.assertFalse(k.remove(UID))
+            self.assertEqual(k.api.call_args_list[2].args[0], "delete")
 
     def test_unverified_absence_or_replacement(self):
         k = self.cluster()

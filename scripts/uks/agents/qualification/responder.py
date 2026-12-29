@@ -103,7 +103,15 @@ def bridge(listener):
                 (client if src == worker else worker).sendall(data)
 
 
+def verify_version():
+    require(
+        sp.check_output(["codex", "--version"], timeout=5).strip()
+        == b"codex-cli 0.177.1"
+    )
+
+
 def main():
+    verify_version()
     require(os.environ["HOME"] == "/sandbox" and Path("/link/worker").is_socket())
     Path("/sandbox/environments.toml").write_text("include_local = false\n")
     mock = http.server.HTTPServer(("127.0.0.1", 0), Responder)

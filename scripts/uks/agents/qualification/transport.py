@@ -76,6 +76,7 @@ class Driver:
         self.store = store
         self.target = target
         self.job = None
+        self.clean_exit = False
         self.uid = None
         self.busy = False
 
@@ -141,5 +142,5 @@ class Driver:
 
     def remove(self, job, uid):
         require(self.uid and self.job == job and uid in (None, self.uid))
-        self.target.remove(self.uid)
+        self.clean_exit = self.target.remove(self.uid) is True
         return Removal(self.uid, True, True)

@@ -4,6 +4,7 @@ import os
 import select
 import signal
 import socket
+import stat
 import subprocess as sp
 import sys
 import time
@@ -82,8 +83,13 @@ def serve(uid):
                 process.kill()
 
 
+def exact_snapshot(root):
+    require(stat.S_IMODE((root / "index.html").lstat().st_mode) == 0o644)
+    return collect(root)
+
+
 def check():
-    raw = collect(ROOT)
+    raw = exact_snapshot(ROOT)
     require(decode(raw) == files(AFTER))
     for command in (["/bin/sh", "-ec", TEST], ["node", "/opt/probe.cjs"]):
         sp.run(
@@ -94,7 +100,7 @@ def check():
             stdout=sp.DEVNULL,
             stdin=sp.DEVNULL,
         )
-    require(raw == collect(ROOT))
+    require(raw == exact_snapshot(ROOT))
     sys.stdout.buffer.write(frame(raw))
 
 

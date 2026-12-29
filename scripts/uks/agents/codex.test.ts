@@ -6,6 +6,7 @@ if (process.platform === "linux") {
 		"test_codex_admission",
 		"test_codex_protocol",
 		"qualification/test_qualification",
+		"qualification/test_shutdown",
 		"qualification/test_uks_profile",
 		"qualification/test_uks_lifecycle",
 		"test_codex_lifecycle",

@@ -25,7 +25,7 @@ class UKS:
     def __init__(self, path):
         self.p = profile(path)
         self.uid = None
-        self.job = None
+        self.job = self.admission = None
         self.guard()
 
     def args(self, *args):
@@ -76,16 +76,21 @@ class UKS:
         )
         uid = pod["metadata"]["uid"]
         require(re.fullmatch("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}", uid))
+        # Return before any admission or readiness check so Controller.start
+        # durably records the creation UID, even for a rejected Pod.
         self.uid = uid
-        validate(pod, self.expected, uid)
-        with timeout(120):
-            while (status := self.state()) != "ready":
-                require(status == "pending")
-                time.sleep(1)
+        self.admission = pod
         return uid
 
     def identity(self):
         self.guard()
+        if self.admission is not None:
+            validate(self.admission, self.expected, self.uid)
+            with timeout(120):
+                while (status := self.state()) != "ready":
+                    require(status == "pending")
+                    time.sleep(1)
+            self.admission = None
         require(self.state() == "ready")
         return self.uid
 
@@ -112,7 +117,7 @@ class UKS:
                     stdout=sp.DEVNULL,
                     stderr=sp.DEVNULL,
                 )
-            while (state := self.state()) != "terminal":
+            while (state := self.state()) not in ("succeeded", "failed"):
                 require(state in ("ready", "pending"))
                 time.sleep(1)
             options = {
@@ -134,6 +139,6 @@ class UKS:
                     "get", "pod", self.job, "--ignore-not-found", "-o", "json"
                 )
                 if not raw.strip():
-                    return
+                    return state == "succeeded"
                 require(json.loads(raw)["metadata"]["uid"] == uid)
                 time.sleep(1)

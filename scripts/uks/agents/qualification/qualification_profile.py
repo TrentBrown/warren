@@ -176,8 +176,9 @@ def validate(pod, expected, uid):
     if status["phase"] == "Pending":
         return "pending"
     if status["phase"] in ("Succeeded", "Failed"):
-        require("terminated" in entry["state"])
-        return "terminal"
+        exit_code = entry["state"]["terminated"]["exitCode"]
+        ok = type(exit_code) is int and exit_code == 0
+        return "succeeded" if ok and status["phase"] == "Succeeded" else "failed"
     require(status["phase"] == "Running" and "running" in entry["state"])
     return "ready" if entry["ready"] else "pending"
 

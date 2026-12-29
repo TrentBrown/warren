@@ -14,12 +14,15 @@ Use a trusted installed Warren tree with frozen dependencies, Git, Bun, Linux Bu
 
 ```sh
 bun test scripts/uks/agents/
+python3 -IB scripts/uks/agents/qualification/package_check.py "$CODEX_BINARY" "$HEADLESS_SHELL"
 python3 -IB scripts/uks/agents/qualification/qualify.py \
   --state "$PRIVATE_STATE" --codex "$CODEX_BINARY" \
   --local-browser "$HEADLESS_SHELL" --confirm-synthetic-release
 ```
 
-The local worker uses private PID, mount and network namespaces and temporary workspace storage shared only with its verifier. The local browser runs as a separate sandboxed observer. A private Unix socket carries HTTP to the service inside the worker. This accommodates systems that forbid nested browser namespaces. The browser route accepts the single loopback page. The UKS path runs Chromium directly in the Pod and has no observer socket. Leave Chromium sandboxing enabled. An unsupported browser sandbox fails the exercise.
+The offline package check stages the Dockerfile's exact COPY list, runs its dependency checks as UID and GID 1000 in a disposable namespace and exercises the stop and wait entry points. It uses local binaries. The real base image, build, signature and pull still need qualification.
+
+The local worker uses private PID, mount and network namespaces and temporary workspace storage shared only with its verifier. The local browser runs as a separate sandboxed observer. A private Unix socket carries HTTP to the service inside the worker. This accommodates systems that forbid nested browser namespaces. The browser route accepts the single loopback page. The UKS path runs Chromium directly in the Pod and has no observer socket. Leave Chromium sandboxing enabled. An unsupported browser sandbox fails the exercise. A dedicated Linux subreaper accounts for detached observer children. Uncertain observer shutdown keeps the reservation.
 
 ## UKS operator prerequisites
 
@@ -56,5 +59,7 @@ python3 -IB scripts/uks/agents/qualification/qualify.py \
 ## Evidence and failure handling
 
 Retain the mode, assignment, UID, four ordered call IDs, check exit, Git base, result commit, tree and ordered events. Check the tree with git rev-parse on the printed branch in the disposable fixture. Require checked, removed and delivered in order, an unchanged main checkout and independent confirmation that the exact Pod and its processes are gone. For UKS also retain signed digest, admission, pull and continuous isolation evidence in private operator records. Never retain kubeconfig contents, capabilities, raw traffic, browser data or account material.
+
+The controller records the returned UID before checking admission or waiting for readiness. A failed Pod or a nonzero terminal exit prevents delivery even after verified removal. Successful UKS output includes the pinned image and the operator's four profile attestations. Keep the independent evidence behind those attestations.
 
 The worker has a 600-second active deadline. An interrupted turn cannot resume. The host attempts teardown and retains uncertain reservations. On failure stop new launches, keep the private state and inspect the assignment with the history command in the controller guide using project qualification and the printed fixture directory. Compare the original UID with trusted cluster and audit evidence. If identity, termination or absence is uncertain, keep the slot reserved. Never delete by name or assume a missing Pod proves process termination. Have the operator resolve incomplete creation or deletion and account checks before clearing a reservation through the controller reconciliation contract. Never retry an uncertain write or publish a stranded branch. Inspect private temporary data after a host crash. A new attempt is a new assignment. The synthetic run grants no authority for live accounts, concurrent use or a general-purpose service.

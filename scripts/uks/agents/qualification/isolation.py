@@ -4,6 +4,7 @@ import os
 import shutil
 import socket
 import subprocess as sp
+import sys
 import threading
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def app(binary, link, uid):
     ]
 
 
-def observe(listener, directory, browser):
+def observe(listener, directory, browser, unsettled):
     while True:
         try:
             client, _ = listener.accept()
@@ -87,8 +88,12 @@ def observe(listener, directory, browser):
             return
         with client:
             try:
+                unsettled.set()
                 result = sp.run(
                     [
+                        sys.executable,
+                        "-IB",
+                        str(HERE / "observer.py"),
                         "node",
                         str(HERE / "probe.cjs"),
                         "observer",
@@ -102,9 +107,12 @@ def observe(listener, directory, browser):
                     stdin=sp.DEVNULL,
                     stdout=sp.DEVNULL,
                     stderr=sp.DEVNULL,
-                    timeout=20,
+                    timeout=26,
                     check=False,
                 )
+                if result.returncode not in (0, 20):
+                    return
+                unsettled.clear()
                 if result.returncode == 0:
                     client.sendall(b"PASS")
             except (OSError, sp.TimeoutExpired):
@@ -123,6 +131,7 @@ class Local:
         self.uid = None
         self.listener = None
         self.observer = None
+        self.unsettled = threading.Event()
 
     def create(self, job):
         require(self.uid is None)
@@ -135,7 +144,9 @@ class Local:
         self.listener.listen(1)
         self.listener.settimeout(1)
         self.observer = threading.Thread(
-            target=observe, args=(self.listener, directory, self.browser), daemon=True
+            target=observe,
+            args=(self.listener, directory, self.browser, self.unsettled),
+            daemon=True,
         )
         self.observer.start()
         return self.uid
@@ -175,8 +186,10 @@ class Local:
         if self.listener is not None:
             self.listener.close()
         if self.observer is not None and self.observer.is_alive():
-            self.observer.join(23)
+            self.observer.join(28)
             require(not self.observer.is_alive())
+        require(not self.unsettled.is_set())
         shutil.rmtree(self.folder / "work")
         shutil.rmtree(self.folder / "temp")
         self.uid = None
+        return True
