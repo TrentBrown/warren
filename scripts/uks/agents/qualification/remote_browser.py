@@ -4,6 +4,7 @@ import json
 import os
 import subprocess as sp
 
+import browser_policy
 from creation import CreationFence
 from exercise import AFTER
 from uks import ENTRY, ENV, UKS
@@ -11,6 +12,12 @@ from wire import require
 
 
 class RemoteBrowser(UKS):
+    browser_only = True
+
+    def command(self, action):
+        require(action == "stop")
+        return super().command(action)
+
     def probe(self, body, unsettled):
         require(body == AFTER and self.uid and self.admission is None)
         require(self.identity() == self.uid)
@@ -72,6 +79,7 @@ class Pair(CreationFence):
             "uid": self.browser.uid,
             "image": self.browser.p["image"],
             "operator_checks": self.browser.p["verified"],
+            "browser_seccomp_sha256": browser_policy.SHA256,
         }
 
     def identity(self):
