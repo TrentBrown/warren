@@ -17,6 +17,7 @@ from observations import Observations
 from qualification_profile import manifest
 from qualify import fixture, qualify
 from test_delivery import run
+from test_pair import wrap_worker
 from test_qualification import reply
 from test_uks_lifecycle import terminal
 from test_uks_profile import IMAGE, JOB, UID, pod
@@ -120,7 +121,8 @@ class ScriptedWorker(UKS):
         self.api = Mock()
         self.stops = 0
 
-    def create(self, job):
+    def create(self, job, *, before_send):
+        before_send()
         self.job = job
         self.expected = manifest(job, IMAGE)
         return UID
@@ -166,14 +168,15 @@ class Publication(unittest.TestCase):
             store = Ledger(root, "qualification", repo)
             self.addCleanup(store.db.close)
             worker = ScriptedWorker(fault)
+            target = wrap_worker(root, worker)
             confirm = Mock(return_value=True)
             with patch("qualify.run_turn", side_effect=run), patch("uks.time.sleep"):
                 if fault:
                     with self.assertRaises(Refused):
-                        qualify(store, base, worker, None, confirm)
+                        qualify(store, base, target, None, confirm)
                     confirm.assert_not_called()
                 else:
-                    qualify(store, base, worker, None, confirm)
+                    qualify(store, base, target, None, confirm)
             row = store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertEqual(worker.stops, 0 if fault == "eviction" else 1)
             self.assertEqual(worker.observed.conflict, bool(fault))

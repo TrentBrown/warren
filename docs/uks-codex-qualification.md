@@ -15,6 +15,7 @@ Use a trusted installed Warren tree with frozen dependencies, Git, Bun, Linux Bu
 ```sh
 bun test scripts/uks/agents/
 python3 -IB scripts/uks/agents/qualification/package_check.py "$EXECUTOR_BINARY"
+python3 -IB scripts/uks/agents/qualification/browser_package_check.py "$HEADLESS_SHELL"
 python3 -IB scripts/uks/agents/qualification/qualify.py \
   --state "$PRIVATE_STATE" --codex "$CODEX_BINARY" \
   --local-executor "$EXECUTOR_BINARY" --local-browser "$HEADLESS_SHELL" --confirm-synthetic-release
@@ -25,6 +26,10 @@ The offline package check stages the Dockerfile's exact COPY list, runs its depe
 The local worker uses private PID, mount and network namespaces and temporary workspace storage shared only with its verifier. Only this local rehearsal starts Chromium on the controller. UKS uses a separate browser Pod and rejects local browser or executor arguments. The worker fetches its own fixed page over loopback HTTP. A length-bounded record on the existing exec stream carries the exact expected response body and worker identity. The independent check also requires a fresh challenge. Playwright fulfills a single main-frame GET from those bytes. This tests the returned DOM and interaction. It does not test network reachability from the browser, application assets or arbitrary sites.
 
 The observer starts with a disposable home, a fixed environment and no inherited operator sockets. A Linux seccomp filter blocks socket creation, datagram and raw socket pairs, connect, bind, listen and io_uring setup for the observer and descendants. Local stream pairs and pipes support browser control. The system starts browsers only while the assignment is reserved. Chromium retains its own sandbox. The page cannot select a destination. Service workers, WebSockets and additional routes are denied. A subreaper accounts for detached children. A failed check blocks publication and uncertain shutdown keeps the reservation. Reconcile both Pods and any outstanding controller processes before reuse.
+
+The callable host accepts only an explicit local target or the paired UKS target. One private Codex execution channel carries model tools to the executor. During the turn and again at verification, a separate fixed Pod command accepts a fresh 32-byte challenge followed by the exact test page. Only the matching challenge, browser UID and success marker are accepted. No model capability or arbitrary command is forwarded to the browser. The controller checks cancellation before each Pod submission, including after network policy lookup. A cancellation racing an already submitted create still requires reconciliation.
+
+The two offline package checks stage each recipe and exercise its entry point as UID 1000. They use installed dependencies. The browser packaging check does not establish that a particular node runtime supports Chromium sandboxing.
 
 ## UKS operator prerequisites
 

@@ -92,6 +92,15 @@ class Evidence(unittest.TestCase):
             client.read()
 
 
+def local_target(browser=None):
+    target = Local(None, None, browser)
+    target.create = Mock(return_value=UID)
+    target.identity = Mock(return_value=UID)
+    target.command = Mock()
+    target.remove = Mock(return_value=True)
+    return target
+
+
 class Host(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -101,9 +110,7 @@ class Host(unittest.TestCase):
         self.base = fixture(self.repo)
         self.store = Ledger(self.root, "qualification", self.repo)
         self.addCleanup(self.store.db.close)
-        self.target = Mock(uid=UID)
-        self.target.create.return_value = UID
-        self.target.identity.return_value = UID
+        self.target = local_target()
 
     def test_check_exact(self):
         driver = Driver(self.store, self.target)

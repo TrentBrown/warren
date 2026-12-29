@@ -77,9 +77,9 @@ def verify_source(row):
 
 
 def qualify(store, base, target, binary, confirm):
+    driver = Driver(store, target)
     job = request(store, secrets.token_hex(16), base)
     print("Assignment", job, flush=True)
-    driver = Driver(store, target)
     with own(store, job, driver) as owner:
         try:
             owner.start({"total": 1, "codex": 1})

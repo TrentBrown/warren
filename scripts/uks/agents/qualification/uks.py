@@ -22,8 +22,7 @@ ENV = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": "/nonexistent"}
 
 
 class UKS:
-    def __init__(self, path, browser):
-        self.browser = browser
+    def __init__(self, path):
         self.p = profile(path)
         self.uid = None
         self.job = self.admission = None
@@ -69,10 +68,12 @@ class UKS:
         require(self.uid)
         return self.observed.observe(json.loads(raw), self.expected, self.uid)
 
-    def create(self, job):
+    def create(self, job, *, before_send=None):
         require(self.job is None)
         self.expected = manifest(job, self.p["image"])
         self.guard()
+        if before_send is not None:
+            before_send()
         self.job = job
         pod = json.loads(
             self.api("create", "-f", "-", "-o", "json", body=self.expected)

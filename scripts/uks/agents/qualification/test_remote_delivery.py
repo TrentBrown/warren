@@ -37,11 +37,44 @@ class RemoteDelivery(unittest.TestCase):
             pair = Pair(None, None, state)
         return state, base, store, pair
 
+    def test_unpaired_target_cannot_start(self):
+        _, base, store, pair = self.assignment()
+        for target in (pair.worker, pair.browser, Mock(browser=Path(sys.executable))):
+            with self.assertRaises(Refused):
+                qualify(store, base, target, None, Mock())
+        self.assertIsNone(store.db.execute("SELECT * FROM sessions").fetchone())
+
+    def test_cancel_during_worker_admission(self):
+        _, base, store, pair = self.assignment()
+
+        def create(job, *, before_send):
+            before_send()
+            pair.worker.job, pair.worker.uid = job, UID
+            return UID
+
+        def ready():
+            store.cancel(pair.worker.job)
+            return UID
+
+        pair.worker.create = create
+        pair.worker.identity = ready
+        pair.worker.remove = Mock(return_value=True)
+        pair.browser.create = Mock()
+        with self.assertRaises(Refused):
+            qualify(store, base, pair, None, Mock())
+        pair.browser.create.assert_not_called()
+        pair.worker.remove.assert_called_once_with(UID)
+        row = store.get(pair.worker.job)
+        self.assertFalse(row["reserved"])
+        self.assertEqual(row["state"], "cancelled")
+
     def attempt(self, fault):
         state, base, store, pair = self.assignment()
         order = []
 
-        def create(target, job):
+        def create(target, job, *, before_send=None):
+            if before_send:
+                before_send()
             target.job = job
             target.uid = UID if target is pair.worker else OTHER
             return target.uid
@@ -58,7 +91,7 @@ class RemoteDelivery(unittest.TestCase):
         def invoke(*args):
             self.assertEqual(args[-2:], ("observe", OTHER))
             order.append("probe")
-            uid = UID if fault == "stale" and len(order) == 2 else OTHER
+            uid = UID if fault == f"stale-{len(order)}" else OTHER
             code = (
                 "import sys; data=sys.stdin.buffer.read(); "
                 f"assert data[32:]=={AFTER!r}; "
@@ -81,16 +114,21 @@ class RemoteDelivery(unittest.TestCase):
             else:
                 result = qualify(store, base, pair, None, lambda *_: True)
                 self.assertEqual(result["events"][-2:], ["removed", "delivered"])
-        self.assertEqual(order, ["probe", "probe", UID, OTHER])
+        count = 1 if fault == "stale-1" else 2
+        self.assertEqual(order, ["probe"] * count + [UID, OTHER])
         receipt = state / f"{pair.worker.job}.browser-created.json"
         self.assertEqual(json.loads(receipt.read_text()), pair.receipt())
         row = store.get(pair.worker.job)
         refs = Workspace(row).git("for-each-ref", "refs/heads/warren/")
         self.assertEqual(bool(refs), not fault)
-        if fault == "stale":
+        if fault in ("stale-1", "stale-2"):
             self.assertTrue(row["reserved"])
 
     def test_only_matching_proof_and_two_clean_exits_deliver(self):
-        for fault in (None, "stale", UID, OTHER):
+        for fault in (None, "stale-1", "stale-2", UID, OTHER):
             with self.subTest(fault=fault):
                 self.attempt(fault)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -41,8 +41,8 @@ class RemoteBrowser(UKS):
 
 class Pair:
     def __init__(self, worker_profile, browser_profile, state):
-        self.worker = UKS(worker_profile, None)
-        self.browser = RemoteBrowser(browser_profile, None)
+        self.worker = UKS(worker_profile)
+        self.browser = RemoteBrowser(browser_profile)
         self.p = self.worker.p
         other = self.browser.p
         require(all(self.p[k] == other[k] for k in ("context", "sha256")))
@@ -55,8 +55,12 @@ class Pair:
     def uid(self):
         return self.worker.uid
 
-    def create(self, job):
-        return self.worker.create(job)
+    def create(self, job, active):
+        def authorize():
+            require(active())
+
+        authorize()
+        return self.worker.create(job, before_send=authorize)
 
     def receipt(self):
         return {
@@ -66,16 +70,22 @@ class Pair:
             "operator_checks": self.browser.p["verified"],
         }
 
-    def identity(self):
+    def identity(self, active):
         uid = self.worker.identity()
+        require(active())
         if not self.attempted:
             # Controller.start has durably bound the worker to its reservation.
             # Record the companion before waiting for admission or executing.
-            self.attempted = True
+            def mark_attempt():
+                # Check after network policy lookup, just before submitting.
+                require(active())
+                self.attempted = True
+
             name = "agent-" + os.urandom(16).hex()
             require(name != self.worker.job)
             self.record("intent", {"job": name})
-            other = self.browser.create(name)
+            other = self.browser.create(name, before_send=mark_attempt)
+            require(self.attempted)
             require(other and other != uid)
             self.record("created", self.receipt())
             require(self.browser.identity() == other)

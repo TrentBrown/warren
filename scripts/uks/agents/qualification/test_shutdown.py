@@ -15,6 +15,7 @@ from ledger import Ledger
 from observations import Observations
 from qualify import fixture, qualify
 from responder import verify_version
+from test_pair import wrap_worker
 from test_uks_profile import IMAGE, UID, pod
 from uks import UKS
 from wire import Refused
@@ -61,7 +62,7 @@ class Shutdown(unittest.TestCase):
 
             k.api = Mock(side_effect=reply)
             with self.assertRaises(Refused):
-                qualify(store, base, k, None, Mock())
+                qualify(store, base, wrap_worker(Path(root), k), None, Mock())
             row = store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertEqual(row["uid"], UID)
             self.assertEqual(row["state"], "cleanup-required")

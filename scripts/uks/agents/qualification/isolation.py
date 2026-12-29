@@ -9,7 +9,7 @@ from wire import require
 HERE = Path(__file__).resolve().parent
 
 
-def box(binary, *, executor=False):
+def box(binary, *, executor=False, browser=False):
     args = [
         "bwrap",
         "--unshare-all",
@@ -40,7 +40,11 @@ def box(binary, *, executor=False):
         "/work/A",
         "--ro-bind",
         str(binary),
-        "/tools/codex-exec-server" if executor else "/tools/codex",
+        "/tools/chrome"
+        if browser
+        else "/tools/codex-exec-server"
+        if executor
+        else "/tools/codex",
         "--ro-bind",
         str(HERE.parent / "wire.py"),
         "/opt/wire.py",

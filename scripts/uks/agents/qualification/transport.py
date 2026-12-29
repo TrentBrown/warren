@@ -12,8 +12,9 @@ from browser import browse
 from cluster import timeout
 from codex_controller import Checked, Removal
 from exercise import AFTER, BEFORE, files
+from isolation import Local
 from page import ACK, DATA, PAGE, packet, receive
-from remote_browser import RemoteBrowser
+from remote_browser import Pair, RemoteBrowser
 from wire import Refused, decode, require, unframe
 
 from workspace import Workspace
@@ -87,6 +88,7 @@ def write(stream, data):
 
 class Driver:
     def __init__(self, store, target):
+        require(type(target) in (Local, Pair))
         self.store = store
         self.target = target
         self.job = None
@@ -99,17 +101,23 @@ class Driver:
 
     def observe(self, body):
         observer = self.target.browser
-        if isinstance(observer, RemoteBrowser):
-            observer.probe(body, self.unsettled)
-        else:
+        if type(self.target) is Local:
             browse(observer, body, self.unsettled)
+        else:
+            require(type(self.target) is Pair and isinstance(observer, RemoteBrowser))
+            observer.probe(body, self.unsettled)
 
     def provision(self, job, payload):
         require(self.job is None and decode(payload) == files(BEFORE))
         self.job = job
         self.payload = payload
         try:
-            self.uid = self.target.create(job)
+            if type(self.target) is Pair:
+                self.uid = self.target.create(
+                    job, lambda: not self.store.get(job)["stop"]
+                )
+            else:
+                self.uid = self.target.create(job)
         except BaseException:
             # Only a UID from this creation attempt may be reconciled.
             self.uid = self.target.uid
@@ -117,7 +125,12 @@ class Driver:
         return self.uid
 
     def identity(self, job):
-        require(self.uid and job == self.job and self.target.identity() == self.uid)
+        require(self.uid and job == self.job)
+        if type(self.target) is Pair:
+            uid = self.target.identity(lambda: not self.store.get(job)["stop"])
+        else:
+            uid = self.target.identity()
+        require(uid == self.uid)
         return self.uid
 
     @contextmanager

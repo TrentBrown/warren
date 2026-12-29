@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path[:0] = [
     str(Path(__file__).resolve().parent),
@@ -14,7 +14,7 @@ from codex_fixtures import complete, open_thread, turn
 from exercise import AFTER
 from ledger import Ledger
 from qualify import fixture, qualify
-from test_qualification import UID, reply
+from test_qualification import local_target, reply
 from wire import Refused
 
 from workspace import Workspace
@@ -38,8 +38,7 @@ class Delivery(unittest.TestCase):
         base = fixture(repo)
         store = Ledger(root, "qualification", repo)
         self.addCleanup(store.db.close)
-        target = Mock()
-        target.create.return_value = target.identity.return_value = UID
+        target = local_target()
         target.command.return_value = reply(AFTER)
         target.remove.return_value = reason != "exit"
 

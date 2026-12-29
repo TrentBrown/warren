@@ -19,7 +19,7 @@ from page import ACK, PAGE, fetch, packet, receive
 from qualify import fixture, main, qualify
 from remote_browser import RemoteBrowser
 from test_delivery import run
-from test_qualification import UID, reply
+from test_qualification import UID, local_target, reply
 from transport import forward
 from uks import UKS
 from wire import Refused
@@ -99,7 +99,9 @@ class PageTransport(unittest.TestCase):
                 self.assertIsInstance(owner.driver.target.browser, RemoteBrowser)
                 owner.driver.observe(AFTER)
 
-            def create(target, job):
+            def create(target, job, *, before_send=None):
+                if before_send:
+                    before_send()
                 target.job = job
                 target.uid = (
                     UID[:-1] + "2" if isinstance(target, RemoteBrowser) else UID
@@ -166,7 +168,7 @@ class PageTransport(unittest.TestCase):
                 base = fixture(repo)
                 store = Ledger(root, "qualification", repo)
                 self.addCleanup(store.db.close)
-                target = Mock(browser=Path(sys.executable))
+                target = local_target(Path(sys.executable))
                 target.create.return_value = target.identity.return_value = UID
                 target.command.return_value = reply(AFTER)
                 target.remove.return_value = True

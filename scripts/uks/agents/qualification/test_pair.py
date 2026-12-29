@@ -22,6 +22,25 @@ from worker import executor
 OTHER = UID[:-1] + "2"
 
 
+def wrap_worker(state, worker):
+    profile = {"context": "test", "sha256": "pin", "verified": {}}
+    profiles = [dict(profile, image="a@a"), dict(profile, image="b@b")]
+    with patch("uks.profile", side_effect=profiles), patch.object(UKS, "guard"):
+        pair = Pair(None, None, state)
+    pair.worker = worker
+
+    def companion(job, *, before_send):
+        before_send()
+        pair.browser.job = job
+        pair.browser.uid = OTHER
+        return OTHER
+
+    pair.browser.create = Mock(side_effect=companion)
+    pair.browser.identity = Mock(return_value=OTHER)
+    pair.browser.remove = Mock(return_value=True)
+    return pair
+
+
 class BrowserPod(unittest.TestCase):
     def pair(self, **changes):
         image = {
@@ -58,9 +77,10 @@ class BrowserPod(unittest.TestCase):
 
     def test_uncertain_creation_retains_intent(self):
         pair = self.pair()
-        pair.browser.create = Mock(side_effect=TimeoutError)
+        pair.browser.guard = Mock()
+        pair.browser.api = Mock(side_effect=TimeoutError)
         with self.assertRaises(TimeoutError):
-            pair.identity()
+            pair.identity(lambda: True)
         self.assertTrue((pair.state / f"{JOB}.browser-intent.json").is_file())
         with self.assertRaises(Refused):
             pair.remove(UID)
@@ -78,6 +98,39 @@ class BrowserPod(unittest.TestCase):
         pair.worker.remove.side_effect = None
         pair.browser.remove.return_value = False
         self.assertFalse(pair.remove(UID))
+
+    def test_cancel_during_policy_check(self):
+        for role in ("worker", "browser"):
+            with self.subTest(role=role):
+                pair = self.pair()
+                pod = getattr(pair, role)
+                pod.uid = pod.job = None
+                pod.api = Mock()
+                stop = threading.Event()
+                pod.guard = stop.set
+
+                def active(stop=stop):
+                    return not stop.is_set()
+
+                with self.assertRaises(Refused):
+                    if role == "worker":
+                        pair.create(JOB, active)
+                    else:
+                        pair.identity(active)
+                pod.api.assert_not_called()
+                self.assertFalse(pair.attempted)
+
+    def test_wrong_executor_version(self):
+        with (
+            patch("worker.shutil.which", return_value=__file__),
+            patch("worker.hashlib.file_digest") as digest,
+            patch("worker.sp.check_output", return_value=b"codex-exec-server 0.0.0"),
+        ):
+            digest.return_value.hexdigest.return_value = (
+                "d4415cb2ac986feed65ce3eb7afdb17200b611e708f938f4911812212e466c9d"
+            )
+            with self.assertRaises(Refused):
+                executor()
 
     def test_replies(self):
         pod = self.pair().browser
@@ -137,3 +190,7 @@ class BrowserPod(unittest.TestCase):
             with self.assertRaises(Refused):
                 executor()
             launch.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
