@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from codex_controller import own, request
 from codex_fixtures import CAPS, Project, Worker, approval, complete, open_thread, turn
+from codex_history import replay
 from codex_protocol import APPROVAL, CWD
 from wire import Refused
 
@@ -129,6 +130,31 @@ class Fences(Project):
                 self.assertTrue(self.store.get(job)["reserved"])
                 owner.reconcile()
                 self.assertTrue(self.store.get(job)["account_pending"])
+
+    def test_reconciliation_retires_inflight_client(self):
+        with self.owner() as owner:
+            owner.start(CAPS)
+            c = open_thread(owner)
+            args = dict(threadId=c.thread, input=[dict(type="text", text="test")])
+            c.request(dict(id=2, method="turn/start", params=args))
+            late = dict(id=2, result=dict(turn=dict(id="late", status="inProgress")))
+            history = (self.root, "first", self.repo, self.job)
+            self.store.cancel(self.job)
+            owner.reconcile()
+            before = replay(*history)
+            self.assertEqual(before[-1]["event"], "cancelled")
+            self.assertIsNone(owner.active)
+            self.assertIsNone(owner.binding()["attachment"])
+            for action in [
+                c.transport_lost,
+                c.detach,
+                lambda: c.response(late),
+                lambda: c.mark("idle", "completed"),
+            ]:
+                with self.assertRaises(Refused):
+                    action()
+                self.assertEqual(owner.binding()["stage"], "closed")
+                self.assertEqual(replay(*history), before)
 
     def test_parallel_approvals(self):
         barrier = threading.Barrier(2)

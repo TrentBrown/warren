@@ -37,6 +37,7 @@ def setup(db):
         WHEN NEW.state IN ('complete','failed','cancelled') AND NEW.state<>OLD.state
         AND EXISTS (SELECT 1 FROM codex_bindings WHERE job=NEW.id)
         BEGIN
+            UPDATE codex_bindings SET stage='closed',attachment=NULL WHERE job=NEW.id;
             INSERT INTO codex_history SELECT NEW.id,coalesce(max(position),0)+1,
                 CASE NEW.state WHEN 'complete' THEN 'delivered' ELSE NEW.state END,NULL
             FROM codex_history WHERE job=NEW.id;

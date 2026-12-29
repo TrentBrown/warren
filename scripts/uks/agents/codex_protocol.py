@@ -44,6 +44,7 @@ class Connection:
 
     def mark(self, stage, event):
         with self.owner.store.transaction():
+            require(self.owner.active is self and self.owner.binding()["attachment"] == self.token)
             self.owner.move(stage)
             self.owner.event(event, self.client)
 

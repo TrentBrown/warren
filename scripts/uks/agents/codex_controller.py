@@ -128,8 +128,14 @@ class Controller:
         self.binding()
         row = self.store.get(self.job)
         require(row["reserved"] and row["profile"] == PROFILE)
-        self.store.phase(self.job, "cleanup-required")
-        self.event("removing")
+        # Retire both references before teardown can notify the old client.
+        with self.store.transaction():
+            self.store.phase(self.job, "cleanup-required")
+            self.store.db.execute(
+                "UPDATE codex_bindings SET attachment=NULL,stage='closing' WHERE job=?", (self.job,)
+            )
+            self.event("removing")
+        self.active = None
         # A missing uid means provision may have crashed. Driver must reconcile
         # by immutable job identity and return proof for the original generation.
         receipt = self.driver.remove(self.job, row["uid"])
