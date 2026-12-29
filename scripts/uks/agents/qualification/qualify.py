@@ -1,0 +1,136 @@
+"""Operator qualification only. Never expose this command as an agent tool."""
+
+import argparse
+import json
+import os
+import secrets
+import subprocess as sp
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path[:0] = [
+    str(Path(__file__).resolve().parent),
+    str(Path(__file__).resolve().parents[1]),
+]
+from codex_controller import own, request
+from codex_history import replay
+from exercise import BEFORE
+from host import Driver, run_turn
+from isolation import Local
+from ledger import Ledger
+from wire import require
+
+
+def fixture(path):
+    path.mkdir()
+    (path / "index.html").write_bytes(BEFORE)
+
+    def git(*args):
+        return (
+            sp.check_output(
+                ["git", "-c", "core.hooksPath=/dev/null", *args],
+                cwd=path,
+                env={
+                    "PATH": os.environ["PATH"],
+                    "GIT_CONFIG_GLOBAL": "/dev/null",
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                },
+                stderr=sp.DEVNULL,
+                timeout=10,
+            )
+            .decode()
+            .strip()
+        )
+
+    git("init", "-q", "-b", "main")
+    git("add", "index.html")
+    git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-qm",
+        "Qualification",
+    )
+    return git("rev-parse", "HEAD")
+
+
+def qualify(store, base, target, binary, confirm):
+    job = request(store, secrets.token_hex(16), base)
+    print("Assignment", job, flush=True)
+    with own(store, job, Driver(store, target)) as owner:
+        try:
+            owner.start({"total": 1, "codex": 1})
+            with tempfile.TemporaryDirectory(prefix="warren-link-") as directory:
+                proof = run_turn(owner, binary, Path(directory))
+            result = owner.deliver(confirm)
+            require((Path(store.repo) / "index.html").read_bytes() == BEFORE)
+            events = [
+                e["event"] for e in replay(store.root, store.project, store.repo, job)
+            ]
+            require(events[-2:] == ["removed", "delivered"])
+            return dict(result, proof=proof, events=events)
+        except BaseException:
+            row = store.get(job)
+            if row["reserved"] and row["state"] not in (
+                "cleanup-required",
+                "account-check",
+                "publishing",
+            ):
+                owner.reconcile()
+            raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--codex", type=Path, required=True)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--local-browser", type=Path)
+    group.add_argument("--uks-profile", type=Path)
+    parser.add_argument(
+        "--confirm-synthetic-release", action="store_true", required=True
+    )
+    args = parser.parse_args()
+    os.umask(0o077)
+    require(
+        args.state.is_absolute() and args.codex.is_absolute() and args.codex.is_file()
+    )
+    args.state.mkdir(mode=0o700, exist_ok=True)
+    require(
+        args.state.lstat().st_uid == os.getuid()
+        and not args.state.lstat().st_mode & 0o077
+    )
+    if args.uks_profile:
+        from uks import UKS
+
+        target = UKS(args.uks_profile)
+    repo = args.state / secrets.token_hex(12)
+    base = fixture(repo)
+    store = Ledger(args.state, "qualification", repo)
+    print("Fixture", repo, flush=True)
+    with tempfile.TemporaryDirectory(prefix="warren-local-") as folder:
+        if args.local_browser:
+            require(args.local_browser.is_absolute() and args.local_browser.is_file())
+            target = Local(Path(folder), args.codex, args.local_browser)
+
+        def confirm(step, job, proof):
+            return (
+                args.confirm_synthetic_release
+                and step in ("CLOSED", "RELEASE")
+                and proof.check_exit == 0
+            )
+
+        data = qualify(store, base, target, args.codex, confirm)
+        print(json.dumps(dict(mode="local" if args.local_browser else "uks", **data)))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        sys.exit(
+            f"Qualification stopped ({type(error).__name__}). Check the ledger and reconcile before reuse."
+        )

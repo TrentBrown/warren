@@ -1,0 +1,60 @@
+# Qualifying a disposable Codex executor
+
+The [qualification command](../scripts/uks/agents/qualification/qualify.py) drives a single deterministic task through the [Warren controller](uks-codex-controller.md). It uses real Codex CLI 0.177.1 app-server and exec-server processes and a loopback scripted Responses fixture. It does not contact a model, use a provider account or change T3. Never expose this command as a model tool. The fixture is the only approved workload here.
+
+## What is tested
+
+The host creates a synthetic Git repository, reserves one ledger slot and attaches the direct client. A fresh Bubblewrap namespace contains the app, a blank home, no network route off loopback and no checkout. Local Codex environments are disabled. The host pins the worker UID and /work/A on thread and turn creation. A single private socket links the app to a bounded exec stream. The random per-run capability goes to the app through stdin. The worker receives the digest. The fixed script uses external sandbox mode and preapproved tools inside the isolated worker. This would be inappropriate for arbitrary prompts or repositories.
+
+The script correlates four call IDs with actual tool responses. It checks the initial page in a shell, patches the button through apply_patch, checks the file hash and invokes Playwright against a worker-loopback HTTP server. Shell results require the worker identity marker. The browser checks the label, clicks the button and verifies the resulting text. The verifier independently reads the complete file map, checks modes and bytes, reruns the hash and browser checks and requires unchanged bytes. The host computes the tree independently. After verified cleanup, the synthetic release flag supplies only the fixture's CLOSED and RELEASE decisions. Warren verifies the isolated result branch against the checked tree and the original commit. The command never pushes.
+
+## Local rehearsal
+
+Use a trusted installed Warren tree with frozen dependencies, Git, Bun, Linux Bubblewrap, Node, Python 3.11+, the standalone Linux Codex binary and a Chromium headless shell allowed to use its sandbox. Keep the operator state directory outside editable projects, mode 0700, on a private local filesystem with working flock and SQLite. Use the same ledger root for every assignment on that controller. Keep trusted PATH entries and a clean environment. Do not pass a Codex npm wrapper as the binary.
+
+```sh
+bun test scripts/uks/agents/
+python3 -IB scripts/uks/agents/qualification/qualify.py \
+  --state "$PRIVATE_STATE" --codex "$CODEX_BINARY" \
+  --local-browser "$HEADLESS_SHELL" --confirm-synthetic-release
+```
+
+The local worker uses private PID, mount and network namespaces and temporary workspace storage shared only with its verifier. The local browser runs as a separate sandboxed observer. A private Unix socket carries HTTP to the service inside the worker. This accommodates systems that forbid nested browser namespaces. The browser route accepts the single loopback page. The UKS path runs Chromium directly in the Pod and has no observer socket. Leave Chromium sandboxing enabled. An unsupported browser sandbox fails the exercise.
+
+## UKS operator prerequisites
+
+Use a dedicated, pre-provisioned private test environment. Prior review-worker access does not cover this image or namespace. Obtain the owner's infrastructure authorization before provisioning or publishing. Use an approved, scanned, digest-pinned private base with the binaries listed in the [Dockerfile](../scripts/uks/agents/qualification/Dockerfile), a sandbox-capable Chromium at CHROME_BIN and playwright-core resolvable from /opt. The worker expects /usr/bin/python3, node and codex on PATH, standard shell utilities and no inherited credentials or configuration. Build from a clean context with only that Dockerfile, exercise.py, worker.py, probe.cjs and the parent directory's wire.py. Supply QUALIFIED_BASE including its digest. Verify redistribution rights and provenance, scan the result, sign the private image and verify the signature against its immutable digest. Keep node pull authorization outside the Pod. No signing, package grants or cluster setup are performed here.
+
+Require a dedicated warren-qualification namespace with restricted admission for the exact [manifest](../scripts/uks/agents/qualification/qualification_profile.py), a quota for one worker, no other actors or workloads, no exec logging or mutation, strict supplemental groups and Pod generation reporting. Require trusted node and cluster operators and effective deny-all ingress and egress for the entire lifetime. Verify CNI enforcement independently before running. Prevent policy changes and additional grants at admission. The driver samples the namespace policy list at admission and identity checks, requiring one deny-all policy selecting every Pod. This cannot prove continuous enforcement or exclude external cluster policy. Refuse if uncertain. No direct provider egress is needed.
+
+Use a dedicated operator with narrowly scoped Pod create/get/delete and exec and NetworkPolicy list access. Supply an absolute operator-owned private JSON kubeconfig with one context, cluster and user, pinned HTTPS server and embedded CA, inline client certificate and key or a token, and no plugins. Protect its entire path from replacement. Keep the profile and credentials outside repositories. Set the following fields only after verification. The default example prevents execution.
+
+```json
+{
+  "enabled": false,
+  "context": "verified-uks",
+  "kubeconfig": "/private/operator/config.json",
+  "sha256": "replace-with-kubeconfig-digest",
+  "image": "ghcr.io/owner/qualified-worker@sha256:replace",
+  "verified": {
+    "signed_private_image": false,
+    "node_pull_verified": false,
+    "restricted_admission": false,
+    "continuous_cni_isolation": false
+  }
+}
+```
+
+Run on a trusted controller with kubectl supporting stdin EOF and UID-preconditioned raw deletion.
+
+```sh
+python3 -IB scripts/uks/agents/qualification/qualify.py \
+  --state "$PRIVATE_STATE" --codex "$CODEX_BINARY" \
+  --uks-profile "$PRIVATE_PROFILE" --confirm-synthetic-release
+```
+
+## Evidence and failure handling
+
+Retain the mode, assignment, UID, four ordered call IDs, check exit, Git base, result commit, tree and ordered events. Check the tree with git rev-parse on the printed branch in the disposable fixture. Require checked, removed and delivered in order, an unchanged main checkout and independent confirmation that the exact Pod and its processes are gone. For UKS also retain signed digest, admission, pull and continuous isolation evidence in private operator records. Never retain kubeconfig contents, capabilities, raw traffic, browser data or account material.
+
+The worker has a 600-second active deadline. An interrupted turn cannot resume. The host attempts teardown and retains uncertain reservations. On failure stop new launches, keep the private state and inspect the assignment with the history command in the controller guide using project qualification and the printed fixture directory. Compare the original UID with trusted cluster and audit evidence. If identity, termination or absence is uncertain, keep the slot reserved. Never delete by name or assume a missing Pod proves process termination. Have the operator resolve incomplete creation or deletion and account checks before clearing a reservation through the controller reconciliation contract. Never retry an uncertain write or publish a stranded branch. Inspect private temporary data after a host crash. A new attempt is a new assignment. The synthetic run grants no authority for live accounts, concurrent use or a general-purpose service.

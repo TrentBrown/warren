@@ -5,6 +5,7 @@ if (process.platform === "linux") {
 		"test_codex_fences",
 		"test_codex_admission",
 		"test_codex_protocol",
+		"qualification/test_qualification",
 		"test_codex_lifecycle",
 	]) {
 		test(`Warren Codex controller: ${suite}`, () => {
