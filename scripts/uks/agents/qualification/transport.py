@@ -127,14 +127,19 @@ class Driver:
 
     def check(self, job, uid):
         require(not self.busy and self.identity(job) == uid)
+        challenge = os.urandom(32)
         with timeout(80), child(self.target.command("check")) as p:
+            write(p.stdin, challenge)
             p.stdin.close()
             raw = p.stdout.read(4097)
             # Unbuffered pipes can split the single frame.
             while len(raw) < 4097 and (more := p.stdout.read(4097 - len(raw))):
                 raw += more
             require(len(raw) <= 4096 and p.wait(timeout=5) == 0)
-        data = unframe(raw)
+        prefix = challenge + uid.encode() + b"\n"
+        envelope = unframe(raw)
+        require(envelope.startswith(prefix))
+        data = envelope[len(prefix) :]
         require(decode(data) == files(AFTER))
         ws = Workspace(self.store.get(job))
         ws.snapshot()

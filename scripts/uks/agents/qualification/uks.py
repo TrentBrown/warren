@@ -85,6 +85,8 @@ class UKS:
     def identity(self):
         self.guard()
         if self.admission is not None:
+            # Scheduler binding belongs to a later GET, never the create reply.
+            require("nodeName" not in self.admission["spec"])
             validate(self.admission, self.expected, self.uid)
             with timeout(120):
                 while (status := self.state()) != "ready":

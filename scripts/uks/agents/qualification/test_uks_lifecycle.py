@@ -79,6 +79,9 @@ class Lifecycle(unittest.TestCase):
                 return json.dumps({"items": [POLICY]}).encode()
             if verb == "create":
                 self.assertEqual(body, manifest(JOB, IMAGE))
+                created = pod()
+                del created["spec"]["nodeName"]
+                return json.dumps(created).encode()
             if verb == "delete":
                 self.assertEqual(actual["status"]["phase"], "Succeeded")
                 self.assertEqual(body["preconditions"], {"uid": UID})
@@ -104,6 +107,14 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(sum(x[0] == "create" for x in requests), 1)
         self.assertEqual(requests[-1], ("get", "pod"))
         self.assertGreaterEqual(config.call_count, 3)
+
+    def test_preselected_node(self):
+        k = self.cluster()
+        k.guard = Mock()
+        k.admission = pod()
+        with self.assertRaises(Refused):
+            k.identity()
+        k.api.assert_not_called()
 
     def test_guard_changed(self):
         k = self.cluster()

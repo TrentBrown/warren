@@ -53,6 +53,7 @@ class Shutdown(unittest.TestCase):
             def reply(*args, body=None):
                 actual = pod()
                 actual["metadata"].update(k.expected["metadata"])
+                del actual["spec"]["nodeName"]
                 actual["spec"]["hostNetwork"] = True
                 return json.dumps(actual).encode()
 

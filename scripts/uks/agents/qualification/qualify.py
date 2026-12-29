@@ -22,6 +22,8 @@ from ledger import Ledger
 from transport import Driver
 from wire import require
 
+from workspace import Workspace
+
 
 def socket_directory():
     # Linux sun_path is 108 bytes. Managed runner TMPDIR can exceed that alone.
@@ -63,6 +65,17 @@ def fixture(path):
     return git("rev-parse", "HEAD")
 
 
+def verify_source(row):
+    repo = Path(row["repo"])
+    page = repo / "index.html"
+    require({p.name for p in repo.iterdir()} == {".git", "index.html"})
+    require(page.is_file() and not page.is_symlink() and page.read_bytes() == BEFORE)
+    ws = Workspace(row)
+    require(ws.git("rev-parse", "HEAD").strip().decode() == row["base"])
+    require(ws.git("symbolic-ref", "HEAD").strip() == b"refs/heads/main")
+    require(not ws.git("status", "--porcelain"))
+
+
 def qualify(store, base, target, binary, confirm):
     job = request(store, secrets.token_hex(16), base)
     print("Assignment", job, flush=True)
@@ -72,8 +85,13 @@ def qualify(store, base, target, binary, confirm):
             owner.start({"total": 1, "codex": 1})
             with socket_directory() as directory:
                 proof = run_turn(owner, binary, Path(directory))
-            result = owner.deliver(lambda *args: driver.clean_exit and confirm(*args))
-            require((Path(store.repo) / "index.html").read_bytes() == BEFORE)
+
+            def authorize(step, assigned, checked):
+                require(driver.clean_exit and confirm(step, assigned, checked) is True)
+                verify_source(store.get(job))
+                return True
+
+            result = owner.deliver(authorize)
             events = [
                 e["event"] for e in replay(store.root, store.project, store.repo, job)
             ]

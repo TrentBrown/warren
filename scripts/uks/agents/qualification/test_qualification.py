@@ -19,10 +19,20 @@ from ledger import Ledger
 from qualify import fixture, qualify, socket_directory
 from responder import Script
 from transport import Driver
-from wire import Refused, encode, frame
+from wire import Refused, encode
 
 JOB = "agent-" + "a" * 32
 UID = "00000000-0000-0000-0000-000000000001"
+
+
+def reply(content, code=0, uid=UID, stale=False):
+    suffix = uid.encode() + b"\n" + encode(files(content))
+    source = f"""import hashlib,sys
+challenge=sys.stdin.buffer.read(32)
+data=(bytes(32) if {stale} else challenge)+{suffix!r}
+sys.stdout.buffer.write(hashlib.sha256(data).digest()+data)
+sys.exit({code})"""
+    return [sys.executable, "-IB", "-c", source]
 
 
 class Evidence(unittest.TestCase):
@@ -94,15 +104,15 @@ class Host(unittest.TestCase):
         driver = Driver(self.store, self.target)
         job = request(self.store, "check", self.base)
         driver.provision(job, encode(files(BEFORE)))
-        for content, code in ((AFTER, 1), (BEFORE, 0), (AFTER, 0)):
-            raw = frame(encode(files(content)))
-            self.target.command.return_value = [
-                sys.executable,
-                "-IB",
-                "-c",
-                f"import sys; sys.stdout.buffer.write({raw!r}); sys.exit({code})",
-            ]
-            if content != AFTER or code:
+        for content, code, uid, stale in (
+            (AFTER, 1, UID, False),
+            (BEFORE, 0, UID, False),
+            (AFTER, 0, "another", False),
+            (AFTER, 0, UID, True),
+            (AFTER, 0, UID, False),
+        ):
+            self.target.command.return_value = reply(content, code, uid, stale)
+            if content != AFTER or code or uid != UID or stale:
                 with self.assertRaises(Refused):
                     driver.check(job, UID)
             else:

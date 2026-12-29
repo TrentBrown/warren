@@ -88,7 +88,9 @@ def exact_snapshot(root):
     return collect(root)
 
 
-def check():
+def check(uid):
+    challenge = sys.stdin.buffer.read(32)
+    require(len(challenge) == 32 and MARKER.read_text() == uid)
     raw = exact_snapshot(ROOT)
     require(decode(raw) == files(AFTER))
     for command in (["/bin/sh", "-ec", TEST], ["node", "/opt/probe.cjs"]):
@@ -101,7 +103,7 @@ def check():
             stdin=sp.DEVNULL,
         )
     require(raw == exact_snapshot(ROOT))
-    sys.stdout.buffer.write(frame(raw))
+    sys.stdout.buffer.write(frame(challenge + uid.encode() + b"\n" + raw))
 
 
 def main():
@@ -114,7 +116,7 @@ def main():
     elif action == "serve":
         serve(uid)
     elif action == "check":
-        check()
+        check(uid)
     elif action == "stop":
         Path("/tmp/stop").touch(exist_ok=False)
     else:
