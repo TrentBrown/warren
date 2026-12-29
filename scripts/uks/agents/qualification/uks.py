@@ -23,6 +23,8 @@ ENV = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": "/nonexistent"}
 
 
 class UKS:
+    pod_manifest = staticmethod(manifest)
+
     def __init__(self, path):
         self.p = profile(path)
         self.uid = None
@@ -81,7 +83,7 @@ class UKS:
 
     def create(self, job, *, before_send=None):
         require(self.job is None)
-        self.expected = manifest(job, self.p["image"])
+        self.expected = self.pod_manifest(job, self.p["image"])
         self.guard()
         if before_send is not None:
             before_send()

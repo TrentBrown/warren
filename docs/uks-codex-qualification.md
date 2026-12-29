@@ -36,6 +36,28 @@ Use the actual native binary for CODEX_BINARY. Local mode requires the full immu
 
 The host requires an exact successful Codex 0.177.1 result for each tool. It checks the source at both decisions, after Git commit preparation just before the final cancellation check, and again after reading the new branch before recording delivery. Keep the fixture private and free of other writers. An external write concurrent with Git ref creation may leave a branch that requires manual reconciliation.
 
+## Local pull admission trial
+
+Run `bun test scripts/uks/agents/codex.test.ts` on Linux to exercise the [admission rules](../scripts/uks/agents/qualification/pull_admission.py) and [cleanup trial](../scripts/uks/agents/qualification/pull_trial.py). The trial uses an in-memory Secret for `registry.invalid` and separate simulated identities for managing it and driving the worker. It has no kubectl transport. The live driver still rejects added pull references.
+
+The owner creates one immutable `warren-qualification-pull` Secret for the assignment. The driver may submit only the pinned worker with that single imagePullSecrets entry. The trial checks the submitted object before simulated API defaults and uses Warren's existing observation checks afterward. The owner verifies the fixture privately. Neither the worker nor its repository receives the credential.
+
+Before Git delivery the controller requires verified Pod removal, a deletion receipt for the original Secret UID and confirmation of absence. An ambiguous create or cleanup leaves capacity reserved for reconciliation. Never adopt a replacement or delete by name alone.
+
+### Disposable API server
+
+On Linux with bubblewrap, OpenSSL, iproute2 and preverified Kubernetes 1.36.4 binaries, run the [offline API test](../scripts/uks/agents/qualification/offline/run.sh) from the repository root. LAB_BIN must contain kube-apiserver, kube-controller-manager and etcd (tested with 3.6.5). KUBECTL is an absolute path to the client binary.
+
+```sh
+bash scripts/uks/agents/qualification/offline/run.sh "$LAB_BIN" "$KUBECTL"
+```
+
+The lab creates temporary certificates, an empty database and synthetic roles on a private loopback network. There is no scheduler or kubelet. It generates native CEL policies from the lab API schema and the synthetic assignment, checks binding enforcement, tests defaulted objects and mutations, and requires UID-preconditioned removal. For valid exec requests the expected end point is an unscheduled Pod error after admission. This test cannot execute a command or pull an image.
+
+The [trial journal](../scripts/uks/agents/qualification/pull_recovery.py) records intent before each creation and deletion boundary. After a restart, cleanup may retire the matching Secret when Pod submission never began or Pod removal was durably verified. An ambiguous operation keeps the reservation. Recovery cannot reopen a worker or publish a result. It leaves the account check pending.
+
+Keep the policies confined to this lab. CEL checks the UID format on exec while Warren checks the actual worker identity. A Pod refers to a Secret by name. Kubernetes cannot pin that reference to a Secret UID. The isolated fixture trusts its single owner to prevent reuse. Live use still needs exclusive ownership, durable fencing across processes, quota and access decisions, verified private pulls and network enforcement.
+
 ## UKS operator prerequisites
 
 Real UKS qualification requires separate approval. Use a dedicated pre-provisioned private environment. Verify image rights, scan results, signature, private digest and node pulls for the combined worker. Keep pull authorization outside the Pod. Previous review-worker access does not cover this image or namespace. Use one disposable Pod per assignment and one active assignment at a time. The worker requests one CPU and 2 GiB of memory.
