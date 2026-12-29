@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from ledger import Ledger
+from observations import Observations
 from qualify import fixture, qualify
 from responder import verify_version
 from test_uks_profile import IMAGE, UID, pod
@@ -46,6 +47,7 @@ class Shutdown(unittest.TestCase):
             store = Ledger(Path(root), "qualification", repo)
             self.addCleanup(store.db.close)
             k = UKS.__new__(UKS)
+            k.observed = Observations()
             k.p = {"image": IMAGE}
             k.uid = k.job = None
             k.guard = Mock()

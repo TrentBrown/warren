@@ -8,6 +8,7 @@ import re
 import stat
 from pathlib import Path
 
+from container_status import classify
 from wire import require
 
 NS = "warren-qualification"
@@ -163,24 +164,7 @@ def validate(pod, expected, uid):
             }
         )
     require(spec == expected["spec"])
-    status = pod["status"]
-    entries = status.get("containerStatuses", [])
-    if status["phase"] == "Pending" and not entries:
-        return "pending"
-    (entry,) = entries
-    require(
-        entry["name"] == "executor"
-        and entry["restartCount"] == 0
-        and not entry.get("lastState")
-    )
-    if status["phase"] == "Pending":
-        return "pending"
-    if status["phase"] in ("Succeeded", "Failed"):
-        exit_code = entry["state"]["terminated"]["exitCode"]
-        ok = type(exit_code) is int and exit_code == 0
-        return "succeeded" if ok and status["phase"] == "Succeeded" else "failed"
-    require(status["phase"] == "Running" and "running" in entry["state"])
-    return "ready" if entry["ready"] else "pending"
+    return classify(pod["status"])
 
 
 def isolated(items):

@@ -7,13 +7,13 @@ import subprocess as sp
 import time
 
 from cluster import timeout
+from observations import Observations
 from qualification_profile import (
     ENTRY,
     NS,
     isolated,
     manifest,
     profile,
-    validate,
     verify_config,
 )
 from wire import require
@@ -26,6 +26,7 @@ class UKS:
         self.p = profile(path)
         self.uid = None
         self.job = self.admission = None
+        self.observed = Observations()
         self.guard()
 
     def args(self, *args):
@@ -62,9 +63,10 @@ class UKS:
     def state(self):
         raw = self.api("get", "pod", self.job, "--ignore-not-found", "-o", "json")
         if not raw.strip():
+            self.observed.conflict = True
             return "absent"
         require(self.uid)
-        return validate(json.loads(raw), self.expected, self.uid)
+        return self.observed.observe(json.loads(raw), self.expected, self.uid)
 
     def create(self, job):
         require(self.job is None)
@@ -88,7 +90,7 @@ class UKS:
             # Scheduler binding belongs to a later GET, never the create reply.
             require("nodeName" not in self.admission["spec"])
             require(
-                validate(self.admission, self.expected, self.uid)
+                self.observed.observe(self.admission, self.expected, self.uid)
                 in ("pending", "ready")
             )
             with timeout(120):
@@ -112,14 +114,15 @@ class UKS:
             require(observed["status"] == "Success")
             require((observed.get("details") or {}).get("uid", self.uid) == self.uid)
             return
-        require(observed["kind"] == "Pod")
-        # A deletion timestamp is now expected. All other constraints still apply.
-        observed["metadata"].pop("deletionTimestamp", None)
-        require(validate(observed, self.expected, self.uid) == state)
+        require(
+            self.observed.observe(observed, self.expected, self.uid, deleting=True)
+            == state
+        )
 
     def remove(self, uid):
         # A rejected or incomplete admission is an operator recovery case.
         require(self.uid and self.uid == uid and self.admission is None)
+        require(not self.observed.conflict)
         with timeout(100):
             first = self.state()
             if first == "ready":

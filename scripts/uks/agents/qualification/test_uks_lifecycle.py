@@ -10,6 +10,7 @@ sys.path[:0] = [
     str(Path(__file__).resolve().parent),
     str(Path(__file__).resolve().parents[1]),
 ]
+from observations import Observations
 from qualification_profile import NS, manifest
 from test_uks_profile import IMAGE, JOB, POLICY, UID, pod
 from uks import UKS
@@ -20,6 +21,7 @@ RECEIPT = b'{"kind":"Status","status":"Success"}'
 
 def terminal(exit_code=0):
     data = pod()
+    data["status"]["containerStatuses"][0]["ready"] = False
     data["status"]["phase"] = "Failed" if exit_code else "Succeeded"
     data["status"]["containerStatuses"][0]["state"] = {
         "terminated": {"exitCode": exit_code}
@@ -30,6 +32,7 @@ def terminal(exit_code=0):
 class Lifecycle(unittest.TestCase):
     def cluster(self):
         k = UKS.__new__(UKS)
+        k.observed = Observations()
         k.uid = UID
         k.admission = None
         k.job = JOB
@@ -41,6 +44,7 @@ class Lifecycle(unittest.TestCase):
         k = self.cluster()
         actual = pod()
         actual["status"]["phase"] = "Succeeded"
+        actual["status"]["containerStatuses"][0]["ready"] = False
         actual["status"]["containerStatuses"][0]["state"] = {
             "terminated": {"exitCode": 0}
         }
@@ -58,6 +62,7 @@ class Lifecycle(unittest.TestCase):
             k = self.cluster()
             actual = pod()
             actual["status"]["phase"] = phase
+            actual["status"]["containerStatuses"][0]["ready"] = False
             actual["status"]["containerStatuses"][0]["state"] = {
                 "terminated": {"exitCode": code}
             }
@@ -91,18 +96,26 @@ class Lifecycle(unittest.TestCase):
             if verb == "create":
                 self.assertEqual(body, manifest(JOB, IMAGE))
                 created = pod()
+                created["status"] = {"phase": "Pending"}
                 del created["spec"]["nodeName"]
                 return json.dumps(created).encode()
             if verb == "delete":
                 self.assertEqual(actual["status"]["phase"], "Succeeded")
                 self.assertEqual(body["preconditions"], {"uid": UID})
+                actual["metadata"].update(
+                    generation=2,
+                    deletionTimestamp="2026-12-29T00:00:00Z",
+                    deletionGracePeriodSeconds=0,
+                )
+                response = json.dumps(actual).encode()
                 actual.clear()
-                return RECEIPT
+                return response
             return json.dumps(actual).encode() if actual else b""
 
         def stop(args, **kwargs):
             self.assertEqual(args[-2:], ["stop", UID])
             actual["status"]["phase"] = "Succeeded"
+            actual["status"]["containerStatuses"][0]["ready"] = False
             actual["status"]["containerStatuses"][0]["state"] = {
                 "terminated": {"exitCode": 0}
             }
