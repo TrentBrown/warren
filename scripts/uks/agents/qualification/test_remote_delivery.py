@@ -11,7 +11,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 from codex_controller import request
 from exercise import AFTER
 from ledger import Ledger
-from qualify import fixture, qualify
+from qualify import Approval, fixture, qualify
 from targets import Remote
 from test_delivery import run
 from test_qualification import UID, reply
@@ -38,7 +38,9 @@ class RemoteDelivery(unittest.TestCase):
         _, base, store, remote = self.assignment()
         for target in (remote.worker, Mock()):
             with self.assertRaises(Refused):
-                qualify(store, base, target, None, Mock(), consent=True)
+                qualify(
+                    store, base, target, None, Approval(confirm=Mock(), consent=True)
+                )
         self.assertIsNone(store.db.execute("SELECT * FROM sessions").fetchone())
 
     def check_submission(self, stage):
@@ -62,7 +64,7 @@ class RemoteDelivery(unittest.TestCase):
         remote.worker.api = Mock(side_effect=lost)
         sent = stage == "sent"
         with self.assertRaises(Refused):
-            qualify(store, base, remote, None, Mock(), consent=True)
+            qualify(store, base, remote, None, Approval(confirm=Mock(), consent=True))
         self.assertEqual(remote.worker.api.call_count, int(sent))
         row = store.get(remote.assignment)
         self.assertTrue(row["stop"])
@@ -100,7 +102,7 @@ class RemoteDelivery(unittest.TestCase):
         remote.worker.identity = ready
         remote.worker.remove = Mock(return_value=True)
         with self.assertRaises(Refused):
-            qualify(store, base, remote, None, Mock(), consent=True)
+            qualify(store, base, remote, None, Approval(confirm=Mock(), consent=True))
         remote.worker.remove.assert_called_once_with(UID)
         row = store.get(remote.worker.job)
         self.assertFalse(row["reserved"])
@@ -119,7 +121,13 @@ class RemoteDelivery(unittest.TestCase):
         remote.worker.command = Mock(return_value=reply(AFTER))
         remote.worker.remove = Mock(return_value=True)
         with patch("qualify.run_turn", side_effect=run):
-            result = qualify(store, base, remote, None, lambda *_: True, consent=True)
+            result = qualify(
+                store,
+                base,
+                remote,
+                None,
+                Approval(confirm=lambda *_: True, consent=True),
+            )
         remote.worker.create.assert_called_once()
         remote.worker.remove.assert_called_once_with(UID)
         remote.worker.command.assert_called_once_with("check")

@@ -12,7 +12,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 from codex_fixtures import complete, open_thread, turn
 from exercise import AFTER
 from ledger import Ledger
-from qualify import fixture, qualify
+from qualify import Approval, fixture, qualify
 from test_delivery import run
 from test_qualification import local_target, reply
 from wire import Refused
@@ -41,7 +41,13 @@ class Release(unittest.TestCase):
 
     def attempt(self, *, respond=lambda *_: True, simulate=run, error=Refused):
         with patch("qualify.run_turn", side_effect=simulate), self.assertRaises(error):
-            qualify(self.store, self.base, self.target, None, respond, consent=True)
+            qualify(
+                self.store,
+                self.base,
+                self.target,
+                None,
+                Approval(confirm=respond, consent=True),
+            )
 
     def test_closed_declined(self):
         self.attempt(respond=lambda step, *_: step != "CLOSED")

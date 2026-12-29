@@ -14,7 +14,7 @@ The independent check starts after turn completion, client detachment, forwardin
 
 Every worker image includes Playwright and Chromium. For this fixed, trusted exercise only, Chromium runs with its internal sandbox disabled. Browser processes share the worker's permissions and can access the synthetic workspace. Keep model credentials, secrets, arbitrary repositories, untrusted pages and user prompts out of this execution path. Keep the container non-root with a read-only root, dropped capabilities, no privilege escalation and external networking blocked. UKS uses RuntimeDefault. There is no extra browser Pod, host browser fallback or custom node profile.
 
-The operator must accept this boundary and the checked local release with `--confirm-synthetic-release` for each invocation. The callable host requires `consent=True` plus a confirmation callback. A profile alone cannot grant consent.
+The operator must accept this boundary and the checked local release with `--confirm-synthetic-release` for each invocation. The callable host requires `Approval(consent=True, confirm=callback)`. A profile alone cannot grant consent.
 
 ## Local rehearsal
 

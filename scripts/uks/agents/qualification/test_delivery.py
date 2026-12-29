@@ -14,7 +14,7 @@ from codex_controller import request
 from codex_fixtures import complete, open_thread, turn
 from exercise import AFTER
 from ledger import Ledger
-from qualify import fixture, qualify
+from qualify import Approval, fixture, qualify
 from targets import Local
 from test_qualification import IMAGE_ID, local_target, reply
 from wire import Refused
@@ -47,7 +47,9 @@ class LocalAdmission(unittest.TestCase):
                 store.cancel(job)
 
             with patch.object(store, "reserve", cancel), self.assertRaises(Refused):
-                qualify(store, base, target, None, Mock(), consent=True)
+                qualify(
+                    store, base, target, None, Approval(confirm=Mock(), consent=True)
+                )
             row = store.get(target.assignment)
             self.assertEqual(row["state"], "cancelled")
             self.assertFalse(row["reserved"])
@@ -95,9 +97,17 @@ class Delivery(unittest.TestCase):
         with patch("qualify.run_turn", side_effect=run):
             if reason:
                 with self.assertRaises(Refused):
-                    qualify(store, base, target, None, approve, consent=True)
+                    qualify(
+                        store,
+                        base,
+                        target,
+                        None,
+                        Approval(confirm=approve, consent=True),
+                    )
             else:
-                qualify(store, base, target, None, approve, consent=True)
+                qualify(
+                    store, base, target, None, Approval(confirm=approve, consent=True)
+                )
         row = store.db.execute("SELECT * FROM sessions").fetchone()
         self.assertFalse(row["reserved"])
         self.assertEqual(row["state"], "failed" if reason else "complete")

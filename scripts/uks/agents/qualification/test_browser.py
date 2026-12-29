@@ -12,7 +12,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 from exercise import AFTER, BEFORE, browser_proof, verify
 from ledger import Ledger
 from page import probe
-from qualify import fixture, main, qualify
+from qualify import Approval, fixture, main, qualify
 from test_qualification import IMAGE_ID, UID, local_target
 from wire import Refused
 
@@ -72,9 +72,14 @@ class Browser(unittest.TestCase):
             store = Ledger(root, "qualification", repo)
             self.addCleanup(store.db.close)
             target = local_target()
-            for kwargs in ({}, {"consent": False}, {"consent": 1}):
+            for approval in (
+                Approval(confirm=Mock()),
+                Approval(confirm=Mock(), consent=False),
+                Approval(confirm=Mock(), consent=1),
+                Approval(confirm=None, consent=True),
+            ):
                 with self.assertRaises(Refused):
-                    qualify(store, base, target, None, Mock(), **kwargs)
+                    qualify(store, base, target, None, approval)
             target.create.assert_not_called()
             self.assertIsNone(store.db.execute("SELECT * FROM sessions").fetchone())
 

@@ -15,7 +15,7 @@ from codex_controller import request
 from exercise import AFTER, BEFORE, files, verify
 from host import Client
 from ledger import Ledger
-from qualify import fixture, qualify, socket_directory
+from qualify import Approval, fixture, qualify, socket_directory
 from responder import Script
 from targets import Local
 from transport import Driver
@@ -112,6 +112,7 @@ class Host(unittest.TestCase):
         self.store = Ledger(self.root, "qualification", self.repo)
         self.addCleanup(self.store.db.close)
         self.target = local_target()
+        self.approval = Approval(confirm=Mock(), consent=True)
 
     def test_check_exact(self):
         driver = Driver(self.store, self.target)
@@ -147,9 +148,7 @@ class Host(unittest.TestCase):
             raise Refused()
 
         with patch("qualify.run_turn", side_effect=cancel), self.assertRaises(Refused):
-            qualify(
-                self.store, self.base, self.target, Path("unused"), Mock(), consent=True
-            )
+            qualify(self.store, self.base, self.target, Path("unused"), self.approval)
         row = self.store.db.execute("SELECT * FROM sessions").fetchone()
         self.assertEqual(row["state"], "cancelled")
         self.assertFalse(row["reserved"])
@@ -162,9 +161,7 @@ class Host(unittest.TestCase):
             patch("qualify.run_turn", side_effect=EOFError()),
             self.assertRaises(TimeoutError),
         ):
-            qualify(
-                self.store, self.base, self.target, Path("unused"), Mock(), consent=True
-            )
+            qualify(self.store, self.base, self.target, Path("unused"), self.approval)
         row = self.store.db.execute("SELECT * FROM sessions").fetchone()
         self.assertEqual(row["state"], "cleanup-required")
         self.assertTrue(row["reserved"])
@@ -182,7 +179,7 @@ class Host(unittest.TestCase):
                 patch.object(target, "command", side_effect=OSError()),
                 self.assertRaises(OSError),
             ):
-                qualify(self.store, self.base, target, None, Mock(), consent=True)
+                qualify(self.store, self.base, target, None, self.approval)
             target.remove.assert_called_once_with(UID)
             row = self.store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertFalse(row["reserved"])

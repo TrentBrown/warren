@@ -7,7 +7,9 @@ import secrets
 import subprocess as sp
 import sys
 import tempfile
+from collections.abc import Callable
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path[:0] = [
@@ -77,8 +79,14 @@ def verify_source(row):
     require(not ws.git("status", "--porcelain"))
 
 
-def qualify(store, base, target, binary, confirm, *, consent=False):
-    require(consent is True and callable(confirm))
+@dataclass(frozen=True, kw_only=True)
+class Approval:
+    confirm: Callable
+    consent: bool = False
+
+
+def qualify(store, base, target, binary, approval: Approval):
+    require(approval.consent is True and callable(approval.confirm))
     driver = Driver(store, target)
     job = request(store, secrets.token_hex(16), base)
     target.bind(job, lambda: not store.get(job)["stop"])
@@ -93,7 +101,7 @@ def qualify(store, base, target, binary, confirm, *, consent=False):
             def authorize(step, assigned, checked):
                 require(assigned == job and checked.uid == driver.uid)
                 require(driver.clean_exit and driver.browser_checked)
-                require(confirm(step, assigned, checked) is True)
+                require(approval.confirm(step, assigned, checked) is True)
                 decisions.append(step)
                 verify_source(store.get(job))
                 return True
@@ -163,20 +171,10 @@ def main():
     with closing(store.db):
 
         def confirm(step, job, proof):
-            return (
-                args.confirm_synthetic_release
-                and step in ("CLOSED", "RELEASE")
-                and proof.check_exit == 0
-            )
+            return step in ("CLOSED", "RELEASE") and proof.check_exit == 0
 
-        data = qualify(
-            store,
-            base,
-            target,
-            args.codex,
-            confirm,
-            consent=args.confirm_synthetic_release,
-        )
+        approval = Approval(confirm=confirm, consent=args.confirm_synthetic_release)
+        data = qualify(store, base, target, args.codex, approval)
         if args.uks_profile:
             data["operator_checks"] = target.p["verified"]
             data["image"] = target.p["image"]

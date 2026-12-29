@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from ledger import Ledger
 from observations import Observations
-from qualify import fixture, qualify
+from qualify import Approval, fixture, qualify
 from responder import verify_version
 from test_uks_profile import IMAGE, UID, pod
 from test_worker import wrap_worker
@@ -62,7 +62,13 @@ class Shutdown(unittest.TestCase):
 
             k.api = Mock(side_effect=reply)
             with self.assertRaises(Refused):
-                qualify(store, base, wrap_worker(k), None, Mock(), consent=True)
+                qualify(
+                    store,
+                    base,
+                    wrap_worker(k),
+                    None,
+                    Approval(confirm=Mock(), consent=True),
+                )
             row = store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertEqual(row["uid"], UID)
             self.assertEqual(row["state"], "cleanup-required")
