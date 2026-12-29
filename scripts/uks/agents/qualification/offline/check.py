@@ -9,8 +9,9 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(BASE), str(BASE.parent), str(BASE / "offline")]
+from mutations import invalid_pods
 from pull_admission import DRIVER, NS, OWNER, PULL_NAME, pull_manifest
-from pull_trial import synthetic_secret
+from pull_owner import synthetic_secret
 from qualification_profile import ENTRY, validate
 from test_uks_profile import IMAGE, JOB
 from wire import require
@@ -109,50 +110,6 @@ def denied(result, rule):
         code in (403, 422) and f"ValidatingAdmissionPolicy '{rule}'" in data["message"],
         f"Expected {rule}, got {code} {data.get('message', '')[:360]}",
     )
-
-
-def invalid_pods():
-    for change in [
-        {"imagePullSecrets": []},
-        {"imagePullSecrets": [{"name": "other"}]},
-        {"imagePullSecrets": [{"name": PULL_NAME}, {"name": "other"}]},
-        {"automountServiceAccountToken": True},
-        {"nodeName": "other"},
-        {"hostNetwork": True},
-    ]:
-        pod = pull_manifest(JOB, IMAGE)
-        pod["spec"].update(change)
-        yield pod
-    for change in [
-        {"envFrom": [{"secretRef": {"name": PULL_NAME}}]},
-        {
-            "env": [
-                {
-                    "name": "OTHER",
-                    "valueFrom": {"secretKeyRef": {"name": PULL_NAME, "key": "x"}},
-                }
-            ]
-        },
-        {"command": ["other"]},
-        {"image": IMAGE[:-1] + "b"},
-        {"args": ["other"]},
-    ]:
-        pod = pull_manifest(JOB, IMAGE)
-        pod["spec"]["containers"][0].update(change)
-        yield pod
-    pod = pull_manifest(JOB, IMAGE)
-    pod["spec"]["volumes"][0] = {"name": "work", "secret": {"secretName": PULL_NAME}}
-    yield pod
-    pod = pull_manifest(JOB, IMAGE)
-    pod["spec"]["volumes"][1]["emptyDir"]["sizeLimit"] = "513Mi"
-    yield pod
-    pod = pull_manifest(JOB, IMAGE)
-    for limit in ("requests", "limits"):
-        pod["spec"]["containers"][0]["resources"][limit]["cpu"] = "2"
-    yield pod
-    pod = pull_manifest(JOB, IMAGE)
-    pod["metadata"]["annotations"] = {"other": "x"}
-    yield pod
 
 
 def exec_path(command):

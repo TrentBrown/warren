@@ -20,6 +20,7 @@ if (process.platform === "linux") {
 		"qualification/test_uks_profile",
 		"qualification/test_pull_admission",
 		"qualification/test_pull_trial",
+		"qualification/test_pull_recovery",
 		"qualification/test_uks_lifecycle",
 		"test_codex_lifecycle",
 	]) {

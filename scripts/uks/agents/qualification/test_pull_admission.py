@@ -15,7 +15,7 @@ from pull_admission import (
     pod_request,
     pull_manifest,
 )
-from pull_trial import SyntheticOwner, synthetic_secret
+from pull_owner import SyntheticOwner, synthetic_secret
 from qualification_profile import ENTRY, manifest
 from test_uks_profile import IMAGE, JOB, UID
 from wire import Refused
