@@ -4,6 +4,7 @@ import json
 import os
 import subprocess as sp
 
+from codex_controller import NeverCreated
 from exercise import AFTER
 from uks import ENTRY, ENV, UKS
 from wire import require
@@ -48,6 +49,8 @@ class Pair:
         require(all(self.p[k] == other[k] for k in ("context", "sha256")))
         require(self.p["image"].split("@")[1] != other["image"].split("@")[1])
         self.state = state
+        self.assignment = self.active = None
+        self.submitted = False
         self.attempted = False
         self.ready = False
 
@@ -55,11 +58,27 @@ class Pair:
     def uid(self):
         return self.worker.uid
 
-    def create(self, job, active):
-        def authorize():
-            require(active())
+    def bind(self, job, active):
+        # Bound only to the new assignment in qualify(), never on recovery.
+        require(self.assignment is None and job and callable(active))
+        self.assignment, self.active = job, active
 
-        authorize()
+    def fence(self, job):
+        require(job == self.assignment and self.active is not None)
+        require(not self.submitted and not self.attempted)
+        require(self.worker.job is None and self.worker.uid is None)
+        require(self.browser.job is None and self.browser.uid is None)
+        self.active = None
+        return NeverCreated(job)
+
+    def create(self, job):
+        def authorize():
+            require(self.active and self.active() and not self.submitted)
+            # From this point even a lost reply needs operator reconciliation.
+            self.submitted = True
+
+        require(job == self.assignment and not self.submitted)
+        require(self.active and self.active())
         return self.worker.create(job, before_send=authorize)
 
     def receipt(self):
@@ -70,7 +89,9 @@ class Pair:
             "operator_checks": self.browser.p["verified"],
         }
 
-    def identity(self, active):
+    def identity(self):
+        require(self.submitted and self.active)
+        active = self.active
         uid = self.worker.identity()
         require(active())
         if not self.attempted:

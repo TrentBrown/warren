@@ -78,9 +78,11 @@ class BrowserPod(unittest.TestCase):
     def test_uncertain_creation_retains_intent(self):
         pair = self.pair()
         pair.browser.guard = Mock()
+        pair.bind(JOB, lambda: True)
+        pair.submitted = True
         pair.browser.api = Mock(side_effect=TimeoutError)
         with self.assertRaises(TimeoutError):
-            pair.identity(lambda: True)
+            pair.identity()
         self.assertTrue((pair.state / f"{JOB}.browser-intent.json").is_file())
         with self.assertRaises(Refused):
             pair.remove(UID)
@@ -112,11 +114,13 @@ class BrowserPod(unittest.TestCase):
                 def active(stop=stop):
                     return not stop.is_set()
 
+                pair.bind(JOB, active)
+                pair.submitted = role == "browser"
                 with self.assertRaises(Refused):
                     if role == "worker":
-                        pair.create(JOB, active)
+                        pair.create(JOB)
                     else:
-                        pair.identity(active)
+                        pair.identity()
                 pod.api.assert_not_called()
                 self.assertFalse(pair.attempted)
 

@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
+from codex_controller import request
 from exercise import AFTER
 from ledger import Ledger
 from qualify import fixture, qualify
@@ -43,6 +44,51 @@ class RemoteDelivery(unittest.TestCase):
             with self.assertRaises(Refused):
                 qualify(store, base, target, None, Mock())
         self.assertIsNone(store.db.execute("SELECT * FROM sessions").fetchone())
+
+    def check_submission(self, stage):
+        _, base, store, pair = self.assignment()
+        reserve = store.reserve
+
+        def cancel():
+            store.cancel(pair.assignment)
+
+        def reserve_then_cancel(*args):
+            reserve(*args)
+            cancel()
+
+        def lost(*args, **kwargs):
+            cancel()
+            raise TimeoutError()
+
+        if stage == "reserved":
+            store.reserve = reserve_then_cancel
+        pair.worker.guard = Mock(side_effect=cancel if stage == "policy" else None)
+        pair.worker.api = Mock(side_effect=lost)
+        pair.browser.create = Mock()
+        sent = stage == "sent"
+        with self.assertRaises(Refused):
+            qualify(store, base, pair, None, Mock())
+        self.assertEqual(pair.worker.api.call_count, int(sent))
+        pair.browser.create.assert_not_called()
+        row = store.get(pair.assignment)
+        self.assertTrue(row["stop"])
+        self.assertEqual(bool(row["reserved"]), sent)
+        self.assertEqual(row["state"], "cleanup-required" if sent else "cancelled")
+        self.assertIsNone(row["result"])
+        with self.assertRaises(Refused):
+            pair.create(pair.assignment)
+        next_job = request(store, "next", base)
+        caps = {"total": 1, "codex": 1}
+        if sent:
+            with self.assertRaises(Refused):
+                reserve(next_job, caps, row["profile"])
+        else:
+            reserve(next_job, caps, row["profile"])
+
+    def test_fenced_and_uncertain_submission(self):
+        for stage in ("reserved", "policy", "sent"):
+            with self.subTest(stage=stage):
+                self.check_submission(stage)
 
     def test_cancel_during_worker_admission(self):
         _, base, store, pair = self.assignment()

@@ -25,12 +25,14 @@ JOB = "agent-" + "a" * 32
 UID = "00000000-0000-0000-0000-000000000001"
 
 
-def reply(content, code=0, uid=UID, stale=False):
+def reply(content, code=0, uid=UID, stale=False, *, corrupt_page=False):
     suffix = uid.encode() + b"\n" + encode(files(content))
     source = f"""import hashlib,sys
 challenge=sys.stdin.buffer.read(32)
 prefix=(bytes(32) if {stale} else challenge)
-page=prefix+{uid.encode()!r}+bytes([10])+{content!r}
+page=challenge+{UID.encode()!r}+bytes([10])+{AFTER!r}
+if {corrupt_page!r}:
+    page=prefix+{uid.encode()!r}+bytes([10])+{content!r}
 sys.stdout.buffer.write(b'P'+len(page).to_bytes(4,'big')+page)
 sys.stdout.buffer.flush()
 assert sys.stdin.buffer.read(37)==b'A'+(32).to_bytes(4,'big')+challenge
@@ -125,6 +127,12 @@ class Host(unittest.TestCase):
             (AFTER, 0, UID, True),
             (AFTER, 0, UID, False),
         ):
+            if content != AFTER or uid != UID or stale:
+                self.target.command.return_value = reply(
+                    content, code, uid, stale, corrupt_page=True
+                )
+                with self.assertRaises(Refused):
+                    driver.check(job, UID)
             self.target.command.return_value = reply(content, code, uid, stale)
             if content != AFTER or code or uid != UID or stale:
                 with self.assertRaises(Refused):
@@ -133,7 +141,7 @@ class Host(unittest.TestCase):
                 proof = driver.check(job, UID)
                 self.assertEqual(proof.snapshot, encode(files(AFTER)))
                 self.assertEqual(proof.check_exit, 0)
-        self.assertEqual(driver.observe.call_count, 2)
+        self.assertEqual(driver.observe.call_count, 5)
         driver.observe.assert_called_with(AFTER)
 
     def test_cancel_during_turn(self):

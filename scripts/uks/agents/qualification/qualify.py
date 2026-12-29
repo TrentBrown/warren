@@ -19,6 +19,7 @@ from exercise import BEFORE
 from host import run_turn
 from isolation import Local
 from ledger import Ledger
+from remote_browser import Pair
 from transport import Driver
 from wire import require
 
@@ -79,6 +80,8 @@ def verify_source(row):
 def qualify(store, base, target, binary, confirm):
     driver = Driver(store, target)
     job = request(store, secrets.token_hex(16), base)
+    if type(target) is Pair:
+        target.bind(job, lambda: not store.get(job)["stop"])
     print("Assignment", job, flush=True)
     with own(store, job, driver) as owner:
         try:
@@ -130,8 +133,6 @@ def main():
         and not args.state.lstat().st_mode & 0o077
     )
     if args.uks_profile:
-        from remote_browser import Pair
-
         require(
             args.browser_profile and not args.local_browser and not args.local_executor
         )

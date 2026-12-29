@@ -112,12 +112,7 @@ class Driver:
         self.job = job
         self.payload = payload
         try:
-            if type(self.target) is Pair:
-                self.uid = self.target.create(
-                    job, lambda: not self.store.get(job)["stop"]
-                )
-            else:
-                self.uid = self.target.create(job)
+            self.uid = self.target.create(job)
         except BaseException:
             # Only a UID from this creation attempt may be reconciled.
             self.uid = self.target.uid
@@ -126,11 +121,7 @@ class Driver:
 
     def identity(self, job):
         require(self.uid and job == self.job)
-        if type(self.target) is Pair:
-            uid = self.target.identity(lambda: not self.store.get(job)["stop"])
-        else:
-            uid = self.target.identity()
-        require(uid == self.uid)
+        require(self.target.identity() == self.uid)
         return self.uid
 
     @contextmanager
@@ -193,6 +184,8 @@ class Driver:
         return Checked(uid, data, ws.tree(files(AFTER)), p.returncode)
 
     def remove(self, job, uid):
+        if type(self.target) is Pair and self.uid is None and uid is None:
+            return self.target.fence(job)
         require(self.uid and self.job == job and uid in (None, self.uid))
         self.clean_exit = self.target.remove(self.uid) is True
         require(not self.forwarding.is_set() and not self.unsettled.is_set())
