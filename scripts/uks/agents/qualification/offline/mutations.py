@@ -46,3 +46,23 @@ def invalid_pods():
     pod = pull_manifest(JOB, IMAGE)
     pod["metadata"]["annotations"] = {"other": "x"}
     yield pod
+
+
+def exec_path(command):
+    from urllib.parse import urlencode
+
+    return (
+        "pods/"
+        + JOB
+        + "/exec?"
+        + urlencode(
+            {
+                "container": "executor",
+                "command": command,
+                "stdin": "true",
+                "stdout": "true",
+                "stderr": "true",
+            },
+            doseq=True,
+        )
+    )

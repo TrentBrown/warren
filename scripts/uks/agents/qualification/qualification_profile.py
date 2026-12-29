@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import json
 import os
 import re
 import stat
@@ -132,37 +133,46 @@ def manifest(job, image):
     }
 
 
+def same_json(actual, expected):
+    # JSON equality must distinguish booleans from numbers.
+    return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
 def validate(pod, expected, uid):
     meta = pod["metadata"]
     require(
         meta["uid"] == uid
-        and meta["generation"] == 1
+        and same_json(meta["generation"], 1)
         and not meta.get("deletionTimestamp")
     )
-    require(all(meta[k] == v for k, v in expected["metadata"].items()))
+    require(all(same_json(meta[k], v) for k, v in expected["metadata"].items()))
     spec = copy.deepcopy(pod["spec"])
     require(spec.pop("serviceAccount", "default") == "default")
     require(
-        spec.pop("priority", 0) == 0
+        same_json(spec.pop("priority", 0), 0)
         and spec.pop("preemptionPolicy", "PreemptLowerPriority")
         == "PreemptLowerPriority"
     )
     spec.pop("nodeName", None)
-    for toleration in spec.pop("tolerations", []):
+    tolerations = spec.pop("tolerations", [])
+    require(isinstance(tolerations, list))
+    for toleration in tolerations:
         require(
             toleration["key"]
             in ("node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable")
         )
         require(
-            toleration
-            == {
-                "key": toleration["key"],
-                "operator": "Exists",
-                "effect": "NoExecute",
-                "tolerationSeconds": 300,
-            }
+            same_json(
+                toleration,
+                {
+                    "key": toleration["key"],
+                    "operator": "Exists",
+                    "effect": "NoExecute",
+                    "tolerationSeconds": 300,
+                },
+            )
         )
-    require(spec == expected["spec"])
+    require(same_json(spec, expected["spec"]))
     return classify(pod["status"])
 
 

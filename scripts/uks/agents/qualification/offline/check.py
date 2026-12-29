@@ -9,8 +9,8 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(BASE), str(BASE.parent), str(BASE / "offline")]
-from mutations import invalid_pods
-from pull_admission import DRIVER, NS, OWNER, PULL_NAME, pull_manifest
+from mutations import exec_path, invalid_pods
+from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, pull_manifest
 from pull_owner import synthetic_secret
 from qualification_profile import ENTRY, validate
 from test_uks_profile import IMAGE, JOB
@@ -112,26 +112,6 @@ def denied(result, rule):
     )
 
 
-def exec_path(command):
-    from urllib.parse import urlencode
-
-    return (
-        "pods/"
-        + JOB
-        + "/exec?"
-        + urlencode(
-            {
-                "container": "executor",
-                "command": command,
-                "stdin": "true",
-                "stdout": "true",
-                "stderr": "true",
-            },
-            doseq=True,
-        )
-    )
-
-
 def test_api():
     pod = pull_manifest(JOB, IMAGE)
     # Status type checking can finish before the binding is effective.
@@ -152,7 +132,19 @@ def test_api():
         synthetic_secret("other"),
     ]:
         denied(request("POST", "secrets", OWNER, bad), "fixture-pull")
-    code, s = request("POST", "secrets", OWNER, synthetic_secret(JOB))
+    # The API exposes base64 text to CEL for this map. Use valid JSON at
+    # the exact limit, then one decoded byte above it.
+    from pull_owner import encoded
+
+    s = synthetic_secret(JOB)
+    for extra in (1, 0):
+        s["data"][".dockerconfigjson"] = encoded(
+            b"{}".ljust(MAX_ENCODED // 4 * 3 + extra)
+        )
+        code, data = request("POST", "secrets", OWNER, s)
+        if extra:
+            denied((code, data), "fixture-pull")
+    s = data
     require(code == 201)
     for path in ("secrets", "secrets/" + PULL_NAME):
         require(request("GET", path, DRIVER)[0] == 403)

@@ -1,10 +1,9 @@
 """Offline admission contract for a single qualification job. No API client."""
 
-import json
 import re
 from dataclasses import dataclass
 
-from qualification_profile import ENTRY, NS, manifest
+from qualification_profile import ENTRY, NS, manifest, same_json
 from wire import Refused, require
 
 PULL_NAME = "warren-qualification-pull"
@@ -13,9 +12,7 @@ OWNER = "fixture.invalid:pull-owner"
 UID = r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 
 
-def same(actual, expected):
-    # JSON equality must distinguish booleans from numbers.
-    return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+MAX_ENCODED = 6144
 
 
 def pull_manifest(job, image):
@@ -102,7 +99,7 @@ class Admission:
             require(secret_uid and re.fullmatch(UID, secret_uid))
             # Match the entire submitted shape, including metadata and all nested
             # fields. The post-admission controller checks API defaults separately.
-            require(same(request["object"], pull_manifest(self.job, self.image)))
+            require(same_json(request["object"], pull_manifest(self.job, self.image)))
 
     def secret(self, obj):
         require(
@@ -125,7 +122,7 @@ class Admission:
             isinstance(obj["data"], dict) and set(obj["data"]) == {".dockerconfigjson"}
         )
         value = obj["data"][".dockerconfigjson"]
-        require(isinstance(value, str) and 0 < len(value) <= 8192)
+        require(isinstance(value, str) and 0 < len(value) <= MAX_ENCODED)
 
     def exec_options(self, obj, uid):
         require(uid and re.fullmatch(UID, uid))

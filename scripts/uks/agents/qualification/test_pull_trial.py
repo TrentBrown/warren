@@ -98,6 +98,30 @@ class PullLifecycle(PullCase):
         self.assertEqual(self.pods.calls, ["create"])
         self.assertIsNone(self.owner.uid())
 
+    def test_numeric_false_in_create_reply_blocks_delivery(self):
+        create = self.pods.create
+
+        def malformed(body):
+            reply = json.loads(create(body))
+            reply["spec"]["automountServiceAccountToken"] = 0
+            return json.dumps(reply).encode()
+
+        self.pods.create = malformed
+        self.blocked()
+        self.assertEqual(self.pods.calls, ["create"])
+
+    def test_numeric_immutable_at_cleanup_blocks_delivery(self):
+        delete = self.pods.delete
+
+        def malformed(uid):
+            receipt = delete(uid)
+            self.owner._secret["immutable"] = 1
+            return receipt
+
+        self.pods.delete = malformed
+        self.blocked()
+        self.assertTrue(self.owner.uid())
+
     def test_replaced_secret_survives_teardown(self):
         delete = self.pods.delete
 

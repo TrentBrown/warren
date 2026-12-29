@@ -2,7 +2,7 @@
 
 import json
 
-from pull_admission import DRIVER, NS, OWNER, PULL_NAME, pull_manifest
+from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, pull_manifest
 from qualification_profile import ENTRY
 from test_uks_profile import IMAGE, JOB
 from wire import require
@@ -130,7 +130,7 @@ def policies(schema):
                 "size(object.data) == 1",
                 '".dockerconfigjson" in object.data',
                 'size(object.data[".dockerconfigjson"]) > 0',
-                'size(object.data[".dockerconfigjson"]) <= 6144',
+                f'size(object.data[".dockerconfigjson"]) <= {MAX_ENCODED}',
             ],
         ),
     )

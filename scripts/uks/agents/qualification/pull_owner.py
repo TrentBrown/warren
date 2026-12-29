@@ -6,6 +6,7 @@ import re
 from uuid import uuid4
 
 from pull_admission import NS, OWNER, PULL_NAME, UID
+from qualification_profile import same_json
 from wire import require
 
 
@@ -66,7 +67,7 @@ class SyntheticOwner:
         require(self.uid() == uid)
         expected = synthetic_secret(policy.job)
         expected["metadata"]["uid"] = uid
-        require(self._secret == expected)
+        require(same_json(self._secret, expected))
 
     def delete(self, policy, uid):
         require(self.uid() == uid)

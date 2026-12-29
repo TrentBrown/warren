@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from pull_admission import (
     DRIVER,
+    MAX_ENCODED,
     PULL_NAME,
     Admission,
     connect,
@@ -105,6 +106,10 @@ class PullAdmission(unittest.TestCase):
         req = owner.request("CREATE") | {"object": obj}
         self.policy.check(req)
         self.deny(req, secret_uid=SECRET_UID)
+        for n in (MAX_ENCODED, MAX_ENCODED + 4):
+            body = obj | {"data": {".dockerconfigjson": "A" * n}}
+            check = self.policy.check if n == MAX_ENCODED else self.deny
+            check(req | {"object": body})
         self.deny(req, pod_uid=UID)
         self.deny(req | {"userInfo": {"username": DRIVER}})
         self.deny(req | {"operation": "UPDATE"})
