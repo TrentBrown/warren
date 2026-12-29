@@ -61,11 +61,10 @@ class PageTransport(unittest.TestCase):
                 listener = Mock()
                 listener.accept.return_value = client, None
                 process = Mock(stdout=out, stdin=io.BytesIO())
-                observer = Mock()
-                observed = threading.Event()
-                forward(listener, process, threading.Event(), observer, UID, observed)
-                self.assertEqual(observed.is_set(), passed)
-                self.assertEqual(observer.call_count, calls)
+                driver = Mock(observed=threading.Event())
+                forward(listener, process, threading.Event(), driver, UID)
+                self.assertEqual(driver.observed.is_set(), passed)
+                self.assertEqual(driver.observe.call_count, calls)
 
     def test_invalid_input_never_launches(self):
         with patch("browser.run") as launch, self.assertRaises(Refused):

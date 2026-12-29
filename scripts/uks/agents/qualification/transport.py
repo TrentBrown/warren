@@ -36,7 +36,7 @@ def child(args):
                 p.wait(timeout=5)
 
 
-def forward(listener, process, broken, observer, uid, observed):
+def forward(listener, process, broken, driver, uid):
     try:
         client, _ = listener.accept()
         with client:
@@ -58,19 +58,19 @@ def forward(listener, process, broken, observer, uid, observed):
                             return
                         if kind == PAGE:
                             require(
-                                not observed.is_set()
+                                not driver.observed.is_set()
                                 and data == uid.encode() + b"\n" + AFTER
                             )
-                            observer(data[-len(AFTER) :])
+                            driver.observe(data[-len(AFTER) :])
                             write(process.stdin, packet(ACK, uid.encode()))
-                            observed.set()
+                            driver.observed.set()
                         else:
                             require(kind == DATA)
                             client.sendall(data)
                     budget -= len(data)
                     require(budget > 0)
     except (OSError, ValueError, Refused, sp.TimeoutExpired):
-        observed.clear()
+        driver.observed.clear()
         return
     finally:
         broken.set()
@@ -132,7 +132,7 @@ class Driver:
             broken = threading.Event()
             thread = threading.Thread(
                 target=forward,
-                args=(listener, p, broken, self.observe, uid, self.observed),
+                args=(listener, p, broken, self, uid),
                 daemon=True,
             )
             self.forwarding.set()

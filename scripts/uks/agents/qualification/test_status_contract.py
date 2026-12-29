@@ -113,7 +113,6 @@ class ScriptedWorker(UKS):
 
     def __init__(self, fault):
         self.fault = fault
-        self.browser = Path("/unused")
         self.observed = Observations()
         self.uid = UID
         self.admission = None
@@ -158,7 +157,8 @@ class ScriptedWorker(UKS):
 
 
 class Publication(unittest.TestCase):
-    def exercise(self, fault):
+    @patch("transport.Driver.observe")
+    def exercise(self, fault, _observe):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             repo = root / "repo"
@@ -167,11 +167,7 @@ class Publication(unittest.TestCase):
             self.addCleanup(store.db.close)
             worker = ScriptedWorker(fault)
             confirm = Mock(return_value=True)
-            with (
-                patch("qualify.run_turn", side_effect=run),
-                patch("uks.time.sleep"),
-                patch("transport.browse"),
-            ):
+            with patch("qualify.run_turn", side_effect=run), patch("uks.time.sleep"):
                 if fault:
                     with self.assertRaises(Refused):
                         qualify(store, base, worker, None, confirm)
