@@ -148,13 +148,8 @@ class ScriptedWorker(UKS):
             first["status"]["reason"] = "Evicted"
         elif self.fault in EXTRA:
             last["status"][self.fault] = [{"name": "extra", "state": {"running": {}}}]
-        self.api.side_effect = [
-            self.sample(first),
-            self.sample(terminal()),
-            self.sample(deleting()),
-            self.sample(last),
-            b"",
-        ]
+        records = (first, terminal(), deleting(), last)
+        self.api.side_effect = [*(self.sample(record) for record in records), b""]
         return super().remove(uid)
 
 
