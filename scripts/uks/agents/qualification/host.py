@@ -8,6 +8,7 @@ from cluster import timeout
 from codex_protocol import CWD
 from exercise import MARKS, read_json
 from isolation import app
+from item_events import Items
 from transport import child, write
 from wire import require
 
@@ -52,6 +53,7 @@ class Client:
                 require(reply["id"] == frame["id"] and "result" in reply)
                 return reply if initialize else self.conn.response(reply)
             require(reply["method"] not in ("turn/completed", "error"))
+            require(not reply["method"].startswith("item/"))
         raise ValueError()
 
     def initialize(self, port, secret):
@@ -81,7 +83,7 @@ class Client:
             True,
         )
 
-    def exercise(self):
+    def exercise(self, directory):
         start = self.conn.request(
             {"id": 3, "method": "thread/start", "params": {"cwd": CWD}}
         )
@@ -97,14 +99,31 @@ class Client:
             approvalPolicy="never",
             sandboxPolicy={"type": "externalSandbox", "networkAccess": "enabled"},
         )
-        self.rpc(turn)
+        started = self.rpc(turn)["result"]["turn"]
+        require(started["items"] == [])
+        items = Items()
         for _ in range(512):
             frame = self.read()
             require("id" not in frame and frame["method"] != "error")
-            if frame["method"] == "turn/completed":
-                require(frame["params"]["turn"]["status"] == "completed")
+            if frame["method"] in ("item/started", "item/completed"):
+                items.record(frame, self.conn)
+            elif frame["method"] == "turn/started":
+                active = frame["params"]["turn"]
+                require(active["id"] == self.conn.turn and active["items"] == [])
+                require(
+                    active["status"] == "inProgress" and active.get("error") is None
+                )
+            elif frame["method"] == "turn/completed":
+                receipt = read_json((directory / "verified").read_bytes())
+                require(
+                    receipt["uid"] == self.conn.uid
+                    and len(receipt["calls"]) == len(MARKS)
+                )
+                items.finish(frame["params"]["turn"], receipt["calls"])
                 self.conn.completed(frame)
-                return
+                return receipt
+            elif frame["method"].startswith("item/"):
+                require(frame["method"] == "item/commandExecution/outputDelta")
         raise ValueError()
 
 
@@ -121,12 +140,7 @@ def run_turn(owner, binary, directory):
             require(0 < port < 65536)
             client = Client(p, connection, broken)
             client.initialize(port, token)
-            client.exercise()
-            receipt = read_json((directory / "verified").read_bytes())
-            require(
-                receipt["uid"] == connection.uid
-                and len(receipt["calls"]) == len(set(receipt["calls"])) == len(MARKS)
-            )
+            receipt = client.exercise(directory)
             require(not broken.is_set() and p.poll() is None)
         connection.detach()
         require(owner.active is None and owner.driver.closed)

@@ -108,6 +108,34 @@ class RemoteDelivery(unittest.TestCase):
         self.assertFalse(row["reserved"])
         self.assertEqual(row["state"], "cancelled")
 
+    def test_duplicate_restart_report_holds_reservation(self):
+        _, base, store, remote = self.assignment()
+        worker = remote.worker
+
+        def create(job, *, before_send):
+            before_send()
+            worker.job, worker.uid = job, UID
+            worker.expected = {}
+            return UID
+
+        worker.create = Mock(side_effect=create)
+        worker.guard = Mock()
+        worker.command = Mock()
+        worker.api = Mock(
+            return_value=b'{"status":{"containerStatuses":[{"restartCount":1,"restartCount":0}]}}'
+        )
+        confirm = Mock(return_value=True)
+        with self.assertRaises(Refused):
+            qualify(store, base, remote, None, Approval(confirm=confirm, consent=True))
+        self.assertTrue(worker.observed.conflict)
+        self.assertEqual(worker.api.call_count, 1)
+        worker.command.assert_not_called()
+        confirm.assert_not_called()
+        row = store.get(worker.job)
+        self.assertEqual(row["state"], "cleanup-required")
+        self.assertTrue(row["reserved"])
+        self.assertIsNone(row["result"])
+
     def test_one_profile_and_one_worker(self):
         _, base, store, remote = self.assignment()
 

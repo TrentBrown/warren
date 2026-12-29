@@ -61,13 +61,23 @@ class UKS:
         require(not policies.get("metadata", {}).get("continue"))
         isolated(policies["items"])
 
+    def pod_reply(self, raw):
+        # Decode failures are as ambiguous as a conflicting parsed identity.
+        # A later clean GET cannot re-enable stop, deletion or slot release.
+        require(not self.observed.conflict)
+        self.observed.conflict = True
+        record = read_json(raw)
+        require(type(record) is dict)
+        self.observed.conflict = False
+        return record
+
     def state(self):
         raw = self.api("get", "pod", self.job, "--ignore-not-found", "-o", "json")
         if not raw.strip():
             self.observed.conflict = True
             return "absent"
         require(self.uid)
-        return self.observed.observe(read_json(raw), self.expected, self.uid)
+        return self.observed.observe(self.pod_reply(raw), self.expected, self.uid)
 
     def create(self, job, *, before_send=None):
         require(self.job is None)
@@ -76,7 +86,9 @@ class UKS:
         if before_send is not None:
             before_send()
         self.job = job
-        pod = read_json(self.api("create", "-f", "-", "-o", "json", body=self.expected))
+        pod = self.pod_reply(
+            self.api("create", "-f", "-", "-o", "json", body=self.expected)
+        )
         uid = pod["metadata"]["uid"]
         require(re.fullmatch("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}", uid))
         # Return before any admission or readiness check so Controller.start
@@ -110,7 +122,7 @@ class UKS:
         )
 
     def confirm_deletion(self, raw, state, *, receipt=False):
-        observed = read_json(raw)
+        observed = self.pod_reply(raw)
         if receipt and observed.get("kind") == "Status":
             require(observed["status"] == "Success")
             require((observed.get("details") or {}).get("uid", self.uid) == self.uid)
