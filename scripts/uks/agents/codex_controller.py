@@ -159,7 +159,7 @@ class Controller:
         row = self.store.get(self.job)
         require(row["state"] in FINAL)
 
-    def deliver(self, confirm):
+    def deliver(self, confirm, *, verify_source=None):
         require(self.active is None and self.binding()["thread"])
         require(
             self.store.db.execute(
@@ -180,9 +180,15 @@ class Controller:
             self.event("checked")
         finally:
             self._remove()
-        return self._publish(ws, proof, confirm)
+        return self._publish(ws, proof, confirm, verify_source)
 
-    def _publish(self, ws, proof, confirm):
+    def _publish(self, ws, proof, confirm, verify_source):
+        def release():
+            # Tree and commit preparation may outlast the operator's decision.
+            if verify_source is not None:
+                verify_source()
+            self.store.release(self.job)
+
         result = None
         pending = True
         try:
@@ -190,7 +196,12 @@ class Controller:
             pending = False
             require(not self.store.get(self.job)["stop"])
             require(confirm("RELEASE", self.job, proof) is True)
-            result = publish(ws, proof, lambda: self.store.release(self.job))
+            published = publish(ws, proof, release)
+            # A conflicting observation after update-ref must leave the branch
+            # for manual reconciliation without recording a successful delivery.
+            if verify_source is not None:
+                verify_source()
+            result = published
         finally:
             self._finish(result, pending)
         return result

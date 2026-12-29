@@ -26,15 +26,15 @@ Prepare a trusted combined Linux amd64 base with Python 3.11+ at /usr/bin/python
 set -eu
 q=scripts/uks/agents/qualification
 bun test scripts/uks/agents/
-build=$(mktemp -d)
-python3 -IB "$q/package_check.py" "$build/context"
-docker build --network=none --pull=false --iidfile "$build/image.id" \
-  --build-arg QUALIFIED_BASE="$QUALIFIED_BASE" "$build/context"
-python3 -IB "$q/qualify.py" --state "$PRIVATE_STATE" --codex "$CODEX_BINARY" \
-  --local-image "$(cat "$build/image.id")" --confirm-synthetic-release
+sh "$q/rehearse.sh" "$QUALIFIED_BASE" "$BASE_ID" "$PRIVATE_STATE" "$CODEX_BINARY" \
+  --confirm-synthetic-release
 ```
 
+Use a trusted, already loaded local tag for QUALIFIED_BASE and its independently verified full Docker image ID for BASE_ID. Keep the tag stable throughout. The rehearsal checks the base ID before and after building, stages this checkout, runs the recipe without layer cache or build networking and passes only the resulting image ID to the host. Retain the reported image ID with the receipt. A run against an older image alone cannot qualify a new recipe.
+
 Use the actual native binary for CODEX_BINARY. Local mode requires the full immutable image ID. The worker runs with no network beyond loopback, one CPU, 2 GiB RAM, temporary memory filesystems and no host project mounts. The controller checks the container ID, image, job name, worker identity and restart count and confirms removal. This exercises the worker image and delivery path locally. It cannot establish UKS admission, private pulls or CNI enforcement.
+
+The host requires an exact successful Codex 0.177.1 result for each tool. It checks the source at both decisions, after Git commit preparation just before the final cancellation check, and again after reading the new branch before recording delivery. Keep the fixture private and free of other writers. An external write concurrent with Git ref creation may leave a branch that requires manual reconciliation.
 
 ## UKS operator prerequisites
 

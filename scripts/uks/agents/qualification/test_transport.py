@@ -2,13 +2,13 @@
 
 import socket
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
+from qualify import socket_directory
 from test_qualification import JOB, UID, local_target
 from transport import Driver
 from wire import Refused
@@ -31,7 +31,7 @@ class Closure(unittest.TestCase):
         driver.job = JOB
         driver.uid = UID
         driver.payload = b""
-        with tempfile.TemporaryDirectory() as tmp:
+        with socket_directory() as tmp:
             link = Path(tmp)
 
             def connect():

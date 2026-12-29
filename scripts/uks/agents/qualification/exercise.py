@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from wire import require
@@ -59,19 +60,33 @@ def tool(index, call):
     }
 
 
+# Codex 0.177.1 emits different success envelopes for exec_command and apply_patch.
+WALL_TIME = r"Wall time: [0-9]+(?:\.[0-9]+)? seconds\n"
+COMMAND = re.compile(
+    r"Chunk ID: [a-f0-9]+\n"
+    + WALL_TIME
+    + r"Process exited with code 0\nOriginal token count: [0-9]+\nOutput:\n"
+)
+PATCH_RESULT = re.compile(
+    r"Exit code: 0\n"
+    + WALL_TIME
+    + r"Output:\nSuccess\. Updated the following files:\nM index\.html\n"
+)
+
+
 def verify(index, output, uid, call=None):
     require(type(output) is str)
     if index == 1:
-        require("Success" in output and "index.html" in output)
+        require(PATCH_RESULT.fullmatch(output))
+        return
+    header = COMMAND.match(output)
+    require(header)
+    body = output[header.end() :]
+    marker = f"proof:{uid}:{MARKS[index]}\n"
+    if index == 3:
+        require(call)
+        proof = browser_proof(uid, call.encode()).decode()
+        # Codex can separate adjacent stdout chunks with a blank line.
+        require(body in (proof + marker, proof + "\n" + marker))
     else:
-        require("exited with code 0" in output)
-        suffix = f"proof:{uid}:{MARKS[index]}"
-        if index == 3:
-            require(call)
-            # Codex can separate adjacent stdout chunks with a blank line.
-            lines = [line for line in output.splitlines() if line]
-            proof = browser_proof(uid, call.encode()).decode().strip()
-            require([line for line in lines if line.startswith("browser:")] == [proof])
-            require(lines[-2:] == [proof, suffix])
-        else:
-            require(output.strip().endswith(suffix))
+        require(body == marker)

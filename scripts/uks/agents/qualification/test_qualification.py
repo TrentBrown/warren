@@ -41,6 +41,12 @@ sys.exit({code})"""
     return [sys.executable, "-IB", "-c", source]
 
 
+HEADER = (
+    "Chunk ID: 27cd69\nWall time: 0.0000 seconds\n"
+    "Process exited with code 0\nOriginal token count: 12\nOutput:\n"
+)
+
+
 class Evidence(unittest.TestCase):
     def test_script_requires_correlated_output(self):
         script = Script(UID)
@@ -48,7 +54,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(first["name"], "exec_command")
         result = {
             "type": "function_call_output",
-            "output": f"exited with code 0\nproof:{UID}:original",
+            "output": HEADER + f"proof:{UID}:original\n",
         }
         with self.assertRaises(Refused):
             script.response({"input": [dict(result, call_id="old")]})

@@ -106,7 +106,9 @@ def qualify(store, base, target, binary, approval: Approval):
                 verify_source(store.get(job))
                 return True
 
-            result = owner.deliver(authorize)
+            result = owner.deliver(
+                authorize, verify_source=lambda: verify_source(store.get(job))
+            )
             events = [
                 e["event"] for e in replay(store.root, store.project, store.repo, job)
             ]
@@ -115,7 +117,6 @@ def qualify(store, base, target, binary, approval: Approval):
             require(result == store.result(job) and result["base"] == base)
             require(result["branch"] == "refs/heads/warren/" + job)
             require(result["commit"] != base)
-            verify_source(store.get(job))
             return dict(
                 result,
                 proof=proof,

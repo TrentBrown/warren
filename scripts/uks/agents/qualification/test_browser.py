@@ -13,7 +13,7 @@ from exercise import AFTER, BEFORE, browser_proof, verify
 from ledger import Ledger
 from page import probe
 from qualify import Approval, fixture, main, qualify
-from test_qualification import IMAGE_ID, UID, local_target
+from test_qualification import HEADER, IMAGE_ID, UID, local_target
 from wire import Refused
 
 CALL = "call_" + "a" * 24
@@ -22,8 +22,8 @@ CALL = "call_" + "a" * 24
 class Browser(unittest.TestCase):
     def test_tool_requires_both_lines(self):
         token = browser_proof(UID, CALL.encode()).decode()
-        prefix = "Process exited with code 0\nOutput:\n"
-        marker = f"proof:{UID}:browser"
+        prefix = HEADER
+        marker = f"proof:{UID}:browser\n"
         for sep in ("", "\n"):
             verify(3, prefix + token + sep + marker, UID, CALL)
         for bad in (

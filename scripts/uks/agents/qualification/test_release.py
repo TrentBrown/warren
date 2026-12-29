@@ -59,6 +59,30 @@ class Release(unittest.TestCase):
         self.assertFalse(self.refs())
         self.assertFalse(self.store.get(self.target.assignment)["account_pending"])
 
+    def drift_during_git(self, command):
+        original = Workspace.git
+
+        def change(ws, *args, **kwargs):
+            value = original(ws, *args, **kwargs)
+            if args[0] == command:
+                (Path(ws.repo) / "index.html").write_bytes(b"concurrent edit")
+            return value
+
+        with patch.object(Workspace, "git", change):
+            self.attempt()
+        row = self.store.get(self.target.assignment)
+        self.assertEqual(row["state"], "failed")
+        self.assertIsNone(row["result"])
+        self.assertFalse(row["reserved"])
+
+    def test_drift_during_commit_blocks_ref(self):
+        self.drift_during_git("commit-tree")
+        self.assertFalse(self.refs())
+
+    def test_drift_during_update_ref_keeps_ambiguous_branch(self):
+        self.drift_during_git("update-ref")
+        self.assertTrue(self.refs())
+
     def test_cancel_at_release(self):
         release = self.store.release
 
