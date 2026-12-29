@@ -113,6 +113,7 @@ class ScriptedWorker(UKS):
 
     def __init__(self, fault):
         self.fault = fault
+        self.browser = Path("/unused")
         self.observed = Observations()
         self.uid = UID
         self.admission = None
@@ -166,7 +167,11 @@ class Publication(unittest.TestCase):
             self.addCleanup(store.db.close)
             worker = ScriptedWorker(fault)
             confirm = Mock(return_value=True)
-            with patch("qualify.run_turn", side_effect=run), patch("uks.time.sleep"):
+            with (
+                patch("qualify.run_turn", side_effect=run),
+                patch("uks.time.sleep"),
+                patch("transport.browse"),
+            ):
                 if fault:
                     with self.assertRaises(Refused):
                         qualify(store, base, worker, None, confirm)

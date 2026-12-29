@@ -22,7 +22,8 @@ ENV = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": "/nonexistent"}
 
 
 class UKS:
-    def __init__(self, path):
+    def __init__(self, path, browser):
+        self.browser = browser
         self.p = profile(path)
         self.uid = None
         self.job = self.admission = None

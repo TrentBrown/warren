@@ -43,4 +43,11 @@ def supervise(command, limit=20):
 
 
 if __name__ == "__main__":
+    sys.path[:0] = [
+        str(Path(__file__).resolve().parent),
+        str(Path(__file__).resolve().parents[1]),
+    ]
+    from browser import restrict_network
+
+    restrict_network()
     sys.exit(supervise(sys.argv[1:]))

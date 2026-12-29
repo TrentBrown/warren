@@ -8,6 +8,7 @@ if (process.platform === "linux") {
 		"qualification/test_qualification",
 		"qualification/test_shutdown",
 		"qualification/test_delivery",
+		"qualification/test_browser",
 		"qualification/test_observations",
 		"qualification/test_status_contract",
 		"qualification/test_uks_profile",

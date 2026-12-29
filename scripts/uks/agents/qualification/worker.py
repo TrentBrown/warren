@@ -1,4 +1,4 @@
-"""Fixed worker entry points. The sole stream changes to WS bytes after READY."""
+"""Fixed worker entry points. One framed stream carries executor traffic and a page."""
 
 import os
 import select
@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise import AFTER, BEFORE, ROOT, TEST, files
+from page import ACK, DATA, PAGE, REQUEST, fetch, packet, receive
 from wire import collect, decode, encode, frame, install, require
 
 MARKER = Path("/tmp/worker-identity")
@@ -27,24 +28,53 @@ def connect(process):
     raise TimeoutError()
 
 
-def relay(sock):
+def emit(kind, data):
+    sys.stdout.buffer.write(packet(kind, data))
+    sys.stdout.buffer.flush()
+
+
+def relay(sock, listener, uid):
     sock.settimeout(10)
     print("TUNNEL", flush=True)
     budget = 32 << 20
-    while budget > 0:
-        ready, _, _ = select.select([0, sock], [], [], 60)
-        require(ready)
-        for src in ready:
-            chunk = os.read(0, 65536) if src == 0 else sock.recv(65536)
-            if not chunk:
-                return
-            budget -= len(chunk)
-            if src == 0:
-                sock.sendall(chunk)
-            else:
-                sys.stdout.buffer.write(chunk)
-                sys.stdout.buffer.flush()
-    raise ValueError()
+    pending = None
+    sources = [0, sock, listener]
+    try:
+        while budget > 0:
+            ready, _, _ = select.select(sources, [], [], 60)
+            require(ready)
+            for src in ready:
+                if src is listener:
+                    sources.remove(listener)
+                    pending, _ = listener.accept()
+                    pending.settimeout(5)
+                    with pending.makefile("rb") as stream:
+                        page = stream.read(len(AFTER) + 1)
+                    require(page == AFTER)
+                    emit(PAGE, uid.encode() + b"\n" + page)
+                    continue
+                if src == 0:
+                    kind, chunk = receive(0)
+                    if kind is None:
+                        return
+                    if kind == ACK:
+                        require(pending is not None and chunk == uid.encode())
+                        pending.sendall(ACK)
+                        pending.close()
+                        pending = None
+                        continue
+                    require(kind == DATA)
+                    sock.sendall(chunk)
+                else:
+                    chunk = sock.recv(65536)
+                    if not chunk:
+                        return
+                    emit(DATA, chunk)
+                budget -= len(chunk)
+        raise ValueError()
+    finally:
+        if pending is not None:
+            pending.close()
 
 
 def serve(uid):
@@ -76,8 +106,10 @@ def serve(uid):
         cwd=ROOT,
     ) as process:
         try:
-            with connect(process) as sock:
-                relay(sock)
+            with connect(process) as sock, socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(REQUEST)
+                listener.listen(1)
+                relay(sock, listener, uid)
         finally:
             if process.poll() is None:
                 process.kill()
@@ -93,15 +125,16 @@ def check(uid):
     require(len(challenge) == 32 and MARKER.read_text() == uid)
     raw = exact_snapshot(ROOT)
     require(decode(raw) == files(AFTER))
-    for command in (["/bin/sh", "-ec", TEST], ["node", "/opt/probe.cjs"]):
-        sp.run(
-            command,
-            cwd=ROOT,
-            check=True,
-            timeout=25,
-            stdout=sp.DEVNULL,
-            stdin=sp.DEVNULL,
-        )
+    sp.run(
+        ["/bin/sh", "-ec", TEST],
+        cwd=ROOT,
+        check=True,
+        timeout=10,
+        stdout=sp.DEVNULL,
+        stdin=sp.DEVNULL,
+    )
+    emit(PAGE, challenge + uid.encode() + b"\n" + fetch())
+    require(receive(0) == (ACK, challenge))
     require(raw == exact_snapshot(ROOT))
     sys.stdout.buffer.write(frame(challenge + uid.encode() + b"\n" + raw))
 

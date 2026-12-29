@@ -36,7 +36,7 @@ def tool(index, call):
     commands = {
         0: "grep -q pending index.html",
         2: TEST,
-        3: "node /opt/probe.cjs",
+        3: "/usr/bin/python3 -IB /opt/page.py",
     }
     cmd = (
         'test "$PWD" = /work/A && '

@@ -21,6 +21,7 @@ from workspace import Workspace
 
 
 def run(owner, *_):
+    owner.driver.observed.set()
     conn = open_thread(owner, "direct")
     turn(conn)
     complete(conn)
@@ -47,7 +48,7 @@ class Delivery(unittest.TestCase):
                 (repo / "index.html").write_text("changed")
             return True
 
-        with patch("qualify.run_turn", side_effect=run):
+        with patch("qualify.run_turn", side_effect=run), patch("transport.browse"):
             if reason:
                 with self.assertRaises(Refused):
                     qualify(store, base, target, None, approve)

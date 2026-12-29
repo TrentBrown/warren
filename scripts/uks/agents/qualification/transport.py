@@ -8,9 +8,11 @@ import subprocess as sp
 import threading
 from contextlib import contextmanager
 
+from browser import browse
 from cluster import timeout
 from codex_controller import Checked, Removal
 from exercise import AFTER, BEFORE, files
+from page import ACK, DATA, PAGE, packet, receive
 from wire import Refused, decode, require, unframe
 
 from workspace import Workspace
@@ -34,7 +36,7 @@ def child(args):
                 p.wait(timeout=5)
 
 
-def forward(listener, process, broken):
+def forward(listener, process, broken, observer, uid, observed):
     try:
         client, _ = listener.accept()
         with client:
@@ -45,19 +47,30 @@ def forward(listener, process, broken):
                 ready, _, _ = select.select([client, process.stdout], [], [], 60)
                 require(ready)
                 for src in ready:
-                    data = (
-                        client.recv(65536)
-                        if src == client
-                        else process.stdout.read(65536)
-                    )
-                    if not data:
-                        return
-                    budget -= len(data)
                     if src == client:
-                        write(process.stdin, data)
+                        data = client.recv(65536)
+                        if not data:
+                            return
+                        write(process.stdin, packet(DATA, data))
                     else:
-                        client.sendall(data)
-    except (OSError, ValueError, Refused):
+                        kind, data = receive(src.fileno())
+                        if kind is None:
+                            return
+                        if kind == PAGE:
+                            require(
+                                not observed.is_set()
+                                and data == uid.encode() + b"\n" + AFTER
+                            )
+                            observer(data[-len(AFTER) :])
+                            write(process.stdin, packet(ACK, uid.encode()))
+                            observed.set()
+                        else:
+                            require(kind == DATA)
+                            client.sendall(data)
+                    budget -= len(data)
+                    require(budget > 0)
+    except (OSError, ValueError, Refused, sp.TimeoutExpired):
+        observed.clear()
         return
     finally:
         broken.set()
@@ -79,6 +92,12 @@ class Driver:
         self.clean_exit = False
         self.uid = None
         self.busy = False
+        self.forwarding = threading.Event()
+        self.unsettled = threading.Event()
+        self.observed = threading.Event()
+
+    def observe(self, body):
+        browse(self.target.browser, body, self.unsettled)
 
     def provision(self, job, payload):
         require(self.job is None and decode(payload) == files(BEFORE))
@@ -112,8 +131,11 @@ class Driver:
             require(p.stdout.readline(30) == b"TUNNEL\n")
             broken = threading.Event()
             thread = threading.Thread(
-                target=forward, args=(listener, p, broken), daemon=True
+                target=forward,
+                args=(listener, p, broken, self.observe, uid, self.observed),
+                daemon=True,
             )
+            self.forwarding.set()
             thread.start()
             try:
                 yield broken
@@ -121,15 +143,22 @@ class Driver:
                 thread.join(3)
                 if thread.is_alive():
                     p.kill()
-                    thread.join(22)
-                require(not thread.is_alive() and p.wait(timeout=5) == 0)
+                    thread.join(28)
+                require(not thread.is_alive())
+                self.forwarding.clear()
+                require(p.wait(timeout=5) == 0)
+        require(self.observed.is_set())
         self.busy = False
 
     def check(self, job, uid):
-        require(not self.busy and self.identity(job) == uid)
+        require(self.observed.is_set() and not self.busy and self.identity(job) == uid)
         challenge = os.urandom(32)
         with timeout(80), child(self.target.command("check")) as p:
             write(p.stdin, challenge)
+            kind, page = receive(p.stdout.fileno())
+            require(kind == PAGE and page == challenge + uid.encode() + b"\n" + AFTER)
+            self.observe(page[-len(AFTER) :])
+            write(p.stdin, packet(ACK, challenge))
             p.stdin.close()
             raw = p.stdout.read(4097)
             # Unbuffered pipes can split the single frame.
@@ -148,4 +177,5 @@ class Driver:
     def remove(self, job, uid):
         require(self.uid and self.job == job and uid in (None, self.uid))
         self.clean_exit = self.target.remove(self.uid) is True
+        require(not self.forwarding.is_set() and not self.unsettled.is_set())
         return Removal(self.uid, True, True)

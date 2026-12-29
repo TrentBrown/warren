@@ -29,7 +29,12 @@ def reply(content, code=0, uid=UID, stale=False):
     suffix = uid.encode() + b"\n" + encode(files(content))
     source = f"""import hashlib,sys
 challenge=sys.stdin.buffer.read(32)
-data=(bytes(32) if {stale} else challenge)+{suffix!r}
+prefix=(bytes(32) if {stale} else challenge)
+page=prefix+{uid.encode()!r}+bytes([10])+{content!r}
+sys.stdout.buffer.write(b'P'+len(page).to_bytes(4,'big')+page)
+sys.stdout.buffer.flush()
+assert sys.stdin.buffer.read(37)==b'A'+(32).to_bytes(4,'big')+challenge
+data=prefix+{suffix!r}
 sys.stdout.buffer.write(hashlib.sha256(data).digest()+data)
 sys.exit({code})"""
     return [sys.executable, "-IB", "-c", source]
@@ -102,6 +107,8 @@ class Host(unittest.TestCase):
 
     def test_check_exact(self):
         driver = Driver(self.store, self.target)
+        driver.observed.set()
+        driver.observe = Mock()
         job = request(self.store, "check", self.base)
         driver.provision(job, encode(files(BEFORE)))
         for content, code, uid, stale in (
@@ -119,6 +126,8 @@ class Host(unittest.TestCase):
                 proof = driver.check(job, UID)
                 self.assertEqual(proof.snapshot, encode(files(AFTER)))
                 self.assertEqual(proof.check_exit, 0)
+        self.assertEqual(driver.observe.call_count, 2)
+        driver.observe.assert_called_with(AFTER)
 
     def test_cancel_during_turn(self):
         def cancel(owner, *_):
@@ -146,15 +155,15 @@ class Host(unittest.TestCase):
         self.assertIsNone(row["result"])
         self.target.remove.assert_called_once_with(UID)
 
-    def test_local_bind_failure_releases_slot(self):
+    def test_local_transport_failure_releases_slot(self):
         with (
             patch("tempfile.tempdir", str(self.root / ("x" * 120))),
             socket_directory() as tmp,
         ):
-            self.assertLess(len(tmp + "/page-link/request"), 108)
+            self.assertLess(len(tmp + "/worker"), 108)
             target = Local(Path(tmp), None, None)
             with (
-                patch("socket.socket.bind", side_effect=OSError()),
+                patch("isolation.Local.command", side_effect=OSError()),
                 self.assertRaises(OSError),
             ):
                 qualify(self.store, self.base, target, None, Mock())

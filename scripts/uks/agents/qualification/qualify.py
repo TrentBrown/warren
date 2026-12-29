@@ -7,15 +7,17 @@ import secrets
 import subprocess as sp
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 sys.path[:0] = [
     str(Path(__file__).resolve().parent),
     str(Path(__file__).resolve().parents[1]),
 ]
+from browser import browse
 from codex_controller import own, request
 from codex_history import replay
-from exercise import BEFORE
+from exercise import AFTER, BEFORE
 from host import run_turn
 from isolation import Local
 from ledger import Ledger
@@ -112,9 +114,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--codex", type=Path, required=True)
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--local-browser", type=Path)
-    group.add_argument("--uks-profile", type=Path)
+    parser.add_argument(
+        "--local-browser",
+        type=Path,
+        required=True,
+        help="Controller Chromium for both backends",
+    )
+    parser.add_argument("--uks-profile", type=Path)
     parser.add_argument(
         "--confirm-synthetic-release", action="store_true", required=True
     )
@@ -128,17 +134,19 @@ def main():
         args.state.lstat().st_uid == os.getuid()
         and not args.state.lstat().st_mode & 0o077
     )
+    require(args.local_browser.is_absolute() and args.local_browser.is_file())
     if args.uks_profile:
         from uks import UKS
 
-        target = UKS(args.uks_profile)
+        # Exercise the controller sandbox before contacting a real cluster.
+        browse(args.local_browser, AFTER, threading.Event())
+        target = UKS(args.uks_profile, args.local_browser)
     repo = args.state / secrets.token_hex(12)
     base = fixture(repo)
     store = Ledger(args.state, "qualification", repo)
     print("Fixture", repo, flush=True)
     with socket_directory() as folder:
-        if args.local_browser:
-            require(args.local_browser.is_absolute() and args.local_browser.is_file())
+        if not args.uks_profile:
             target = Local(Path(folder), args.codex, args.local_browser)
 
         def confirm(step, job, proof):
@@ -152,7 +160,7 @@ def main():
         if args.uks_profile:
             data["operator_checks"] = target.p["verified"]
             data["image"] = target.p["image"]
-        print(json.dumps(dict(mode="local" if args.local_browser else "uks", **data)))
+        print(json.dumps(dict(mode="uks" if args.uks_profile else "local", **data)))
 
 
 def stop(kind, error, traceback):

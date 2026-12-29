@@ -27,7 +27,7 @@ def recipe(folder):
     require(run.startswith("RUN "))
     command, mode, *files, dest = shlex.split(copy)
     require((command, mode, dest) == ("COPY", "--chmod=0444", "/opt/"))
-    require(sorted(files) == ["exercise.py", "probe.cjs", "wire.py", "worker.py"])
+    require(sorted(files) == ["exercise.py", "page.py", "wire.py", "worker.py"])
     for name in files:
         src = HERE.parent if name == "wire.py" else HERE
         shutil.copyfile(src / name, folder / name)
@@ -35,14 +35,14 @@ def recipe(folder):
     return run.removeprefix("RUN ")
 
 
-def smoke(binary, browser, folder):
+def smoke(binary, folder):
     run = recipe(folder)
-    modules = HERE.parents[3] / "node_modules" / "playwright-core"
     entry = shlex.join(ENTRY)
     check = f"""
 test "$(id -u):$(id -g)" = "1000:1000"
 {run} || exit 1
-node --check /opt/probe.cjs
+cd /opt
+/usr/bin/python3 -B -c 'import page'
 {entry} stop smoke
 {entry} wait smoke
 """
@@ -55,18 +55,6 @@ node --check /opt/probe.cjs
         "--ro-bind",
         str(folder),
         "/opt",
-        "--ro-bind",
-        str(modules.resolve()),
-        "/node_modules/playwright-core",
-        "--ro-bind",
-        str(Path(shutil.which("node")).resolve()),
-        "/tools/node",
-        "--ro-bind",
-        str(browser),
-        "/tools/chromium",
-        "--setenv",
-        "CHROME_BIN",
-        "/tools/chromium",
         "--setenv",
         "POD_UID",
         "smoke",
@@ -83,4 +71,4 @@ node --check /opt/probe.cjs
 if __name__ == "__main__":
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as name:
-        smoke(Path(sys.argv[1]), Path(sys.argv[2]), Path(name))
+        smoke(Path(sys.argv[1]), Path(name))
