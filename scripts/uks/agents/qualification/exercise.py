@@ -22,6 +22,17 @@ TEST = (
 MARKS = ["original", "patch", "tested", "browser"]
 
 
+def read_json(raw):
+    """Reject duplicate fields at every depth of a qualification message."""
+
+    def unique(pairs):
+        item = dict(pairs)
+        require(len(item) == len(pairs))
+        return item
+
+    return json.loads(raw, object_pairs_hook=unique)
+
+
 def files(content):
     return {"index.html": (0o644, content)}
 

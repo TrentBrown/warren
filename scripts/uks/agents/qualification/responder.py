@@ -11,8 +11,33 @@ import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from exercise import MARKS, tool, verify
+from exercise import MARKS, read_json, tool, verify
 from wire import Refused, require
+
+
+def transcript(entries, calls, uid):
+    # This pinned app-server replays every call and output. Check the whole
+    # ordered history so a later success cannot mask a conflicting record.
+    require(type(entries) is list)
+    split = len(entries) - 2 * len(calls)
+    require(split >= 0)
+    for message in entries[:split]:
+        require(
+            message["type"] == "message"
+            and set(message) <= {"type", "id", "role", "content"}
+        )
+    for index, call in enumerate(calls):
+        start = split + index * 2
+        invocation, result = entries[start : start + 2]
+        expected = tool(index, call)
+        for item in (invocation, result):
+            require(item.get("status", "completed") == "completed")
+        require(set(invocation) <= set(expected) | {"id", "status"})
+        require(all(invocation[key] == value for key, value in expected.items()))
+        require(set(result) <= {"type", "id", "status", "call_id", "output"})
+        require(result["type"] == expected["type"] + "_output")
+        require(result["call_id"] == call)
+        verify(index, result["output"], uid, call)
 
 
 class Script:
@@ -24,14 +49,8 @@ class Script:
     def response(self, msg):
         index = self.position
         require(index <= len(MARKS))
-        if index:
-            result = msg["input"][-1]
-            require(
-                result["type"]
-                == ("custom_tool_call_output" if index == 2 else "function_call_output")
-            )
-            require(result["call_id"] == self.calls[-1])
-            verify(index - 1, result["output"], self.uid, self.calls[-1])
+        require(len(self.calls) == index)
+        transcript(msg.get("input", []), self.calls, self.uid)
         if index == len(MARKS):
             Path("/link/verified").write_text(
                 json.dumps({"uid": self.uid, "calls": self.calls})
@@ -63,7 +82,7 @@ class Responder(http.server.BaseHTTPRequestHandler):
             self.connection.settimeout(10)
             length = int(self.headers["Content-Length"])
             require(self.path == "/v1/responses" and 0 < length <= 2 << 20)
-            record = json.loads(self.rfile.read(length))
+            record = read_json(self.rfile.read(length))
             script = self.server.script
             item = script.response(record)
             self.send_response(200)

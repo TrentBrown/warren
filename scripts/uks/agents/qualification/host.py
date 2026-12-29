@@ -6,7 +6,7 @@ import select
 
 from cluster import timeout
 from codex_protocol import CWD
-from exercise import MARKS
+from exercise import MARKS, read_json
 from isolation import app
 from transport import child, write
 from wire import require
@@ -40,7 +40,7 @@ class Client:
                 self.budget -= len(data)
         raw, self.buffer = self.buffer.split(b"\n", 1)
         require(not self.broken.is_set() and self.budget >= 0 and len(raw) <= 1 << 20)
-        frame = json.loads(raw)
+        frame = read_json(raw)
         require("error" not in frame and not ("id" in frame and "method" in frame))
         return frame
 
@@ -122,7 +122,7 @@ def run_turn(owner, binary, directory):
             client = Client(p, connection, broken)
             client.initialize(port, token)
             client.exercise()
-            receipt = json.loads((directory / "verified").read_bytes())
+            receipt = read_json((directory / "verified").read_bytes())
             require(
                 receipt["uid"] == connection.uid
                 and len(receipt["calls"]) == len(set(receipt["calls"])) == len(MARKS)

@@ -57,10 +57,10 @@ class Evidence(unittest.TestCase):
             "output": HEADER + f"proof:{UID}:original\n",
         }
         with self.assertRaises(Refused):
-            script.response({"input": [dict(result, call_id="old")]})
+            script.response({"input": [first, dict(result, call_id="old")]})
         patch_call = script.response(
             {
-                "input": [dict(result, call_id=first["call_id"])],
+                "input": [first, dict(result, call_id=first["call_id"])],
                 "tools": [{"name": "apply_patch"}],
             }
         )

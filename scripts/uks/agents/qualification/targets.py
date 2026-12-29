@@ -1,11 +1,11 @@
 """One disposable worker per assignment, with a last pre-create stop check."""
 
-import json
 import os
 import re
 import subprocess as sp
 
 from creation import CreationFence
+from exercise import read_json
 from uks import ENTRY, ENV, UKS
 from wire import require
 
@@ -52,6 +52,21 @@ def docker(*args):
     )
 
 
+def healthy(state):
+    status = state.get("Status")
+    return (
+        status in ("running", "exited")
+        and state.get("Running") is (status == "running")
+        and state.get("Dead") is False
+        and state.get("Paused") is False
+        and state.get("Restarting") is False
+        and state.get("OOMKilled") is False
+        and state.get("Error") == ""
+        and type(state.get("ExitCode")) is int
+        and state["ExitCode"] == 0
+    )
+
+
 class Local(CreationFence):
     """Rehearse the combined image without credentials, host mounts or a network."""
 
@@ -60,6 +75,7 @@ class Local(CreationFence):
         require(re.fullmatch(r"sha256:[0-9a-f]{64}", image))
         self.image = image
         self.uid = self.cid = None
+        self.healthy = True
 
     def create(self, job):
         uid = os.urandom(16).hex()
@@ -102,14 +118,21 @@ class Local(CreationFence):
 
     def inspect(self):
         require(self.uid and self.cid)
-        (item,) = json.loads(docker("container", "inspect", self.cid))
+        (item,) = read_json(docker("container", "inspect", self.cid))
         require(item["Id"] == self.cid and item["Image"] == self.image)
-        require(item["Name"] == "/" + self.assignment and item["RestartCount"] == 0)
+        require(item["Name"] == "/" + self.assignment)
+        require(type(item["RestartCount"]) is int and item["RestartCount"] == 0)
         require("POD_UID=" + self.uid in item["Config"]["Env"])
-        return item["State"]
+        # Never credit a later clean sample over a previous failure. Still
+        # allow removal of the exact identified container after a bad sample.
+        state = item["State"]
+        self.healthy = self.healthy and healthy(state)
+        return state
 
     def identity(self):
-        require(self.inspect()["Status"] == "running" and self.active())
+        require(
+            self.inspect()["Status"] == "running" and self.healthy and self.active()
+        )
         return self.uid
 
     def command(self, action):
@@ -127,4 +150,4 @@ class Local(CreationFence):
         require(docker("rm", self.cid) == self.cid)
         require(not docker("ps", "-aq", "--no-trunc", "--filter", "id=" + self.cid))
         self.uid = None
-        return status == "0" and state["ExitCode"] == 0 and not state["OOMKilled"]
+        return status == "0" and self.healthy

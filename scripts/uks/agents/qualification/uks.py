@@ -7,6 +7,7 @@ import subprocess as sp
 import time
 
 from cluster import timeout
+from exercise import read_json
 from observations import Observations
 from qualification_profile import (
     ENTRY,
@@ -54,7 +55,7 @@ class UKS:
         ).stdout
 
     def guard(self):
-        policies = json.loads(
+        policies = read_json(
             self.api("get", "networkpolicies.networking.k8s.io", "-o", "json")
         )
         require(not policies.get("metadata", {}).get("continue"))
@@ -66,7 +67,7 @@ class UKS:
             self.observed.conflict = True
             return "absent"
         require(self.uid)
-        return self.observed.observe(json.loads(raw), self.expected, self.uid)
+        return self.observed.observe(read_json(raw), self.expected, self.uid)
 
     def create(self, job, *, before_send=None):
         require(self.job is None)
@@ -75,9 +76,7 @@ class UKS:
         if before_send is not None:
             before_send()
         self.job = job
-        pod = json.loads(
-            self.api("create", "-f", "-", "-o", "json", body=self.expected)
-        )
+        pod = read_json(self.api("create", "-f", "-", "-o", "json", body=self.expected))
         uid = pod["metadata"]["uid"]
         require(re.fullmatch("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}", uid))
         # Return before any admission or readiness check so Controller.start
@@ -111,7 +110,7 @@ class UKS:
         )
 
     def confirm_deletion(self, raw, state, *, receipt=False):
-        observed = json.loads(raw)
+        observed = read_json(raw)
         if receipt and observed.get("kind") == "Status":
             require(observed["status"] == "Success")
             require((observed.get("details") or {}).get("uid", self.uid) == self.uid)

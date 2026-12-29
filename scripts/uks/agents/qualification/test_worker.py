@@ -22,6 +22,19 @@ def wrap_worker(worker):
         return Remote(None)
 
 
+RUNNING = {
+    "Status": "running",
+    "Running": True,
+    "OOMKilled": False,
+    "ExitCode": 0,
+    "Dead": False,
+    "Paused": False,
+    "Restarting": False,
+    "Error": "",
+}
+EXITED = dict(RUNNING, Status="exited", Running=False)
+
+
 class Worker(unittest.TestCase):
     def test_combined_build(self):
         with tempfile.TemporaryDirectory() as root:
@@ -60,7 +73,7 @@ class Worker(unittest.TestCase):
                 )
             )
             record = {
-                "State": {"Status": "running"},
+                "State": RUNNING,
                 "Config": {"Env": ["POD_UID=" + uid]},
                 "Id": local.cid,
                 "Image": IMAGE_ID,
@@ -78,6 +91,54 @@ class Worker(unittest.TestCase):
                 docker.return_value = json.dumps([record | change])
                 with self.assertRaises(Refused):
                     local.command("check")
+
+    def remove_with(self, *, early=None, before=RUNNING, after=EXITED):
+        local = Local(IMAGE_ID)
+        local.bind(JOB, lambda: True)
+        cid = "b" * 64
+        with patch("targets.docker", return_value=cid) as docker:
+            uid = local.create(JOB)
+
+            def record(state):
+                return json.dumps(
+                    [
+                        {
+                            "State": state,
+                            "Config": {"Env": ["POD_UID=" + uid]},
+                            "Id": cid,
+                            "Image": IMAGE_ID,
+                            "Name": "/" + JOB,
+                            "RestartCount": 0,
+                        }
+                    ]
+                )
+
+            if early:
+                docker.return_value = record(early)
+                with self.assertRaises(Refused):
+                    local.identity()
+            docker.side_effect = [record(before), "", "0", record(after), cid, ""]
+            clean = local.remove(uid)
+            docker.assert_any_call("rm", cid)
+            self.assertIsNone(local.uid)
+            return clean
+
+    def test_bad_sample_survives_clean_teardown(self):
+        self.assertTrue(self.remove_with())
+        for fault in (
+            {"OOMKilled": True},
+            {"ExitCode": 1},
+            {"ExitCode": False},
+            {"Dead": True},
+            {"Paused": True},
+            {"Restarting": True},
+            {"OOMKilled": None},
+            {"Error": "failure"},
+        ):
+            with self.subTest(fault=fault):
+                self.assertFalse(self.remove_with(early=RUNNING | fault))
+                self.assertFalse(self.remove_with(before=RUNNING | fault))
+                self.assertFalse(self.remove_with(after=EXITED | fault))
 
     def test_wrong_executor_version(self):
         with (

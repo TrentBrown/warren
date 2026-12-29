@@ -6,7 +6,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
-from exercise import MARKS, browser_proof, verify
+from exercise import MARKS, browser_proof, read_json, tool, verify
 from responder import Script
 from test_qualification import HEADER, UID
 from wire import Refused
@@ -23,7 +23,13 @@ class Results(unittest.TestCase):
         script.calls = ["read", "patch"]
         script.position = 2
         result = {"type": "custom_tool_call_output", "call_id": "patch"}
-        message = {"input": [result], "tools": [{"name": "exec_command"}]}
+        read = {
+            "type": "function_call_output",
+            "call_id": "read",
+            "output": HEADER + f"proof:{UID}:original\n",
+        }
+        history = [tool(0, "read"), read, tool(1, "patch"), result]
+        message = {"input": history, "tools": [{"name": "exec_command"}]}
         for bad in (
             PATCHED + "Interrupted",
             PATCHED.replace("code: 0", "code: 1"),
@@ -37,11 +43,33 @@ class Results(unittest.TestCase):
                 script.response(message)
             self.assertEqual(script.position, 2)
         result["output"] = PATCHED
+        failed = dict(result, output="Interrupted")
+        for bad in (
+            [failed, *history],
+            [*history[:-1], failed, result],
+            [*history, failed],
+            [*history, result],
+            [*history[:-1], dict(result, status="incomplete")],
+            [*history[:-1], dict(result, error="interrupted")],
+            [*history[:1], dict(read, status="failed"), *history[2:]],
+            [*history[:2], dict(history[2], status="cancelled"), result],
+        ):
+            with self.assertRaises(Refused):
+                script.response(dict(message, input=bad))
+            self.assertEqual(script.position, 2)
         result["call_id"] = "read"
         with self.assertRaises(Refused):
             script.response(message)
         result["call_id"] = "patch"
         self.assertEqual(script.response(message)["name"], "exec_command")
+
+    def test_duplicate_fields(self):
+        for raw in (
+            '{"input":[{"output":"Interrupted","output":"Success"}]}',
+            '[{"State":{"OOMKilled":true,"OOMKilled":false}}]',
+        ):
+            with self.assertRaises(Refused):
+                read_json(raw)
 
     def test_wrong_marker(self):
         for marker in ("proof:other:browser", f"proof:{UID}:tested"):

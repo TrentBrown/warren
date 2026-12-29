@@ -2,13 +2,13 @@
 
 import copy
 import hashlib
-import json
 import os
 import re
 import stat
 from pathlib import Path
 
 from container_status import classify
+from exercise import read_json
 from wire import require
 
 NS = "warren-qualification"
@@ -31,7 +31,7 @@ def private(path):
 
 
 def profile(path):
-    p = json.loads(private(path))
+    p = read_json(private(path))
     keys = {"enabled", "context", "kubeconfig", "sha256", "image", "verified"}
     require(set(p) == keys)
     require(p["enabled"] is True and p["verified"] == dict.fromkeys(GUARDS, True))
@@ -49,7 +49,7 @@ def profile(path):
 def verify_config(p):
     raw = private(Path(p["kubeconfig"]))
     require(hashlib.sha256(raw).hexdigest() == p["sha256"])
-    config = json.loads(raw)
+    config = read_json(raw)
     (context,) = config["contexts"]
     (cluster,) = config["clusters"]
     (user,) = config["users"]
