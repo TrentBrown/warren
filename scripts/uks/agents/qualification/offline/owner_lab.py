@@ -14,7 +14,23 @@ from pull_admission import NS, Admission
 from pull_owner import synthetic_secret
 from restricted import IMAGE
 from test_uks_profile import JOB
-from wire import require
+from wire import Refused, require
+
+
+def read_reply(response):
+    # This pinned, synthetic owner endpoint uses one fixed-length JSON body.
+    # Only trust the receipt once HTTPResponse has consumed the entire frame.
+    size = response.length
+    require(type(size) is int and 0 < size <= 16384)
+    require(response.headers.get_all("Content-Length") == [str(size)])
+    require("Transfer-Encoding" not in response.headers and not response.chunked)
+    require("Content-Encoding" not in response.headers)
+    try:
+        raw = response.read()
+    except http.client.IncompleteRead:
+        raise Refused("Incomplete owner response") from None
+    require(len(raw) == size and response.length == 0)
+    return read_json(raw)
 
 
 def request(method, path, obj=None):
@@ -29,7 +45,7 @@ def request(method, path, obj=None):
             {"Content-Type": "application/json"},
         )
         response = conn.getresponse()
-        return response.status, read_json(response.read(16385))
+        return response.status, read_reply(response)
     finally:
         conn.close()
 

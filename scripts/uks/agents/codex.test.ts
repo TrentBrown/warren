@@ -31,6 +31,7 @@ if (process.platform === "linux") {
 		"qualification/test_pull_trial",
 		"qualification/test_inventory",
 		"qualification/test_restricted",
+		"qualification/test_owner_http",
 		"qualification/test_lab_pods",
 		"qualification/test_pull_recovery",
 		"qualification/test_pull_records",

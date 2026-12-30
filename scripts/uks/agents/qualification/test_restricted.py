@@ -15,6 +15,7 @@ from pull_fixtures import PullCase
 from pull_owner import synthetic_secret
 from qualification_profile import GUARDS
 from restricted import IMAGE, Restricted, RestrictedRemote
+from test_owner_http import FramedOwner
 from test_uks_profile import JOB
 from uks import UKS
 from wire import Refused
@@ -120,10 +121,19 @@ class TestAdapter(PullCase):
             self.worker.api("get", "secret", PULL_NAME)
 
     def test_owner_receipts_allow_clean_delivery(self):
-        self.owner = self.worker.owner = FixtureOwner()
+        self.owner = self.worker.owner = FramedOwner(short=False)
         result = self.exercise()
         self.assertEqual(self.worker.journal.read()["phase"], "closed")
         self.assertEqual(result["events"][-2:], ["removed", "delivered"])
+
+    def test_truncated_final_owner_read(self):
+        self.owner = self.worker.owner = FramedOwner(short=True)
+        self.blocked()
+        self.assertEqual(self.owner.reads, 2)
+        self.assertEqual(self.worker.journal.read()["phase"], "deleting")
+        self.assertIsNone(self.pods.current())
+        self.assertIsNone(self.owner.uid())
+        self.assertTrue(self.store.get(self.remote.assignment)["reserved"])
 
     def test_conflict_during_owner_delete(self):
         self.refuse_absence(1, {"code": 404.0})
