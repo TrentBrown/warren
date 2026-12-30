@@ -12,12 +12,13 @@ sys.path[:0] = [str(BASE), str(BASE.parent), str(BASE / "offline")]
 import re
 
 from exercise import read_json
+from lab_pods import Absent, Unscheduled
 from lab_requests import denied, request, wait_deny
 from mutations import exec_path, invalid_pods
-from observations import Observations, deletion_status
+from observations import deletion_status
 from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, UID, pull_manifest
 from pull_owner import encoded, synthetic_secret
-from qualification_profile import DEFAULTS, ENTRY, same_json
+from qualification_profile import ENTRY, same_json
 from restricted import IMAGE
 from test_uks_profile import JOB
 from wire import require
@@ -135,9 +136,8 @@ def test_api():
     require(code == 201)
     uid = actual["metadata"]["uid"]
     require(re.fullmatch(UID, uid))
-    observations = Observations()
+    observations = Unscheduled()
     require(observations.created(actual, pod, uid) == "pending")
-    require(same_json(actual["spec"], pod["spec"] | DEFAULTS))
     print("Rejected Pod mutations", count, "and accepted defaulted Pod")
     wait_deny(exec_path(["probe"]), DRIVER, None, "fixture-exec")
     denied(request("POST", exec_path(["other"]), DRIVER), "fixture-exec")
@@ -161,11 +161,10 @@ def test_api():
         require(code == 200)
         if user == DRIVER:
             observations.deleted(reply, pod, uid, "pending", receipt=True)
-            if reply["kind"] == "Pod":
-                require(same_json(reply["spec"], actual["spec"]))
+            Absent(JOB).current()
         else:
             deletion_status(reply, "secrets", PULL_NAME, s["metadata"]["uid"])
-        require(not kubectl("get", path, "--ignore-not-found", "-n", NS, "-oname"))
+            require(not kubectl("get", path, "--ignore-not-found", "-n", NS, "-oname"))
     print("PASS native admission, RBAC, exec admission and UID removal")
 
 

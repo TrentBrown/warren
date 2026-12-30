@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 
 from codex_controller import PROFILE
+from lab_pods import Absent, Unscheduled
 from lab_requests import request
 from ledger import Ledger
-from observations import Observations
 from pull_admission import DRIVER, OWNER, PULL_NAME, UID, Admission
 from pull_recovery import Cleanup, Journal
 from restricted import IMAGE, Restricted
@@ -56,7 +56,7 @@ class LocalOnly(Restricted):
     def __init__(self, peer, store):
         require(Path.cwd() == Path("/tmp") and os.environ["KUBECONFIG"] == "/tmp/own")
         self.bind_pull(peer, lambda: True, store)
-        self.observed = Observations()
+        self.observed = Unscheduled()
         self.uid = self.job = self.admission = None
         self.p = config()
         self.guard()
@@ -83,17 +83,8 @@ def recover_before_submit(peer):
     db.db.close()
     db = Ledger(prior, "qualification", Path.cwd())
 
-    class Absent:
-        def current(self):
-            code, reply = request("GET", "pods/" + JOB, DRIVER)
-            require(
-                code == 404
-                and reply["reason"] == "NotFound"
-                and reply["details"]["name"] == JOB
-            )
-
     journal = Journal(db, policy)
-    Cleanup(journal, peer, Absent()).remove(JOB, None)
+    Cleanup(journal, peer, Absent(JOB)).remove(JOB, None)
     require(journal.read()["phase"] == "closed" and peer.uid() is None)
     db.db.close()
     print(
@@ -150,14 +141,12 @@ def recover_pending(root, peer, driver, uid):
     db = Ledger(root, "qualification", Path.cwd())
     journal = Journal(db, driver.policy)
 
-    class Pods:
+    class NoAdoption:
         def current(self):
-            code, data = request("GET", "pods/" + JOB, DRIVER)
-            require(code in (200, 404))
-            return data if code == 200 else None
+            raise AssertionError("A submitted worker cannot be adopted")
 
     try:
-        Cleanup(journal, peer, Pods()).remove(JOB, uid)
+        Cleanup(journal, peer, NoAdoption()).remove(JOB, uid)
     except Refused:
         pass
     else:
@@ -165,6 +154,7 @@ def recover_pending(root, peer, driver, uid):
     print(
         "PASS pinned kubectl creation, owner-only secret, wrong UID denial, contested slot and restart refusal"
     )
+    require(driver.state() == "pending")
     # The lab has no nodes. Harness-only cleanup of its unscheduled object.
     code, data = request(
         "DELETE",
@@ -174,7 +164,7 @@ def recover_pending(root, peer, driver, uid):
     )
     require(code == 200)
     driver.observed.deleted(data, driver.expected, uid, "pending", receipt=True)
-    require(Pods().current() is None)
+    Absent(JOB).current()
     journal.release(peer, driver.secret_uid)
     require(
         journal.read()["phase"] == "disputed"
