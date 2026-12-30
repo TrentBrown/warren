@@ -4,10 +4,10 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
+from http_fixture import fixed, replies
 from observations import Observations
 from offline.lab_requests import request
 from pull_admission import DRIVER, OWNER, pull_manifest
@@ -77,20 +77,15 @@ class DeletionStatus(unittest.TestCase):
 
 
 class LabTransport(unittest.TestCase):
-    @patch("ssl.create_default_context")
-    @patch("http.client.HTTPSConnection")
-    def test_raw_deletion_replies(self, connection, _context):
-        client = connection.return_value
-        response = client.getresponse.return_value
-        response.status = 200
+    def test_raw_deletion_replies(self):
         for resource, user, body in (
             ("pods", DRIVER, {"kind": "Pod", "metadata": {"uid": UID}}),
             ("secrets", OWNER, FULL | {"details": DETAILS | {"kind": "secrets"}}),
         ):
             path = resource + "/" + JOB
             good = json.dumps(body).encode()
-            response.read.return_value = good
-            self.assertEqual(request("DELETE", path, user), (200, body))
+            with replies(fixed(good), status=200):
+                self.assertEqual(request("DELETE", path, user), (200, body))
             for raw in (
                 good.replace(b'"uid":', b'"uid":"other","uid":'),
                 good.replace(b'"uid":', b'"uid":"other","u\\u0069d":'),
@@ -98,11 +93,10 @@ class LabTransport(unittest.TestCase):
             ):
                 with (
                     self.subTest(resource=resource, raw=raw),
+                    replies(fixed(raw), status=200),
                     self.assertRaises(Refused),
                 ):
-                    response.read.return_value = raw
                     request("DELETE", path, user)
-        self.assertEqual(client.close.call_count, 8)
 
 
 if __name__ == "__main__":

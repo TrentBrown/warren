@@ -3,7 +3,7 @@
 import json
 import time
 
-from exercise import read_json
+from offline.lab_http import exchange
 from pull_admission import NS
 from wire import require
 
@@ -15,17 +15,15 @@ def request(method, path, user, body=None):
     context = ssl.create_default_context(cafile="lab.crt")
     context.load_cert_chain("client.crt", "client.key")
     client = http.client.HTTPSConnection("127.0.0.1", 6443, context=context, timeout=5)
-    try:
-        client.request(
-            method,
-            "/api/v1/namespaces/" + NS + "/" + path,
-            json.dumps(body).encode() if body else None,
-            {"Impersonate-User": user, "Content-Type": "application/json"},
-        )
-        res = client.getresponse()
-        return res.status, read_json(res.read())
-    finally:
-        client.close()
+    return exchange(
+        client,
+        method,
+        "/api/v1/namespaces/" + NS + "/" + path,
+        json.dumps(body).encode() if body else None,
+        {"Impersonate-User": user, "Content-Type": "application/json"},
+        limit=65536,
+        allow_chunks=True,
+    )
 
 
 def denied(result, rule):

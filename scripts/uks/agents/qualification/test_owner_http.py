@@ -1,15 +1,13 @@
 """Actual HTTP parser, fixed-size owner replies and no network or credentials."""
 
-import http.client
-import io
 import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
+from http_fixture import CHUNKED, chunk, length, replies
 from offline import owner_lab
 from owner_fixture import FixtureOwner, not_found
 from owner_transport import PATH
@@ -17,25 +15,11 @@ from wire import Refused
 
 
 def exchange(headers, raw):
-    stream = io.BytesIO(b"HTTP/1.1 404 Not Found\r\n" + headers + b"\r\n" + raw)
-    sock = Mock()
-    sock.makefile.return_value = stream
-    response = http.client.HTTPResponse(sock)
-    response.begin()
-    with (
-        patch.object(owner_lab.ssl, "create_default_context"),
-        patch.object(http.client, "HTTPSConnection") as factory,
-    ):
-        client = factory.return_value
-        client.getresponse.return_value = response
+    with replies((headers, raw)) as frames:
         try:
             return owner_lab.request("GET", PATH)
         finally:
-            client.close.assert_called_once_with()
-
-
-def length(n):
-    return f"Content-Length: {n}\r\n".encode()
+            assert frames[0].closed
 
 
 class FramedOwner(FixtureOwner):
@@ -65,6 +49,8 @@ class OwnerHttp(unittest.TestCase):
             (length(16385), raw.ljust(16385)),
             (length(16386), raw.ljust(16385) + b"!"),
             (header + header, raw),
+            (header, raw + b"!"),
+            (CHUNKED, chunk(raw) + chunk(b"")),
             (header + length(len(raw) + 1), raw),
             (b"", raw),
             (b"Content-Length: invalid\r\n", raw),
