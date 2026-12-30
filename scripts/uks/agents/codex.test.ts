@@ -22,6 +22,7 @@ if (process.platform === "linux") {
 		"qualification/test_status_matrix",
 		"qualification/test_removal_delivery",
 		"qualification/test_teardown",
+		"qualification/test_stop_readiness",
 		"qualification/test_uks_profile",
 		"qualification/test_pull_admission",
 		"qualification/test_pull_trial",

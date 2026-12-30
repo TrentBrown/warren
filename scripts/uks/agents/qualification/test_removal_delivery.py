@@ -55,7 +55,8 @@ class ScriptedWorker(UKS):
     def identity(self):
         return UID
 
-    def command(self, action):
+    def _command_args(self, action, uid):
+        assert uid == UID
         if action == "check":
             return reply(AFTER)
         assert action == "stop"
@@ -79,6 +80,7 @@ class ScriptedWorker(UKS):
                 report["code"] = 409
             self.api.side_effect = [
                 self.sample(first),
+                self.sample(first),
                 self.sample(report),
                 b'{"kind":"Status","status":"Success"}',
                 b"",
@@ -89,6 +91,7 @@ class ScriptedWorker(UKS):
             # must stop publication before we can consume that clean read.
             self.api.side_effect = [
                 self.sample(first),
+                self.sample(first),
                 self.sample(terminal()),
                 self.sample(self.reply_pod)
                 if self.reply_pod is not None
@@ -96,7 +99,7 @@ class ScriptedWorker(UKS):
                 b"",
             ]
             return super().remove(uid)
-        records = (first, terminal(), deleting(), last)
+        records = (first, first, terminal(), deleting(), last)
         self.api.side_effect = [*(self.sample(record) for record in records), b""]
         return super().remove(uid)
 
@@ -125,14 +128,14 @@ class Publication(unittest.TestCase):
             self.assertEqual(worker.stops, 0 if fault == "eviction" else 1)
             verbs = [call.args[0] for call in worker.api.call_args_list]
             if fault == "terminal-conflict" or isinstance(fault, dict):
-                self.assertEqual(verbs, ["get", "get"])
+                self.assertEqual(verbs, ["get", "get", "get"])
             elif reply_pod is not None or isinstance(fault, bytes):
-                expected = ["get", "get", "delete"]
+                expected = ["get", "get", "get", "delete"]
                 if not fault:
                     expected.append("get")
                 self.assertEqual(verbs, expected)
             elif fault == "final-generation":
-                self.assertEqual(verbs, ["get", "get", "delete", "get"])
+                self.assertEqual(verbs, ["get", "get", "get", "delete", "get"])
             self.assertEqual(worker.observed.conflict, bool(fault))
             self.assertEqual(row["state"], "cleanup-required" if fault else "complete")
             self.assertEqual(bool(row["reserved"]), bool(fault))

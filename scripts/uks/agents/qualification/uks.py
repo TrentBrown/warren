@@ -99,7 +99,7 @@ class UKS:
         self.admission = pod
         return uid
 
-    def identity(self):
+    def _guarded_state(self):
         self.guard()
         if self.admission is not None:
             require(
@@ -111,22 +111,35 @@ class UKS:
                     require(status == "pending")
                     time.sleep(1)
             self.admission = None
-        require(self.state() == "ready")
+        return self.state()
+
+    def identity(self):
+        require(self._guarded_state() == "ready")
         return self.uid
 
     def command(self, action):
         require(action in ("serve", "check", "stop"))
-        self.identity()
+        return self._command_args(action, self.identity())
+
+    def _command_args(self, action, uid):
         return self.args(
-            "exec", "-i", self.job, "-c", "executor", "--", *ENTRY, action, self.uid
+            "exec", "-i", self.job, "-c", "executor", "--", *ENTRY, action, uid
         )
 
     def confirm_deletion(self, raw, state, *, receipt=False):
         observed = self.pod_reply(raw)
         self.observed.deleted(observed, self.expected, self.uid, state, receipt=receipt)
 
-    def _stop_and_wait(self):
+    def _shutdown_state(self, *, sent):
+        # Both observations use the same wait/exit rules. Only a ready
+        # recheck under the profile's guards can authorize the first stop.
         state = self.state()
+        if state == "ready" and not sent:
+            return self._guarded_state()
+        return state
+
+    def _stop_and_wait(self):
+        state = self._shutdown_state(sent=False)
         if state in ("succeeded", "failed"):
             # Reconfirm an already terminal worker before requesting deletion.
             require(self.state() == state)
@@ -135,10 +148,8 @@ class UKS:
         while state not in ("succeeded", "failed"):
             require(state in ("ready", "pending"))
             if state == "ready" and not sent:
-                # Readiness can recover mid-teardown. The command rechecks
-                # identity and readiness immediately before the only stop.
                 sp.run(
-                    self.command("stop"),
+                    self._command_args("stop", self.uid),
                     env=ENV,
                     timeout=15,
                     check=True,
@@ -149,7 +160,7 @@ class UKS:
                 sent = True
             else:
                 time.sleep(1)
-            state = self.state()
+            state = self._shutdown_state(sent=sent)
         return state
 
     def remove(self, uid):

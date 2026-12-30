@@ -66,8 +66,7 @@ class PullTrial(UKS):
         self.policy.check(request, pod_uid=self.uid)
         return self.pods.delete(body["preconditions"]["uid"])
 
-    def command(self, action):
-        uid = self.identity()
+    def _command_args(self, action, uid):
         self.policy.check(
             connect(self.job, action, uid), pod_uid=uid, secret_uid=self.secret_uid
         )
@@ -114,12 +113,12 @@ class PullTrial(UKS):
                 self.release()
             raise
 
-    def identity(self):
+    def _guarded_state(self):
         require(not self.closing)
         self.check_owner()
-        uid = super().identity()
+        state = super()._guarded_state()
         self.check_owner()
-        return uid
+        return state
 
     def remove(self, uid):
         require(not self.closing and uid and uid == self.uid)

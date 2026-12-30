@@ -43,9 +43,9 @@ class Continuity(unittest.TestCase):
     def test_pending_termination(self):
         bad = terminal(1)
         bad["status"]["phase"] = "Pending"
-        self.feed(pod(), bad, terminal())
+        self.feed(pod(), pod(), bad, terminal())
         with (
-            patch.object(self.k, "command"),
+            patch.object(self.k, "_command_args"),
             patch("uks.sp.run"),
             self.assertRaises(Refused),
         ):
