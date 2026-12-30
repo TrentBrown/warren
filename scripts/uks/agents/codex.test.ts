@@ -24,6 +24,7 @@ if (process.platform === "linux") {
 		"qualification/test_teardown",
 		"qualification/test_startup_readiness",
 		"qualification/test_early_exit",
+		"qualification/test_check_transitions",
 		"qualification/test_stop_readiness",
 		"qualification/test_uks_profile",
 		"qualification/test_pull_admission",

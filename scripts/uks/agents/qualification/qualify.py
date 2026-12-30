@@ -92,6 +92,7 @@ def qualify(store, base, target, binary, approval: Approval):
     target.bind(job, lambda: not store.get(job)["stop"])
     print("Assignment", job, flush=True)
     decisions = []
+    approval_started = False
     with own(store, job, driver) as owner:
         try:
             owner.start({"total": 1, "codex": 1})
@@ -99,6 +100,8 @@ def qualify(store, base, target, binary, approval: Approval):
                 proof = run_turn(owner, binary, Path(directory))
 
             def authorize(step, assigned, checked):
+                nonlocal approval_started
+                approval_started = True
                 require(assigned == job and checked.uid == driver.uid)
                 require(driver.clean_exit and driver.browser_checked)
                 require(approval.confirm(step, assigned, checked) is True)
@@ -129,11 +132,10 @@ def qualify(store, base, target, binary, approval: Approval):
             )
         except BaseException:
             row = store.get(job)
-            if row["reserved"] and row["state"] not in (
-                "cleanup-required",
-                "account-check",
-                "publishing",
-            ):
+            # Before approval, account-check proves removal but no result.
+            # Reconcile as failed with the account check still outstanding.
+            held = row["state"] in ("cleanup-required", "publishing")
+            if row["reserved"] and not approval_started and not held:
                 owner.reconcile()
             raise
 
