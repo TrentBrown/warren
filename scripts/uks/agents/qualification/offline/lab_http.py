@@ -2,6 +2,7 @@
 
 import re
 from contextlib import closing
+from dataclasses import dataclass
 
 from exercise import read_json
 from wire import require
@@ -47,9 +48,22 @@ def read_reply(response, *, limit, allow_chunks):
     return read_json(raw)
 
 
-def exchange(client, method, path, data, headers, *, limit, allow_chunks):
+@dataclass(frozen=True)
+class LabRequest:
+    method: str
+    path: str
+    body: bytes | None
+    headers: dict[str, str]
+
+
+def exchange(client, request, *, limit, allow_chunks):
     with closing(client):
-        client.request(method, path, data, headers | {"Connection": "close"})
+        client.request(
+            request.method,
+            request.path,
+            request.body,
+            request.headers | {"Connection": "close"},
+        )
         with closing(client.getresponse()) as response:
             return response.status, read_reply(
                 response, limit=limit, allow_chunks=allow_chunks

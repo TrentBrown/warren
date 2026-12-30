@@ -8,7 +8,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(root), str(root.parent)]
-from offline.lab_http import exchange
+from offline.lab_http import LabRequest, exchange
 from owner_transport import Owner
 from pull_admission import NS, Admission
 from pull_owner import synthetic_secret
@@ -23,10 +23,12 @@ def request(method, path, obj=None):
     conn = http.client.HTTPSConnection("127.0.0.1", 6443, timeout=5, context=ctx)
     return exchange(
         conn,
-        method,
-        f"/api/v1/namespaces/{NS}/{path}",
-        json.dumps(obj).encode() if obj else None,
-        {"Content-Type": "application/json"},
+        LabRequest(
+            method,
+            f"/api/v1/namespaces/{NS}/{path}",
+            json.dumps(obj).encode() if obj else None,
+            {"Content-Type": "application/json"},
+        ),
         limit=16384,
         allow_chunks=False,
     )

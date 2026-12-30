@@ -3,7 +3,7 @@
 import json
 import time
 
-from offline.lab_http import exchange
+from offline.lab_http import LabRequest, exchange
 from pull_admission import NS
 from wire import require
 
@@ -17,10 +17,12 @@ def request(method, path, user, body=None):
     client = http.client.HTTPSConnection("127.0.0.1", 6443, context=context, timeout=5)
     return exchange(
         client,
-        method,
-        "/api/v1/namespaces/" + NS + "/" + path,
-        json.dumps(body).encode() if body else None,
-        {"Impersonate-User": user, "Content-Type": "application/json"},
+        LabRequest(
+            method,
+            "/api/v1/namespaces/" + NS + "/" + path,
+            json.dumps(body).encode() if body else None,
+            {"Impersonate-User": user, "Content-Type": "application/json"},
+        ),
         limit=65536,
         allow_chunks=True,
     )
