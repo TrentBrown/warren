@@ -125,13 +125,18 @@ class UKS:
         observed = self.pod_reply(raw)
         self.observed.deleted(observed, self.expected, self.uid, state, receipt=receipt)
 
-    def remove(self, uid):
-        # A rejected or incomplete admission is an operator recovery case.
-        require(self.uid and self.uid == uid and self.admission is None)
-        require(not self.observed.conflict)
-        with timeout(100):
-            first = self.state()
-            if first == "ready":
+    def _stop_and_wait(self):
+        state = self.state()
+        if state in ("succeeded", "failed"):
+            # Reconfirm an already terminal worker before requesting deletion.
+            require(self.state() == state)
+            return state
+        sent = False
+        while state not in ("succeeded", "failed"):
+            require(state in ("ready", "pending"))
+            if state == "ready" and not sent:
+                # Readiness can recover mid-teardown. The command rechecks
+                # identity and readiness immediately before the only stop.
                 sp.run(
                     self.command("stop"),
                     env=ENV,
@@ -141,14 +146,18 @@ class UKS:
                     stdout=sp.DEVNULL,
                     stderr=sp.DEVNULL,
                 )
-            require(first in ("ready", "pending", "succeeded", "failed"))
-            state = self.state()
-            if first in ("succeeded", "failed"):
-                require(first == state)
-            while state not in ("succeeded", "failed"):
-                require(state in ("ready", "pending"))
+                sent = True
+            else:
                 time.sleep(1)
-                state = self.state()
+            state = self.state()
+        return state
+
+    def remove(self, uid):
+        # A rejected or incomplete admission is an operator recovery case.
+        require(self.uid and self.uid == uid and self.admission is None)
+        require(not self.observed.conflict)
+        with timeout(100):
+            state = self._stop_and_wait()
             options = {
                 "kind": "DeleteOptions",
                 "apiVersion": "v1",

@@ -19,6 +19,7 @@ from qualify import Approval, fixture, qualify
 from test_delivery import run
 from test_qualification import reply
 from test_status_contract import EXTRA, deleting
+from test_teardown import INVALID_DATE, receipt
 from test_uks_lifecycle import terminal
 from test_uks_profile import IMAGE, UID, pod
 from test_worker import wrap_worker
@@ -31,7 +32,8 @@ from workspace import Workspace
 class ScriptedWorker(UKS):
     """Use the actual UKS teardown with exactly one conflicting API response."""
 
-    def __init__(self, fault):
+    def __init__(self, fault, reply_pod):
+        self.reply_pod = reply_pod
         self.fault = fault
         self.observed = Observations()
         self.uid = UID
@@ -82,13 +84,15 @@ class ScriptedWorker(UKS):
                 b"",
             ]
             return super().remove(uid)
-        if isinstance(self.fault, bytes):
+        if self.reply_pod is not None or isinstance(self.fault, bytes):
             # The next GET would prove absence. A contradictory receipt
             # must stop publication before we can consume that clean read.
             self.api.side_effect = [
                 self.sample(first),
                 self.sample(terminal()),
-                self.fault,
+                self.sample(self.reply_pod)
+                if self.reply_pod is not None
+                else self.fault,
                 b"",
             ]
             return super().remove(uid)
@@ -98,14 +102,14 @@ class ScriptedWorker(UKS):
 
 
 class Publication(unittest.TestCase):
-    def exercise(self, fault):
+    def exercise(self, fault, reply_pod=None):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             repo = root / "repo"
             base = fixture(repo)
             store = Ledger(root, "qualification", repo)
             self.addCleanup(store.db.close)
-            worker = ScriptedWorker(fault)
+            worker = ScriptedWorker(fault, reply_pod)
             target = wrap_worker(worker)
             confirm = Mock(return_value=True)
             approval = Approval(confirm=confirm, consent=True)
@@ -115,18 +119,20 @@ class Publication(unittest.TestCase):
                         qualify(store, base, target, None, approval)
                     confirm.assert_not_called()
                 else:
-                    qualify(store, base, target, None, approval)
+                    result = qualify(store, base, target, None, approval)
+                    self.assertEqual(result["decisions"], ["CLOSED", "RELEASE"])
             row = store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertEqual(worker.stops, 0 if fault == "eviction" else 1)
+            verbs = [call.args[0] for call in worker.api.call_args_list]
             if fault == "terminal-conflict" or isinstance(fault, dict):
-                self.assertEqual(
-                    [call.args[0] for call in worker.api.call_args_list], ["get", "get"]
-                )
-            if fault == "final-generation":
-                self.assertEqual(
-                    [call.args[0] for call in worker.api.call_args_list],
-                    ["get", "get", "delete", "get"],
-                )
+                self.assertEqual(verbs, ["get", "get"])
+            elif reply_pod is not None or isinstance(fault, bytes):
+                expected = ["get", "get", "delete"]
+                if not fault:
+                    expected.append("get")
+                self.assertEqual(verbs, expected)
+            elif fault == "final-generation":
+                self.assertEqual(verbs, ["get", "get", "delete", "get"])
             self.assertEqual(worker.observed.conflict, bool(fault))
             self.assertEqual(row["state"], "cleanup-required" if fault else "complete")
             self.assertEqual(bool(row["reserved"]), bool(fault))
@@ -135,6 +141,11 @@ class Publication(unittest.TestCase):
                 bool(Workspace(row).git("for-each-ref", "refs/heads/warren/")),
                 not fault,
             )
+
+    def test_pod_receipt_before_clean_absence(self):
+        self.exercise(None, receipt(deleting()))
+        self.exercise("readiness", receipt(deleting(), ready="True"))
+        self.exercise("timestamp", receipt(deleting(), stamp=INVALID_DATE))
 
     def test_clean_control(self):
         self.exercise(None)

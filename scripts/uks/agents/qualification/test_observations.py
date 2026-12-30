@@ -52,6 +52,63 @@ class Continuity(unittest.TestCase):
             self.k.remove(UID)
         self.assertTrue(self.k.observed.conflict)
 
+    def delayed(self):
+        pending = pod()
+        pending["status"]["conditions"] = [{"type": "Ready", "status": "Unknown"}]
+        return pending
+
+    @patch("uks.time.sleep")
+    @patch("uks.sp.run")
+    def test_stop_once_after_recovery(self, run, sleep):
+        self.k.args = Mock(return_value=["stop"])
+        # Two unready reads, recovery, identity recheck, then delayed exit.
+        self.feed(
+            self.delayed(), self.delayed(), pod(), pod(), pod(), terminal(), terminal()
+        )
+        self.k.api.side_effect = [*self.k.api.side_effect, b""]
+        self.assertTrue(self.k.remove(UID))
+        self.k.guard.assert_called_once()
+        self.assertEqual(self.k.args.call_args.args[-2:], ("stop", UID))
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args, (["stop"],))
+
+    @patch("uks.time.sleep")
+    @patch("uks.sp.run")
+    def test_recovery_rechecks_identity_before_stop(self, run, sleep):
+        changed = pod()
+        changed["spec"]["nodeName"] = "other"
+        self.feed(self.delayed(), pod(), changed)
+        with self.assertRaises(Refused):
+            self.k.remove(UID)
+        self.k.guard.assert_called_once()
+        run.assert_not_called()
+        self.assertTrue(self.k.observed.conflict)
+
+    @patch("uks.time.sleep")
+    @patch("uks.sp.run")
+    def test_terminal_while_waiting_needs_no_stop(self, run, sleep):
+        self.feed(self.delayed(), terminal(), terminal())
+        self.k.api.side_effect = [*self.k.api.side_effect, b""]
+        self.assertTrue(self.k.remove(UID))
+        run.assert_not_called()
+
+    @patch("uks.time.sleep")
+    def test_bad_date_after_valid_status(self, sleep):
+        sample = terminal()
+        sample["metadata"].update(
+            generation=2,
+            deletionTimestamp="2026-02-30T10:00:00Z",
+            deletionGracePeriodSeconds=0,
+        )
+        self.feed(
+            terminal(), terminal(), {"kind": "Status", "status": "Success"}, sample
+        )
+        self.k.api.side_effect = [*self.k.api.side_effect, b""]
+        with self.assertRaises(Refused):
+            self.k.remove(UID)
+        self.assertTrue(self.k.observed.conflict)
+        self.assertEqual(self.k.api.call_count, 4)
+
     def test_node_pinned(self):
         for changed in ("other", None):
             self.setUp()

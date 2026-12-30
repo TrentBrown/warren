@@ -1,7 +1,9 @@
 """Validate one full Pod response before the driver credits any lifecycle state."""
 
 import json
+import re
 from dataclasses import dataclass
+from datetime import date
 
 from container_status import classify
 from wire import Refused, require
@@ -37,6 +39,22 @@ class PodObservation:
     result: str
 
 
+def deletion_time(stamp):
+    # ISO parsing alone permits alternate separators and normalizes some
+    # invalid offsets. Require an explicit RFC 3339 wire shape first.
+    require(isinstance(stamp, str))
+    require(
+        re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?"
+            r"(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)",
+            stamp,
+            re.ASCII,
+        )
+    )
+    date.fromisoformat(stamp[:10])  # Validate month lengths and leap years.
+    return stamp  # Keep exact deletion evidence across subsequent reads.
+
+
 def check_metadata(meta, expected, uid, deleting):
     # The two manifests differ only in the spec. The API may supply the
     # same bookkeeping fields on either one.
@@ -58,8 +76,7 @@ def check_metadata(meta, expected, uid, deleting):
     if "deletionTimestamp" not in meta:
         require(generation == 1)
         return None
-    stamp = meta["deletionTimestamp"]
-    require(isinstance(stamp, str) and stamp.strip())
+    stamp = deletion_time(meta["deletionTimestamp"])
     grace = meta.get("deletionGracePeriodSeconds")
     if "deletionGracePeriodSeconds" in meta:
         require(type(grace) is int and 0 <= grace <= 10)
