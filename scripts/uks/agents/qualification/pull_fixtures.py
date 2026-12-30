@@ -15,6 +15,7 @@ from ledger import Ledger
 from pull_owner import SyntheticOwner
 from pull_recovery import recover
 from pull_trial import PullTrial
+from qualification_profile import GUARDS
 from qualify import Approval, fixture, qualify
 from targets import Remote
 from test_delivery import run
@@ -90,6 +91,7 @@ class PullCase(unittest.TestCase):
         self.worker = PullTrial(
             IMAGE, self.owner, lambda: self.remote.active(), self.pods, self.store
         )
+        self.worker.p["verified"] = dict.fromkeys(GUARDS, True)
         with patch("targets.UKS", return_value=self.worker):
             self.remote = Remote(None)
         self.confirm = Mock(side_effect=self.after_cleanup)

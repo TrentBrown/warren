@@ -17,6 +17,7 @@ __all__ = [
     "NS",
     "isolated",
     "manifest",
+    "operator_checks",
     "private",
     "profile",
     "same_json",
@@ -43,12 +44,19 @@ def private(path):
     return path.read_bytes()
 
 
+def operator_checks(p):
+    checks = p.get("verified")
+    require(type(checks) is dict and set(checks) == GUARDS)
+    require(all(flag is True for flag in checks.values()))
+    return checks.copy()
+
+
 def profile(path):
     p = read_json(private(path))
     keys = {"enabled", "context", "kubeconfig", "sha256", "image", "verified"}
     require(set(p) == keys)
-    require(p["enabled"] is True and p["verified"] == dict.fromkeys(GUARDS, True))
-    require(all(flag is True for flag in p["verified"].values()))
+    require(p["enabled"] is True)
+    operator_checks(p)
     require(re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", p["context"]))
     require(
         re.fullmatch(

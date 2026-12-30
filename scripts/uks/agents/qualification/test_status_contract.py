@@ -1,15 +1,19 @@
 """Pod observations must stay consistent across the entire lifecycle."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path[:0] = [
     str(Path(__file__).resolve().parent),
     str(Path(__file__).resolve().parents[1]),
 ]
 from observations import Observations
+from pull_fixtures import PullCase
 from qualification_profile import manifest
+from test_startup_readiness import Ordinary
 from test_uks_lifecycle import terminal
 from test_uks_profile import IMAGE, JOB, UID, pod
 from wire import Refused
@@ -22,8 +26,9 @@ DISRUPTION = {
 }
 
 
-def deleting():
-    record = terminal()
+def deleting(record=None):
+    if record is None:
+        record = terminal()
     record["metadata"].update(
         generation=2,
         deletionTimestamp="2026-12-29T00:00:00Z",
@@ -60,6 +65,14 @@ class Contract(unittest.TestCase):
                     ):
                         self.assert_conflict(record, {field: [entry]})
 
+    def test_restart_history_must_be_an_empty_object_if_present(self):
+        for record in samples()[1:]:
+            entry = record["status"]["containerStatuses"][0]
+            for value in ([], "", 0, False, None, {"terminated": {"exitCode": 0}}):
+                with self.subTest(phase=record["status"]["phase"], lastState=value):
+                    changed = entry | {"lastState": value}
+                    self.assert_conflict(record, {"containerStatuses": [changed]})
+
     def test_nonterminal_failures(self):
         for record in samples()[:2]:
             for reason in ("Evicted", "NodeLost", "DeadlineExceeded", "UnknownFailure"):
@@ -95,6 +108,58 @@ class Contract(unittest.TestCase):
         self.assertEqual(observed.observe(pending, expected, UID), "pending")
         self.assertEqual(observed.observe(pod(), expected, UID), "ready")
         self.assertEqual(observed.observe(terminal(), expected, UID), "succeeded")
+
+
+class PullRestartHistory(PullCase):
+    def terminating_read(self, **fields):
+        # One terminating GET after DELETE, followed by exact absence.
+        delete = self.pods.delete
+
+        def remove(uid):
+            record = self.pods.current()
+            reply = delete(uid)
+            deleting(record)
+            entry = record["status"]["containerStatuses"][0]
+            entry.pop("lastState", None)
+            entry.update(fields)
+            self.after_delete = self.enterContext(
+                patch.object(
+                    self.pods, "read", side_effect=[json.dumps(record).encode(), b""]
+                )
+            )
+            return reply
+
+        self.pods.delete = remove
+        self.enterContext(patch("uks.time.sleep"))
+
+    def delivered(self, **fields):
+        self.terminating_read(**fields)
+        result = self.exercise()
+        self.assertEqual(result["decisions"], ["CLOSED", "RELEASE"])
+        self.assertEqual(self.after_delete.call_count, 2)
+        self.assertFalse(self.store.get(self.remote.assignment)["reserved"])
+        self.assertIsNone(self.owner.uid())
+
+    def test_omitted_history(self):
+        self.delivered()
+
+    def test_empty_history(self):
+        self.delivered(lastState={})
+
+    def test_malformed_history_blocks_delivery_before_absence(self):
+        self.terminating_read(lastState=[])
+        self.blocked()
+        self.assertEqual(self.after_delete.call_count, 1)
+        self.assertTrue(self.worker.observed.conflict)
+        self.assertIsNone(self.owner.uid())
+        if hasattr(self.worker, "journal"):
+            self.assertEqual(self.worker.journal.read()["phase"], "disputed")
+
+
+class OrdinaryRestartHistory(PullRestartHistory):
+    def setUp(self):
+        super().setUp()
+        self.remote.worker = self.worker = Ordinary(self.pods)
 
 
 if __name__ == "__main__":

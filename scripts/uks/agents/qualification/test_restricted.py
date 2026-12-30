@@ -11,6 +11,7 @@ from exercise import AFTER
 from pull_admission import PULL_NAME
 from pull_fixtures import PullCase
 from pull_owner import synthetic_secret
+from qualification_profile import GUARDS
 from restricted import IMAGE, Restricted, RestrictedRemote
 from uks import UKS
 from wire import Refused
@@ -40,7 +41,8 @@ class TestAdapter(PullCase):
                 side_effect=lambda _driver, action, uid: self.pods.command(action, uid),
             )
         )
-        with patch("uks.profile", return_value={"image": IMAGE}):
+        profile = {"image": IMAGE, "verified": dict.fromkeys(GUARDS, True)}
+        with patch("uks.profile", return_value=profile):
             self.remote = RestrictedRemote(
                 None, self.owner, self.store, verify_reader=lambda: IMAGE
             )
@@ -48,6 +50,9 @@ class TestAdapter(PullCase):
 
     def test_success(self):
         result = self.exercise()
+        self.assertEqual(result["image"], IMAGE)
+        self.assertEqual(result["operator_checks"], dict.fromkeys(GUARDS, True))
+        self.assertIsNot(result["operator_checks"], self.remote.p["verified"])
         self.assertEqual(result["events"][-2:], ["removed", "delivered"])
         self.assertEqual(self.worker.journal.read()["phase"], "closed")
         self.assertEqual(self.pods.calls, ["create", "check", "stop", "delete"])
@@ -62,6 +67,34 @@ class TestAdapter(PullCase):
         encoded = synthetic_secret(self.remote.assignment)["data"][".dockerconfigjson"]
         self.assertNotIn(encoded, str(list(self.store.db.iterdump())))
         self.assertNotIn(encoded, str((result, self.worker.expected)))
+
+    def test_missing_operator_guard(self):
+        self.remote.p["verified"].pop("continuous_cni_isolation")
+        with self.assertRaises(Refused):
+            self.exercise()
+        self.assertFalse(self.pods.calls)
+        self.assertIsNone(self.owner.uid())
+        self.confirm.assert_not_called()
+
+    def test_conflict_on_last_read_before_delete(self):
+        original = self.pods.read
+        stopped_reads = 0
+
+        def conflict():
+            nonlocal stopped_reads
+            if self.pods.calls[-1:] == ["stop"]:
+                stopped_reads += 1
+                if stopped_reads == 2:
+                    self.pods.obj["metadata"]["generation"] += 1
+            return original()
+
+        with patch.object(self.pods, "read", side_effect=conflict):
+            self.blocked()
+        self.assertEqual(stopped_reads, 2)
+        self.assertEqual(self.pods.calls, ["create", "check", "stop"])
+        self.assertIsNotNone(self.pods.current())
+        self.assertIsNone(self.owner.uid())
+        self.assertEqual(self.worker.journal.read()["phase"], "disputed")
 
     def test_missing_qualification_preflight(self):
         self.remote.verify_reader = lambda: None

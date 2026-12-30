@@ -10,6 +10,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from package_check import FILES, stage
+from qualification_profile import GUARDS
 from targets import Local, Remote
 from targets import docker as inspect_docker
 from test_qualification import IMAGE_ID, JOB
@@ -19,7 +20,7 @@ from worker import executor
 
 def wrap_worker(worker):
     with patch("targets.UKS", return_value=worker):
-        worker.p = {"image": "example"}
+        worker.p = {"image": "example", "verified": dict.fromkeys(GUARDS, True)}
         return Remote(None)
 
 

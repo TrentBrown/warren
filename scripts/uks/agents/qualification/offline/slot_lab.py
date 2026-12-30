@@ -1,8 +1,5 @@
 """Run only with local offline/check.py. No scheduler, model or external network."""
 
-import base64
-import hashlib
-import json
 import os
 import re
 import subprocess as sp
@@ -13,85 +10,12 @@ from codex_controller import PROFILE
 from lab_requests import request
 from ledger import Ledger
 from observations import Observations
-from pull_admission import DRIVER, NS, OWNER, PULL_NAME, UID, Admission
+from pull_admission import DRIVER, OWNER, PULL_NAME, UID, Admission
 from pull_recovery import Cleanup, Journal
 from restricted import IMAGE, Restricted
+from slot_setup import config, setup
 from test_uks_profile import JOB
 from wire import Refused, require
-
-
-def cert(name, user):
-    for argv in [
-        [
-            "req",
-            "-new",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-keyout",
-            name + ".key",
-            "-subj",
-            "/CN=" + user,
-            "-out",
-            name + ".req",
-        ],
-        [
-            "x509",
-            "-req",
-            "-in",
-            name + ".req",
-            "-CA",
-            "lab.crt",
-            "-CAkey",
-            "sa.key",
-            "-CAcreateserial",
-            "-days",
-            "1",
-            "-out",
-            name + ".crt",
-        ],
-    ]:
-        sp.run(["openssl", *argv], check=True, capture_output=True)
-
-
-def config():
-    def enc(path):
-        return base64.b64encode(Path(path).read_bytes()).decode()
-
-    cfg = {
-        "apiVersion": "v1",
-        "kind": "Config",
-        "current-context": "lab",
-        "contexts": [{"name": "lab", "context": {"cluster": "lab", "user": "driver"}}],
-        "clusters": [
-            {
-                "name": "lab",
-                "cluster": {
-                    "server": "https://127.0.0.1:6443",
-                    "certificate-authority-data": enc("lab.crt"),
-                },
-            }
-        ],
-        "users": [
-            {
-                "name": "driver",
-                "user": {
-                    "client-certificate-data": enc("driver.crt"),
-                    "client-key-data": enc("driver.key"),
-                },
-            }
-        ],
-    }
-    raw = json.dumps(cfg).encode()
-    path = Path("/tmp/restricted.json")
-    with path.open("xb") as f:
-        f.write(raw)
-    return {
-        "sha256": hashlib.sha256(raw).hexdigest(),
-        "kubeconfig": str(path),
-        "context": "lab",
-        "image": IMAGE,
-    }
 
 
 class Peer:
@@ -138,44 +62,6 @@ class LocalOnly(Restricted):
         self.guard()
 
 
-def setup(k):
-    cert("driver", DRIVER)
-    cert("owner", OWNER)
-    for role, user, resource, name in [
-        ("read-pull", OWNER, "secrets", PULL_NAME),
-        ("deny-check", DRIVER, "networkpolicies.networking.k8s.io", None),
-    ]:
-        k(
-            "create",
-            "role",
-            role,
-            "--verb=" + ("get" if name else "list"),
-            "--resource=" + resource,
-            "-n",
-            NS,
-            *(["--resource-name=" + name] if name else []),
-        )
-        k("create", "rolebinding", role, "--role=" + role, "--user=" + user, "-n", NS)
-    k(
-        "create",
-        "-f",
-        "-",
-        obj={
-            "apiVersion": "networking.k8s.io/v1",
-            "kind": "NetworkPolicy",
-            "metadata": {"namespace": NS, "name": "isolated"},
-            "spec": {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]},
-        },
-    )
-    for path, user in [
-        ("secrets", OWNER),
-        ("secrets/other", OWNER),
-        ("pods", OWNER),
-        ("secrets/" + PULL_NAME, DRIVER),
-    ]:
-        require(request("GET", path, user)[0] == 403)
-
-
 def reserve(db, job):
     db.db.execute(
         "INSERT INTO sessions(id,project,repo,provider,state) VALUES(?,?,?,'codex','pending')",
@@ -184,9 +70,7 @@ def reserve(db, job):
     db.reserve(job, {"codex": 2, "total": 2}, PROFILE)
 
 
-def run(k):
-    setup(k)
-    peer = Peer()
+def recover_before_submit(peer):
     # Interrupt after the Secret was confirmed but before submitting a Pod.
     prior = Path("/tmp/pre-submit")
     db = Ledger(prior, "qualification", Path.cwd())
@@ -215,7 +99,10 @@ def run(k):
     print(
         "PASS reopened pre-submit journal, verified Pod absence, retired original Secret"
     )
-    root = Path("/tmp/slot")
+    return first
+
+
+def submit(root, peer, first):
     db = Ledger(root, "qualification", Path.cwd())
     reserve(db, JOB)
     driver = LocalOnly(peer, db)
@@ -243,6 +130,10 @@ def run(k):
     require(first != driver.secret_uid)
     peer.verify(driver.policy, driver.secret_uid)
     db.db.close()
+    return driver, uid
+
+
+def reject_competing_job(root):
     other = Ledger(root, "other", Path.cwd())
     rival = "agent-" + "f" * 32
     reserve(other, rival)
@@ -253,6 +144,9 @@ def run(k):
     else:
         raise RuntimeError("new assignment displaced an uncertain pull")
     other.db.close()
+
+
+def recover_pending(root, peer, driver, uid):
     db = Ledger(root, "qualification", Path.cwd())
     journal = Journal(db, driver.policy)
 
@@ -292,3 +186,15 @@ def run(k):
     print(
         "PASS lab rollback, original UIDs absent, uncertain outcome still reserved, no delivery"
     )
+
+    db.db.close()
+
+
+def run(k):
+    setup(k)
+    peer = Peer()
+    first = recover_before_submit(peer)
+    root = Path("/tmp/slot")
+    driver, uid = submit(root, peer, first)
+    reject_competing_job(root)
+    recover_pending(root, peer, driver, uid)

@@ -85,7 +85,7 @@ def classify(status, *, assigned, generation):
     if phase == "Pending" and not entries:
         return "pending"
     (entry,) = entries
-    require(entry["name"] == "executor" and not entry.get("lastState"))
+    require(entry["name"] == "executor" and entry.get("lastState", {}) == {})
     require(type(entry["restartCount"]) is int and entry["restartCount"] == 0)
     require(isinstance(entry["state"], dict))
     (kind,) = entry["state"]

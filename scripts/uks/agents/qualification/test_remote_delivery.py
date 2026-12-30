@@ -11,6 +11,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 from codex_controller import request
 from exercise import AFTER
 from ledger import Ledger
+from qualification_profile import GUARDS
 from qualify import Approval, fixture, qualify
 from targets import Remote
 from test_delivery import run
@@ -28,7 +29,11 @@ class RemoteDelivery(unittest.TestCase):
         base = fixture(repo)
         store = Ledger(state, "qualification", repo)
         self.addCleanup(store.db.close)
-        common = {"context": "example", "sha256": "hash", "verified": {}}
+        common = {
+            "context": "example",
+            "sha256": "hash",
+            "verified": dict.fromkeys(GUARDS, True),
+        }
         settings = dict(common, image="a@a")
         with patch("uks.profile", return_value=settings), patch.object(UKS, "guard"):
             remote = Remote(None)
@@ -156,6 +161,8 @@ class RemoteDelivery(unittest.TestCase):
                 None,
                 Approval(confirm=lambda *_: True, consent=True),
             )
+        self.assertEqual(result["operator_checks"], dict.fromkeys(GUARDS, True))
+        self.assertEqual(result["image"], remote.p["image"])
         remote.worker.create.assert_called_once()
         remote.worker.remove.assert_called_once_with(UID)
         remote.worker.command.assert_called_once_with("check")
