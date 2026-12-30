@@ -49,7 +49,8 @@ class PullRecords(PullCase):
 
         def changed():
             obj = copy.deepcopy(current())
-            mutate(obj)
+            if obj is not None:
+                mutate(obj)
             return obj
 
         self.pods.current = changed
@@ -88,6 +89,32 @@ class PullRecords(PullCase):
                 labels={"warren.io/qualification": "other"}
             )
         )
+
+    def test_delete_old_ready(self):
+        self.bad_delete(
+            lambda obj: obj["status"].update(
+                conditions=[{"type": "ContainersReady", "status": "True"}]
+            )
+        )
+        self.assertEqual(self.worker.journal.read()["phase"], "disputed")
+
+    def test_future_terminal_generation(self):
+        read = self.pods.read
+
+        def changed():
+            reply = read()
+            if reply and self.pods.calls[-1] == "stop":
+                obj = json.loads(reply)
+                obj["status"]["observedGeneration"] = 2
+                return json.dumps(obj).encode()
+            return reply
+
+        self.pods.read = changed
+        self.blocked()
+        self.assertTrue(self.worker.observed.conflict)
+        self.assertEqual(self.pods.calls, ["create", "check", "stop"])
+        self.assertIsNone(self.owner.uid())
+        self.assertEqual(self.worker.journal.read()["phase"], "disputed")
 
     def test_delete_old_restart(self):
         self.bad_delete(

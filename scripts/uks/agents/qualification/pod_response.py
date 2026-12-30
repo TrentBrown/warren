@@ -103,10 +103,13 @@ def inspect_pod(pod, expected, uid, *, creating=False, deleting=False):
         require(isinstance(pod, dict))
         require(set(pod) == {"apiVersion", "kind", "metadata", "spec", "status"})
         require(pod["kind"] == "Pod" and pod["apiVersion"] == "v1")
-        deletion = check_metadata(pod["metadata"], expected["metadata"], uid, deleting)
+        metadata = pod["metadata"]
+        deletion = check_metadata(metadata, expected["metadata"], uid, deleting)
         node = check_spec(pod["spec"], expected["spec"], creating)
         status = pod["status"]
-        result = classify(status, assigned=node is not None)
+        result = classify(
+            status, assigned=node is not None, generation=metadata["generation"]
+        )
         executor = executor_identity(status)
         terminal = None
         if result in ("failed", "succeeded"):

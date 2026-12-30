@@ -67,10 +67,17 @@ class ScriptedWorker(UKS):
             first["status"]["reason"] = "Evicted"
         elif self.fault in EXTRA:
             last["status"][self.fault] = [{"name": "extra", "state": {"running": {}}}]
-        if self.fault == "terminal-conflict":
+        elif self.fault == "final-generation":
+            last["status"]["observedGeneration"] = 3
+        if self.fault == "terminal-conflict" or isinstance(self.fault, dict):
+            report = terminal()
+            if isinstance(self.fault, dict):
+                report["status"].update(self.fault)
+            else:
+                report["code"] = 409
             self.api.side_effect = [
                 self.sample(first),
-                self.sample(terminal() | {"code": 409}),
+                self.sample(report),
                 b'{"kind":"Status","status":"Success"}',
                 b"",
             ]
@@ -111,9 +118,14 @@ class Publication(unittest.TestCase):
                     qualify(store, base, target, None, approval)
             row = store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertEqual(worker.stops, 0 if fault == "eviction" else 1)
-            if fault == "terminal-conflict":
+            if fault == "terminal-conflict" or isinstance(fault, dict):
                 self.assertEqual(
                     [call.args[0] for call in worker.api.call_args_list], ["get", "get"]
+                )
+            if fault == "final-generation":
+                self.assertEqual(
+                    [call.args[0] for call in worker.api.call_args_list],
+                    ["get", "get", "delete", "get"],
                 )
             self.assertEqual(worker.observed.conflict, bool(fault))
             self.assertEqual(row["state"], "cleanup-required" if fault else "complete")
@@ -128,7 +140,13 @@ class Publication(unittest.TestCase):
         self.exercise(None)
 
     def test_terminal_conflict_blocks_delivery_before_delete(self):
-        self.exercise("terminal-conflict")
+        for fault in (
+            "terminal-conflict",
+            {"observedGeneration": 2},
+            {"conditions": [{"type": "ContainersReady", "status": "True"}]},
+        ):
+            with self.subTest(fault=fault):
+                self.exercise(fault)
 
     def test_ambiguous_success_never_releases_or_delivers(self):
         for field in (
@@ -140,7 +158,7 @@ class Publication(unittest.TestCase):
                 self.exercise(b'{"kind":"Status","status":"Success",' + field + b"}")
 
     def test_conflicting_removal(self):
-        for fault in (*EXTRA, "eviction"):
+        for fault in (*EXTRA, "eviction", "final-generation"):
             with self.subTest(fault=fault):
                 self.exercise(fault)
 
