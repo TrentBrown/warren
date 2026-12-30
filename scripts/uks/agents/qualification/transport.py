@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from cluster import timeout
 from codex_controller import Checked, Removal
 from exercise import AFTER, BEFORE, browser_proof, files
+from restricted import RestrictedRemote
 from targets import Local, Remote
 from wire import Refused, decode, require, unframe
 
@@ -74,7 +75,9 @@ def write(stream, data):
 
 class Driver:
     def __init__(self, store, target):
-        require(type(target) in (Local, Remote))
+        require(type(target) in (Local, Remote, RestrictedRemote))
+        if type(target) is RestrictedRemote:
+            require(target.worker.store is store)
         self.store = store
         self.target = target
         self.job = None

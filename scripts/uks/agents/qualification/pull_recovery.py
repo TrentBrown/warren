@@ -1,4 +1,4 @@
-"""Durable cleanup boundaries for the synthetic pull trial only."""
+"""Durable ownership and cleanup boundaries for both pull transports."""
 
 import re
 
@@ -24,6 +24,15 @@ class Journal:
             self.store.db.execute("""CREATE TABLE IF NOT EXISTS fixture_pulls(
                 job TEXT PRIMARY KEY, image TEXT NOT NULL, phase TEXT NOT NULL,
                 secret_uid TEXT, pod_uid TEXT)""")
+            # One shared controller ledger backs the entire dedicated namespace.
+            # Acquire within the same BEGIN IMMEDIATE as the durable intent.
+            require(
+                self.store.db.execute(
+                    "SELECT 1 FROM fixture_pulls WHERE phase <> 'closed' LIMIT 1"
+                ).fetchone()
+                is None,
+                "Pull slot reserved",
+            )
             self.store.db.execute(
                 "INSERT INTO fixture_pulls(job,image,phase) VALUES(?,?,'staging')",
                 (self.policy.job, self.policy.image),

@@ -1,7 +1,8 @@
 """Well-formed deviations that must be rejected by the worker policy."""
 
 from pull_admission import PULL_NAME, pull_manifest
-from test_uks_profile import IMAGE, JOB
+from restricted import IMAGE
+from test_uks_profile import JOB
 
 
 def invalid_pods():

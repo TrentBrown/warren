@@ -1,4 +1,4 @@
-"""Offline admission contract for a single qualification job. No API client."""
+"""Controller admission contract for a single qualification job. No API client."""
 
 import re
 from dataclasses import dataclass

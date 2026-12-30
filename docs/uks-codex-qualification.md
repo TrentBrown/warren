@@ -38,9 +38,13 @@ The host requires an exact successful Codex 0.177.1 result for each tool. It che
 
 ## Local pull admission trial
 
-Run `bun test scripts/uks/agents/codex.test.ts` on Linux to exercise the [admission rules](../scripts/uks/agents/qualification/pull_admission.py) and [cleanup trial](../scripts/uks/agents/qualification/pull_trial.py). The trial uses an in-memory Secret for `registry.invalid` and separate simulated identities for managing it and driving the worker. It has no kubectl transport. The live driver still rejects added pull references.
+The ordinary UKS CLI continues to reject pull references. The controller can construct [RestrictedRemote](../scripts/uks/agents/qualification/restricted.py) with the same private ledger passed to qualification, a trusted owner peer and a reader verification callback. This is an explicit library interface. There is no installed owner or command-line switch for it. Only use a separately protected owner with its own identity, fixed Secret name and authenticated private channel. Never pass a reader token into the driver or worker. All projects sharing this namespace must use the same durable controller ledger and a single owner. Separate ledgers cannot fence each other.
 
-The owner creates one immutable `warren-qualification-pull` Secret for the assignment. The driver may submit only the pinned worker with that single imagePullSecrets entry. The trial checks the submitted object before simulated API defaults and uses Warren's existing observation checks afterward. The owner verifies the fixture privately. Neither the worker nor its repository receives the credential.
+The [registry policy](../scripts/uks/agents/qualification/registry_inventory.py) pins the original eight-package file by its SHA-256. Existing jobs may see exactly those eight or those eight plus the approved private, unlinked qualification package. The qualification callback must authenticate the dedicated read-only account, require qualification mode, verify every manifest digest and return the exact pinned worker reference. Run it before each assignment. Stage compatible checks on every consumer before granting the ninth package. Roll back the package grant before restoring eight-only checks.
+
+The [owner transport](../scripts/uks/agents/qualification/owner_transport.py) is for the owner process only. It requires an immutable, single-key Docker configuration bound to this job, verifies the response and checks the same UID on readback. The driver submits a single imagePullSecrets reference. The owner needs create plus named get and delete access. The driver has no Secret privileges. Admission must prevent name reuse, alternate access paths and mutations. A Pod references a Secret by name and cannot enforce the Secret UID itself.
+
+Run `bun test scripts/uks/agents/codex.test.ts` on Linux to exercise the offline controller and [admission rules](../scripts/uks/agents/qualification/pull_admission.py). The synthetic transport uses an in-memory Secret for registry.invalid. The isolated API lab uses separate test client certificates and a separate helper process. Its test identities, credentials and local files are unsuitable for a deployment.
 
 Before Git delivery the controller requires verified Pod removal, a deletion receipt for the original Secret UID and confirmation of absence. An ambiguous create or cleanup leaves capacity reserved for reconciliation. Never adopt a replacement or delete by name alone.
 
@@ -56,7 +60,7 @@ The lab creates temporary certificates, an empty database and synthetic roles on
 
 The [trial journal](../scripts/uks/agents/qualification/pull_recovery.py) records intent before each creation and deletion boundary. After a restart, cleanup may retire the matching Secret when Pod submission never began or Pod removal was durably verified. An ambiguous operation keeps the reservation. Recovery cannot reopen a worker or publish a result. It leaves the account check pending.
 
-Keep the policies confined to this lab. CEL checks the UID format on exec while Warren checks the actual worker identity. A Pod refers to a Secret by name. Kubernetes cannot pin that reference to a Secret UID. The isolated fixture trusts its single owner to prevent reuse. Live use still needs exclusive ownership, durable fencing across processes, quota and access decisions, verified private pulls and network enforcement.
+Keep the policies confined to this lab. CEL checks the UID format on exec while Warren checks the actual worker identity. A Pod refers to a Secret by name. Kubernetes cannot pin that reference to a Secret UID. The lab checks cross-project exclusion after reopening the ledger, stale deletion and pre-submit cleanup. It trusts its single owner to prevent reuse. Live use still needs exclusive ownership, durable fencing across processes, quota and access decisions, verified private pulls and network enforcement.
 
 ## UKS operator prerequisites
 

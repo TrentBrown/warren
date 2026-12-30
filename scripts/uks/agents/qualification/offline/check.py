@@ -18,7 +18,8 @@ from observations import Observations, deletion_status
 from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, UID, pull_manifest
 from pull_owner import encoded, synthetic_secret
 from qualification_profile import DEFAULTS, ENTRY, same_json
-from test_uks_profile import IMAGE, JOB
+from restricted import IMAGE
+from test_uks_profile import JOB
 from wire import require
 
 
@@ -87,6 +88,9 @@ def main():
         print(x["metadata"]["name"], "type warnings", len(warnings), flush=True)
         require(not warnings)
     test_api()
+    from slot_lab import run
+
+    run(kubectl)
 
 
 def check_secret():

@@ -4,7 +4,8 @@ import json
 
 from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, pull_manifest
 from qualification_profile import DEFAULTS, ENTRY
-from test_uks_profile import IMAGE, JOB
+from restricted import IMAGE
+from test_uks_profile import JOB
 from wire import require
 
 VERSION = "admissionregistration.k8s.io/v1"
