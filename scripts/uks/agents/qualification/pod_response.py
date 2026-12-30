@@ -1,0 +1,125 @@
+"""Validate one full Pod response before the driver credits any lifecycle state."""
+
+import json
+from dataclasses import dataclass
+
+from container_status import classify
+from wire import Refused, require
+
+DEFAULTS = {
+    "priority": 0,
+    "preemptionPolicy": "PreemptLowerPriority",
+    "serviceAccount": "default",
+    "tolerations": [
+        {
+            "key": "node.kubernetes.io/" + key,
+            "operator": "Exists",
+            "effect": "NoExecute",
+            "tolerationSeconds": 300,
+        }
+        for key in ("not-ready", "unreachable")
+    ],
+}
+
+
+def same_json(actual, expected):
+    # JSON equality must distinguish booleans from numbers.
+    return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
+@dataclass(frozen=True)
+class PodObservation:
+    node: str | None
+    phase: str
+    executor: tuple | None
+    terminal: str | None
+    deletion: tuple | None
+    result: str
+
+
+def check_metadata(meta, expected, uid, deleting):
+    # The two manifests differ only in the spec. The API may supply the
+    # same bookkeeping fields on either one.
+    allowed = {
+        "uid",
+        "generation",
+        "creationTimestamp",
+        "managedFields",
+        "resourceVersion",
+    }
+    if deleting and "deletionTimestamp" in meta:
+        allowed.update(("deletionTimestamp", "deletionGracePeriodSeconds"))
+    require(isinstance(meta, dict) and set(meta) <= set(expected) | allowed)
+    require(
+        meta["uid"] == uid and all(same_json(meta[k], v) for k, v in expected.items())
+    )
+    generation = meta["generation"]
+    require(type(generation) is int)
+    if "deletionTimestamp" not in meta:
+        require(generation == 1)
+        return None
+    stamp = meta["deletionTimestamp"]
+    require(isinstance(stamp, str) and stamp.strip())
+    grace = meta.get("deletionGracePeriodSeconds")
+    if "deletionGracePeriodSeconds" in meta:
+        require(type(grace) is int and 0 <= grace <= 10)
+    # Kubernetes can increment generation once during graceful deletion.
+    require(generation == 1 or (generation == 2 and grace is not None))
+    return generation, stamp, grace
+
+
+def check_spec(spec, expected, creating):
+    require(isinstance(spec, dict))
+    spec = spec.copy()
+    node = None
+    if "nodeName" in spec:
+        node = spec.pop("nodeName")
+        require(not creating and isinstance(node, str) and node.strip())
+    for key, default in DEFAULTS.items():
+        if key in spec:
+            require(same_json(spec.pop(key), default))
+    require(same_json(spec, expected))
+    return node
+
+
+def executor_identity(status):
+    entries = status.get("containerStatuses", [])
+    if not entries:
+        return None
+    entry = entries[0]
+    identity = entry.get("containerID")
+    if not identity:
+        require("waiting" in entry["state"])
+        return None
+    require(isinstance(identity, str) and identity.strip())
+    terminated = entry["state"].get("terminated", {})
+    require(terminated.get("containerID", identity) == identity)
+    return identity, entry.get("imageID"), entry.get("image")
+
+
+def inspect_pod(pod, expected, uid, *, creating=False, deleting=False):
+    """All paths use the same envelope, identity, placement and status rules."""
+    try:
+        require(isinstance(pod, dict))
+        require(set(pod) == {"apiVersion", "kind", "metadata", "spec", "status"})
+        require(pod["kind"] == "Pod" and pod["apiVersion"] == "v1")
+        deletion = check_metadata(pod["metadata"], expected["metadata"], uid, deleting)
+        node = check_spec(pod["spec"], expected["spec"], creating)
+        status = pod["status"]
+        result = classify(status, assigned=node is not None)
+        executor = executor_identity(status)
+        terminal = None
+        if result in ("failed", "succeeded"):
+            exit_info = status["containerStatuses"][0]["state"]["terminated"]
+            terminal = json.dumps(
+                [status["phase"], status.get("reason"), exit_info], sort_keys=True
+            )
+        return PodObservation(
+            node, status["phase"], executor, terminal, deletion, result
+        )
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        raise Refused("Malformed Pod response") from None
+
+
+def validate(pod, expected, uid):
+    return inspect_pod(pod, expected, uid).result

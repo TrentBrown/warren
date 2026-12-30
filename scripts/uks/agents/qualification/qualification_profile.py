@@ -1,16 +1,28 @@
 """Closed qualification profile. Require a dedicated pre-provisioned namespace."""
 
-import copy
 import hashlib
-import json
 import os
 import re
 import stat
 from pathlib import Path
 
-from container_status import classify
 from exercise import read_json
+from pod_response import DEFAULTS, same_json, validate
 from wire import require
+
+__all__ = [
+    "DEFAULTS",
+    "ENTRY",
+    "GUARDS",
+    "NS",
+    "isolated",
+    "manifest",
+    "private",
+    "profile",
+    "same_json",
+    "validate",
+    "verify_config",
+]
 
 NS = "warren-qualification"
 ENTRY = ["/usr/bin/python3", "-IB", "/opt/worker.py"]
@@ -131,46 +143,6 @@ def manifest(job, image):
             ],
         },
     }
-
-
-DEFAULTS = {
-    "priority": 0,
-    "preemptionPolicy": "PreemptLowerPriority",
-    "serviceAccount": "default",
-    "tolerations": [
-        {
-            "key": "node.kubernetes.io/" + key,
-            "operator": "Exists",
-            "effect": "NoExecute",
-            "tolerationSeconds": 300,
-        }
-        for key in ("not-ready", "unreachable")
-    ],
-}
-
-
-def same_json(actual, expected):
-    # JSON equality must distinguish booleans from numbers.
-    return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
-
-
-def validate(pod, expected, uid):
-    meta = pod["metadata"]
-    require(
-        meta["uid"] == uid
-        and same_json(meta["generation"], 1)
-        and not meta.get("deletionTimestamp")
-    )
-    require(all(same_json(meta[k], v) for k, v in expected["metadata"].items()))
-    spec = copy.deepcopy(pod["spec"])
-    # Absent fields in a raw receipt are fine. If present, compare the
-    # complete default, including both tolerations exactly once.
-    for key, default in DEFAULTS.items():
-        if key in spec:
-            require(same_json(spec.pop(key), default))
-    spec.pop("nodeName", None)
-    require(same_json(spec, expected["spec"]))
-    return classify(pod["status"])
 
 
 def isolated(items):

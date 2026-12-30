@@ -67,6 +67,14 @@ class ScriptedWorker(UKS):
             first["status"]["reason"] = "Evicted"
         elif self.fault in EXTRA:
             last["status"][self.fault] = [{"name": "extra", "state": {"running": {}}}]
+        if self.fault == "terminal-conflict":
+            self.api.side_effect = [
+                self.sample(first),
+                self.sample(terminal() | {"code": 409}),
+                b'{"kind":"Status","status":"Success"}',
+                b"",
+            ]
+            return super().remove(uid)
         if isinstance(self.fault, bytes):
             # The next GET would prove absence. A contradictory receipt
             # must stop publication before we can consume that clean read.
@@ -103,6 +111,10 @@ class Publication(unittest.TestCase):
                     qualify(store, base, target, None, approval)
             row = store.db.execute("SELECT * FROM sessions").fetchone()
             self.assertEqual(worker.stops, 0 if fault == "eviction" else 1)
+            if fault == "terminal-conflict":
+                self.assertEqual(
+                    [call.args[0] for call in worker.api.call_args_list], ["get", "get"]
+                )
             self.assertEqual(worker.observed.conflict, bool(fault))
             self.assertEqual(row["state"], "cleanup-required" if fault else "complete")
             self.assertEqual(bool(row["reserved"]), bool(fault))
@@ -114,6 +126,9 @@ class Publication(unittest.TestCase):
 
     def test_clean_control(self):
         self.exercise(None)
+
+    def test_terminal_conflict_blocks_delivery_before_delete(self):
+        self.exercise("terminal-conflict")
 
     def test_ambiguous_success_never_releases_or_delivers(self):
         for field in (
