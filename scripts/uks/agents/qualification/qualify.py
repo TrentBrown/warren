@@ -21,7 +21,6 @@ from codex_history import replay
 from exercise import BEFORE
 from host import run_turn
 from ledger import Ledger
-from qualification_profile import operator_checks
 from targets import Local, Remote
 from transport import Driver
 from wire import require
@@ -89,14 +88,7 @@ class Approval:
 def qualify(store, base, target, binary, approval: Approval):
     require(approval.consent is True and callable(approval.confirm))
     driver = Driver(store, target)
-    # Retain only the allowlisted operator facts, never the profile or kubeconfig.
-    if isinstance(target, Remote):
-        evidence = {
-            "image": target.p["image"],
-            "operator_checks": operator_checks(target.p),
-        }
-    else:
-        evidence = {"image": target.image}
+    evidence = target.evidence()
     job = request(store, secrets.token_hex(16), base)
     target.bind(job, lambda: not store.get(job)["stop"])
     print("Assignment", job, flush=True)

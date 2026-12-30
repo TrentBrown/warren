@@ -6,6 +6,7 @@ import subprocess as sp
 
 from creation import CreationFence
 from exercise import read_json
+from qualification_profile import operator_checks
 from uks import ENTRY, ENV, UKS
 from wire import require
 
@@ -15,6 +16,10 @@ class Remote(CreationFence):
         super().__init__()
         self.worker = UKS(path)
         self.p = self.worker.p
+
+    def evidence(self):
+        # Copy the attestations without disclosing any other profile fields.
+        return {"image": self.p["image"], "operator_checks": operator_checks(self.p)}
 
     @property
     def uid(self):
@@ -73,6 +78,9 @@ class Local(CreationFence):
         self.image = image
         self.uid = self.cid = None
         self.healthy = True
+
+    def evidence(self):
+        return {"image": self.image}
 
     def create(self, job):
         uid = os.urandom(16).hex()
