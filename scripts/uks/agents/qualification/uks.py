@@ -101,17 +101,22 @@ class UKS:
 
     def _guarded_state(self):
         self.guard()
-        if self.admission is not None:
-            require(
-                self.observed.created(self.admission, self.expected, self.uid)
-                in ("pending", "ready")
-            )
-            with timeout(120):
-                while (status := self.state()) != "ready":
-                    require(status == "pending")
-                    time.sleep(1)
-            self.admission = None
-        return self.state()
+        if self.admission is None:
+            return self.state()
+        initial = self.observed.created(self.admission, self.expected, self.uid)
+        require(initial in ("pending", "ready"))
+        with timeout(120):
+            while True:
+                status = self.state()
+                if status == "ready":
+                    # The first ready read permits verified teardown. Starting
+                    # the turn requires two consecutive reads within this wait.
+                    self.admission = None
+                    status = self.state()
+                    if status == "ready":
+                        return status
+                require(status == "pending")
+                time.sleep(1)
 
     def identity(self):
         require(self._guarded_state() == "ready")
