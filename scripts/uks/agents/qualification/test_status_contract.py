@@ -148,6 +148,16 @@ class ScriptedWorker(UKS):
             first["status"]["reason"] = "Evicted"
         elif self.fault in EXTRA:
             last["status"][self.fault] = [{"name": "extra", "state": {"running": {}}}]
+        if isinstance(self.fault, bytes):
+            # The next GET would prove absence. A contradictory receipt
+            # must stop publication before we can consume that clean read.
+            self.api.side_effect = [
+                self.sample(first),
+                self.sample(terminal()),
+                self.fault,
+                b"",
+            ]
+            return super().remove(uid)
         records = (first, terminal(), deleting(), last)
         self.api.side_effect = [*(self.sample(record) for record in records), b""]
         return super().remove(uid)
@@ -185,6 +195,15 @@ class Publication(unittest.TestCase):
 
     def test_clean_control(self):
         self.exercise(None)
+
+    def test_ambiguous_success_never_releases_or_delivers(self):
+        for field in (
+            b'"code":409',
+            b'"reason":"Forbidden"',
+            b'"details":{"uid":"other","uid":"' + UID.encode() + b'"}',
+        ):
+            with self.subTest(field=field):
+                self.exercise(b'{"kind":"Status","status":"Success",' + field + b"}")
 
     def test_conflicting_removal(self):
         for fault in (*EXTRA, "eviction"):

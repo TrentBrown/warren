@@ -17,6 +17,7 @@ if (process.platform === "linux") {
 		"qualification/test_release",
 		"qualification/test_observations",
 		"qualification/test_status_contract",
+		"qualification/test_deletion_receipts",
 		"qualification/test_uks_profile",
 		"qualification/test_pull_admission",
 		"qualification/test_pull_trial",

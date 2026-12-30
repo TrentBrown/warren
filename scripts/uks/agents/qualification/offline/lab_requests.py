@@ -3,6 +3,7 @@
 import json
 import time
 
+from exercise import read_json
 from pull_admission import NS
 from wire import require
 
@@ -22,7 +23,7 @@ def request(method, path, user, body=None):
             {"Impersonate-User": user, "Content-Type": "application/json"},
         )
         res = client.getresponse()
-        return res.status, json.loads(res.read())
+        return res.status, read_json(res.read())
     finally:
         client.close()
 

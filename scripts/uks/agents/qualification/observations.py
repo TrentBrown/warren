@@ -6,20 +6,26 @@ from qualification_profile import same_json, validate
 from wire import require
 
 
-def deletion_status(reply, resource, name, uid):
-    """A Status is evidence only for the exact core object being removed."""
-    require(
-        same_json(
-            reply,
-            {
-                "kind": "Status",
-                "apiVersion": "v1",
-                "metadata": {},
-                "status": "Success",
-                "details": {"name": name, "kind": resource, "uid": uid},
-            },
-        )
-    )
+def deletion_status(reply, resource, name, uid, *, legacy=False):
+    """Validate the entire Status, including any optional legacy fields."""
+    identity = {"name": name, "kind": resource, "uid": uid}
+    success = {
+        "kind": "Status",
+        "apiVersion": "v1",
+        "metadata": {},
+        "status": "Success",
+        "details": identity,
+    }
+    if legacy:
+        # Older drivers can return just kind and status. Fill omissions
+        # without dropping any supplied field, including unexpected ones.
+        details = reply.get("details", {})
+        require(isinstance(details, dict))
+        success["code"] = 200
+        identity["group"] = ""
+        reply = {"apiVersion": "v1", "metadata": {}, "code": 200} | reply
+        reply["details"] = identity | details
+    require(same_json(reply, success))
 
 
 class Observations:
@@ -40,21 +46,13 @@ class Observations:
         if receipt and reply.get("kind") == "Status":
             require(not self.conflict)
             self.conflict = True
-            if "imagePullSecrets" in expected["spec"]:
-                deletion_status(reply, "pods", expected["metadata"]["name"], uid)
-            else:
-                # Older transports can omit details. Never accept a
-                # contradictory identity when the server provides one.
-                require(reply["status"] == "Success")
-                details = reply.get("details", {})
-                require(isinstance(details, dict))
-                for key, value in {
-                    "uid": uid,
-                    "name": expected["metadata"]["name"],
-                    "kind": "pods",
-                    "group": "",
-                }.items():
-                    require(details.get(key, value) == value)
+            deletion_status(
+                reply,
+                "pods",
+                expected["metadata"]["name"],
+                uid,
+                legacy="imagePullSecrets" not in expected["spec"],
+            )
             self.conflict = False
             return
         require(self.observe(reply, expected, uid, deleting=True) == state)
@@ -71,10 +69,13 @@ class Observations:
             self.deleting(meta)
         else:
             require(self.deletion is None and "deletionGracePeriodSeconds" not in meta)
-        if "imagePullSecrets" in expected["spec"]:
+        pull = "imagePullSecrets" in expected["spec"]
+        if deleting or pull:
+            # A Pod receipt cannot carry Status fields alongside its own state.
+            require(set(record) == {"apiVersion", "kind", "metadata", "spec", "status"})
+        if pull:
             # Only API bookkeeping may accompany the opted-in trial's labels.
             # Graceful deletion fields are checked separately above.
-            require(set(record) == {"apiVersion", "kind", "metadata", "spec", "status"})
             allowed = {
                 "name",
                 "namespace",

@@ -11,6 +11,7 @@ BASE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(BASE), str(BASE.parent), str(BASE / "offline")]
 import re
 
+from exercise import read_json
 from lab_requests import denied, request, wait_deny
 from mutations import exec_path, invalid_pods
 from observations import Observations, deletion_status
@@ -42,12 +43,12 @@ def main():
     require(os.environ.get("KUBECONFIG") == "/tmp/own" and os.getcwd() == "/tmp")
     require(Path(__file__).resolve() == Path("/agents/qualification/offline/check.py"))
     require(
-        json.loads(kubectl("config", "view", "-ojson"))["clusters"][0]["cluster"][
+        read_json(kubectl("config", "view", "-ojson"))["clusters"][0]["cluster"][
             "server"
         ]
         == "https://127.0.0.1:6443"
     )
-    print(json.loads(kubectl("get", "--raw", "/version"))["gitVersion"])
+    print(read_json(kubectl("get", "--raw", "/version"))["gitVersion"])
     create("Namespace", NS)
     for _ in range(50):
         if kubectl("get", "sa", "default", "--ignore-not-found", "-n", NS, "-oname"):
@@ -66,12 +67,12 @@ def main():
         )
     from policy import policies
 
-    schema = json.loads(kubectl("get", "--raw", "/openapi/v2"))["definitions"]
+    schema = read_json(kubectl("get", "--raw", "/openapi/v2"))["definitions"]
     for policy, binding in policies(schema):
         kubectl("create", "-f", "-", obj=policy)
         kubectl("create", "-f", "-", obj=binding)
     for _ in range(40):
-        items = json.loads(kubectl("get", "validatingadmissionpolicies", "-ojson"))[
+        items = read_json(kubectl("get", "validatingadmissionpolicies", "-ojson"))[
             "items"
         ]
         if len(items) == 4 and all(
