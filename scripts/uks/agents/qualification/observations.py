@@ -1,5 +1,7 @@
 """Keep one continuous identity and termination record through verified absence."""
 
+from contextlib import contextmanager
+
 from pod_response import inspect_pod, same_json
 from wire import require
 
@@ -35,34 +37,39 @@ class Observations:
     def terminal(self):
         return self._last.terminal if self._last else None
 
+    @contextmanager
+    def _validating(self):
+        require(not self.conflict)
+        # Any exception, including a failed lifecycle check, keeps the
+        # conflict latched. A later clean response cannot erase it.
+        self.conflict = True
+        yield
+        self.conflict = False
+
     def created(self, pod, expected, uid):
-        return self.observe(pod, expected, uid, creating=True)
+        with self._validating():
+            return self._record(inspect_pod(pod, expected, uid, creating=True))
+
+    def observe(self, pod, expected, uid, *, deleting=False):
+        with self._validating():
+            return self._record(inspect_pod(pod, expected, uid, deleting=deleting))
 
     def deleted(self, reply, expected, uid, state, *, receipt):
-        if receipt and isinstance(reply, dict) and reply.get("kind") == "Status":
-            require(not self.conflict)
-            self.conflict = True
-            deletion_status(
-                reply,
-                "pods",
-                expected["metadata"]["name"],
-                uid,
-                legacy="imagePullSecrets" not in expected["spec"],
-            )
-            self.conflict = False
-            return
-        self.observe(reply, expected, uid, deleting=True, required_state=state)
+        with self._validating():
+            if receipt and isinstance(reply, dict) and reply.get("kind") == "Status":
+                deletion_status(
+                    reply,
+                    "pods",
+                    expected["metadata"]["name"],
+                    uid,
+                    legacy="imagePullSecrets" not in expected["spec"],
+                )
+                return
+            current = inspect_pod(reply, expected, uid, deleting=True)
+            require(current.result == state)
+            self._record(current)
 
-    def observe(
-        self, pod, expected, uid, *, creating=False, deleting=False, required_state=None
-    ):
-        require(not self.conflict)
-        # Latch before validation, including create and removal checks. Only
-        # a fully validated observation can advance the assignment history.
-        self.conflict = True
-        current = inspect_pod(pod, expected, uid, creating=creating, deleting=deleting)
-        if required_state is not None:
-            require(current.result == required_state)
+    def _record(self, current):
         last = self._last
         if last is not None:
             require(last.node is None or last.node == current.node)
@@ -71,5 +78,4 @@ class Observations:
             require(last.terminal is None or last.terminal == current.terminal)
             require(last.phase != "Running" or current.phase != "Pending")
         self._last = current
-        self.conflict = False
         return current.result
