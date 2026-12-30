@@ -13,7 +13,7 @@ from ledger import Ledger
 from pull_admission import DRIVER, OWNER, PULL_NAME, UID, Admission
 from pull_recovery import Cleanup, Journal
 from restricted import IMAGE, Restricted
-from slot_setup import config, setup
+from slot_setup import config
 from test_uks_profile import JOB
 from wire import Refused, require
 
@@ -145,12 +145,16 @@ def recover_pending(root, peer, driver, uid):
         def current(self):
             raise AssertionError("A submitted worker cannot be adopted")
 
-    try:
-        Cleanup(journal, peer, NoAdoption()).remove(JOB, uid)
-    except Refused:
-        pass
-    else:
-        raise RuntimeError("recovery adopted a pending worker")
+    row = journal.read()
+    require(row["phase"] == "submitted" and row["pod_uid"] is None)
+    for claimed in (None, uid):
+        try:
+            Cleanup(journal, peer, NoAdoption()).remove(JOB, claimed)
+        except Refused:
+            require(journal.read() == row and db.get(JOB)["reserved"])
+            peer.verify(driver.policy, driver.secret_uid)
+        else:
+            raise RuntimeError("recovery adopted a pending worker")
     print(
         "PASS pinned kubectl creation, owner-only secret, wrong UID denial, contested slot and restart refusal"
     )
@@ -180,8 +184,7 @@ def recover_pending(root, peer, driver, uid):
     db.db.close()
 
 
-def run(k):
-    setup(k)
+def run():
     peer = Peer()
     first = recover_before_submit(peer)
     root = Path("/tmp/slot")

@@ -15,7 +15,7 @@ from exercise import read_json
 from lab_pods import Absent, Unscheduled
 from lab_requests import denied, request, wait_deny
 from mutations import exec_path, invalid_pods
-from observations import deletion_status
+from observations import absence_status, deletion_status
 from pull_admission import DRIVER, MAX_ENCODED, NS, OWNER, PULL_NAME, UID, pull_manifest
 from pull_owner import encoded, synthetic_secret
 from qualification_profile import ENTRY, same_json
@@ -88,10 +88,13 @@ def main():
         warnings = x["status"]["typeChecking"].get("expressionWarnings", [])
         print(x["metadata"]["name"], "type warnings", len(warnings), flush=True)
         require(not warnings)
-    test_api()
     from slot_lab import run
+    from slot_setup import setup
 
-    run(kubectl)
+    # Both scenarios check Secret absence with the same named owner grant.
+    setup(kubectl)
+    test_api()
+    run()
 
 
 def check_secret():
@@ -164,7 +167,8 @@ def test_api():
             Absent(JOB).current()
         else:
             deletion_status(reply, "secrets", PULL_NAME, s["metadata"]["uid"])
-            require(not kubectl("get", path, "--ignore-not-found", "-n", NS, "-oname"))
+            status, data = request("GET", path, OWNER)
+            absence_status(status, data, "secrets", PULL_NAME)
     print("PASS native admission, RBAC, exec admission and UID removal")
 
 

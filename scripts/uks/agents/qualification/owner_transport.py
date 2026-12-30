@@ -2,7 +2,7 @@
 
 import re
 
-from observations import deletion_status
+from observations import absence_status, deletion_status
 from pull_admission import PULL_NAME, UID
 from qualification_profile import same_json
 from wire import require
@@ -28,38 +28,15 @@ class Owner:
     def uid(self):
         status, data = self.request("GET", PATH)
         if status == 404:
-            require(
-                data.get("kind") == "Status"
-                and data.get("status") == "Failure"
-                and data.get("reason") == "NotFound"
-                and data.get("code") == 404
-            )
-            require(
-                data["details"]["name"] == PULL_NAME
-                and data["details"]["kind"] == "secrets"
-                and set(data["details"]) == {"name", "kind"}
-                and data.get("apiVersion") == "v1"
-                and data.get("metadata") == {}
-                and set(data)
-                <= {
-                    "details",
-                    "message",
-                    "metadata",
-                    "kind",
-                    "apiVersion",
-                    "status",
-                    "reason",
-                    "code",
-                }
-            )
+            absence_status(status, data, "secrets", PULL_NAME)
             return None
-        require(status == 200)
+        require(type(status) is int and status == 200)
         return self.match(data)
 
     def create(self):
         require(self.uid() is None)
         code, data = self.request("POST", "secrets", self.expected)
-        require(code == 201)
+        require(type(code) is int and code == 201)
         uid = self.match(data)
         self.verify(uid)
         return uid
@@ -79,7 +56,7 @@ class Owner:
                 "preconditions": {"uid": uid},
             },
         )
-        require(code == 200)
+        require(type(code) is int and code == 200)
         deletion_status(reply, "secrets", PULL_NAME, uid)
         require(self.uid() is None)
         return uid

@@ -1,7 +1,7 @@
 """Positive evidence for the pinned, scheduler-free Kubernetes API lab only."""
 
 from lab_requests import request
-from observations import Observations
+from observations import Observations, absence_status
 from pod_response import DEFAULTS, same_json
 from pull_admission import DRIVER
 from wire import require
@@ -15,18 +15,7 @@ class Absent:
 
     def current(self):
         code, reply = request("GET", "pods/" + self.name, DRIVER)
-        require(code == 404)
-        expected = {
-            "kind": "Status",
-            "apiVersion": "v1",
-            "metadata": {},
-            "status": "Failure",
-            "message": f'pods "{self.name}" not found',
-            "reason": "NotFound",
-            "details": {"name": self.name, "kind": "pods"},
-            "code": 404,
-        }
-        require(same_json(reply, expected))
+        absence_status(code, reply, "pods", self.name)
 
 
 class Unscheduled(Observations):

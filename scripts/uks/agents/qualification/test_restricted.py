@@ -3,16 +3,19 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 here = Path(__file__).resolve().parent
 sys.path[:0] = [str(here), str(here.parent)]
 from exercise import AFTER
-from pull_admission import PULL_NAME
+from owner_fixture import FixtureOwner, not_found
+from owner_transport import Owner
+from pull_admission import PULL_NAME, Admission
 from pull_fixtures import PullCase
 from pull_owner import synthetic_secret
 from qualification_profile import GUARDS
 from restricted import IMAGE, Restricted, RestrictedRemote
+from test_uks_profile import JOB
 from uks import UKS
 from wire import Refused
 
@@ -115,6 +118,47 @@ class TestAdapter(PullCase):
     def test_driver_refuses_secret_operation(self):
         with self.assertRaises(Refused):
             self.worker.api("get", "secret", PULL_NAME)
+
+    def test_owner_receipts_allow_clean_delivery(self):
+        self.owner = self.worker.owner = FixtureOwner()
+        result = self.exercise()
+        self.assertEqual(self.worker.journal.read()["phase"], "closed")
+        self.assertEqual(result["events"][-2:], ["removed", "delivered"])
+
+    def test_conflict_during_owner_delete(self):
+        self.refuse_absence(1, {"code": 404.0})
+
+    def test_conflict_at_journal_release(self):
+        self.refuse_absence(2, {"message": 'secrets "other" not found'})
+
+    def refuse_absence(self, at, change):
+        self.owner = self.worker.owner = FixtureOwner(conflict_at=at, change=change)
+        self.blocked()
+        self.assertEqual(self.owner.reads, at)
+        self.assertEqual(self.worker.journal.read()["phase"], "deleting")
+        self.assertIsNone(self.pods.current())
+        self.assertIsNone(self.owner.uid())
+        self.assertTrue(self.store.get(self.remote.assignment)["reserved"])
+
+    def test_malformed_absence_before_staging(self):
+        expected = not_found()
+        for status, reply in [
+            (200, None),
+            (404, None),
+            (404.0, expected),
+            (404, expected | {"details": {"name": "other", "kind": "secrets"}}),
+            (404, expected | {"details": {"name": PULL_NAME, "kind": "pods"}}),
+            (404, expected | {"code": 404.0}),
+            (404, expected | {"status": "Success"}),
+            (404, expected | {"message": 'secrets "other" not found'}),
+            (404, {k: v for k, v in expected.items() if k != "message"}),
+        ]:
+            with self.subTest(status=status, reply=reply):
+                api = Mock(return_value=(status, reply))
+                owner = Owner(Admission(JOB, IMAGE), api, synthetic_secret(JOB))
+                with self.assertRaises(Refused):
+                    owner.create()
+                api.assert_called_once_with("GET", "secrets/" + PULL_NAME)
 
     def test_missing_credential_removal_proof(self):
         with patch.object(self.owner, "delete", return_value=None):

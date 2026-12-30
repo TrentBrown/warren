@@ -6,6 +6,22 @@ from pod_response import inspect_pod, same_json
 from wire import require
 
 
+def absence_status(code, reply, resource, name):
+    """Bind a core/v1 NotFound response to the exact requested resource."""
+    require(type(code) is int and code == 404)
+    expected = {
+        "kind": "Status",
+        "apiVersion": "v1",
+        "metadata": {},
+        "status": "Failure",
+        "message": f'{resource} "{name}" not found',
+        "reason": "NotFound",
+        "details": {"name": name, "kind": resource},
+        "code": 404,
+    }
+    require(same_json(reply, expected))
+
+
 def deletion_status(reply, resource, name, uid, *, legacy=False):
     """Validate the entire Status, including any optional legacy fields."""
     identity = {"name": name, "kind": resource, "uid": uid}
