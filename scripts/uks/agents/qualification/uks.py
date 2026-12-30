@@ -169,9 +169,10 @@ class UKS:
         return state
 
     def remove(self, uid):
-        # A rejected or incomplete admission is an operator recovery case.
-        require(self.uid and self.uid == uid and self.admission is None)
-        require(not self.observed.conflict)
+        require(self.uid and self.uid == uid and not self.observed.conflict)
+        # Before readiness, only a bound exit can be reconfirmed for deletion.
+        admitted = self.admission is None
+        require(admitted or self.observed.verified_exit)
         with timeout(100):
             state = self._stop_and_wait()
             options = {
@@ -194,6 +195,6 @@ class UKS:
                     "get", "pod", self.job, "--ignore-not-found", "-o", "json"
                 )
                 if raw == b"":
-                    return state == "succeeded"
+                    return admitted and state == "succeeded"
                 self.confirm_deletion(raw, state)
                 time.sleep(1)

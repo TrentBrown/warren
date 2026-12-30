@@ -31,11 +31,19 @@ def deletion_status(reply, resource, name, uid, *, legacy=False):
 class Observations:
     def __init__(self):
         self._last = None
+        self._creation_verified = False
         self.conflict = False
 
     @property
     def terminal(self):
         return self._last.terminal if self._last else None
+
+    @property
+    def verified_exit(self):
+        # A terminal GET alone cannot vouch for an unchecked create reply.
+        return (
+            self._creation_verified and not self.conflict and self.terminal is not None
+        )
 
     @contextmanager
     def _validating(self):
@@ -48,7 +56,9 @@ class Observations:
 
     def created(self, pod, expected, uid):
         with self._validating():
-            return self._record(inspect_pod(pod, expected, uid, creating=True))
+            result = self._record(inspect_pod(pod, expected, uid, creating=True))
+            self._creation_verified = True
+            return result
 
     def observe(self, pod, expected, uid, *, deleting=False):
         with self._validating():
