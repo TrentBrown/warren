@@ -52,6 +52,7 @@ class Reporting(unittest.TestCase):
             proof=dict(uid="p", calls=[f"call_{i:024x}" for i in range(4)]),
             decisions=["CLOSED", "RELEASE"],
             image="i",
+            branch="refs/heads/warren/j",
             events=(
                 "requested reserved ready attached opening opened sending started completed "
                 "detached checking checked removing removed delivered"
@@ -106,6 +107,7 @@ class Reporting(unittest.TestCase):
             (self.report, "transport_closed", False),
             (self.report["proof"], "uid", "other"),
             (self.report, "image", "other"),
+            (self.report, "branch", "refs/heads/warren/another"),
             (self.report, "events", ["delivered"]),
             (
                 self.report,

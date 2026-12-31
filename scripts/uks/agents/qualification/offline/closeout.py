@@ -62,6 +62,7 @@ def verify_delivery(read, receipt, report):
     require(canonical(result) == canonical({k: report[k] for k in fields}))
     require(report["job"] == result["job"] == receipt["job"])
     require(report["image"] == receipt["image"])
+    require(report["branch"] == "refs/heads/warren/" + receipt["job"])
     require(report["consent"] is True and report["transport_closed"] is True)
     require(report["proof"]["uid"] == receipt["pod"])
     calls = report["proof"]["calls"]
