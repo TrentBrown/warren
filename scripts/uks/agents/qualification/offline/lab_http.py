@@ -1,4 +1,4 @@
-"""Single-response framing for the pinned, loopback-only Kubernetes lab."""
+"""Strict single-response framing shared by the offline lab and Pod readback."""
 
 import re
 from contextlib import closing

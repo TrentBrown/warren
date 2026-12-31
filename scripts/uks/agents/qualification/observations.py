@@ -62,7 +62,7 @@ class Observations:
         )
 
     @contextmanager
-    def _validating(self):
+    def validating(self):
         require(not self.conflict)
         # Any exception, including a failed lifecycle check, keeps the
         # conflict latched. A later clean response cannot erase it.
@@ -71,17 +71,17 @@ class Observations:
         self.conflict = False
 
     def created(self, pod, expected, uid):
-        with self._validating():
+        with self.validating():
             result = self._record(inspect_pod(pod, expected, uid, creating=True))
             self._creation_verified = True
             return result
 
     def observe(self, pod, expected, uid, *, deleting=False):
-        with self._validating():
+        with self.validating():
             return self._record(inspect_pod(pod, expected, uid, deleting=deleting))
 
     def deleted(self, reply, expected, uid, state, *, receipt):
-        with self._validating():
+        with self.validating():
             if receipt and isinstance(reply, dict) and reply.get("kind") == "Status":
                 deletion_status(
                     reply,

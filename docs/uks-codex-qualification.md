@@ -50,7 +50,7 @@ The [owner transport](../scripts/uks/agents/qualification/owner_transport.py) is
 
 Run `bun test scripts/uks/agents/codex.test.ts` on Linux to exercise the offline controller and [admission rules](../scripts/uks/agents/qualification/pull_admission.py). The synthetic transport uses an in-memory Secret for registry.invalid. The isolated API lab uses separate test client certificates and a separate helper process. Its test identities, credentials and local files are unsuitable for a deployment.
 
-Before Git delivery the controller requires verified Pod removal, a deletion receipt for the original Secret UID and confirmation of absence. An ambiguous create or cleanup leaves capacity reserved for reconciliation. Never adopt a replacement or delete by name alone.
+Before Git delivery the controller requires verified Pod removal, a deletion receipt for the original Secret UID and confirmation of absence. An empty kubectl lookup requires a second lookup against the pinned API with an exact core/v1 Pod NotFound response for this job. An ambiguous create or cleanup leaves capacity reserved for reconciliation. Never adopt a replacement or delete by name alone.
 
 ### Disposable API server
 

@@ -11,6 +11,7 @@ from exercise import AFTER
 from owner_fixture import FixtureOwner, not_found
 from owner_transport import Owner
 from pull_admission import PULL_NAME, Admission
+from delayed_exit_cases import Shutdown
 from pull_fixtures import PullCase
 from pull_owner import synthetic_secret
 from qualification_profile import GUARDS
@@ -23,7 +24,7 @@ from wire import Refused
 from workspace import Workspace
 
 
-class TestAdapter(PullCase):
+class TestAdapter(Shutdown, PullCase):
     def setUp(self):
         super().setUp()
 
@@ -51,6 +52,7 @@ class TestAdapter(PullCase):
                 None, self.owner, self.store, verify_reader=lambda: IMAGE
             )
             self.worker = self.remote.worker
+        self.worker.confirm_absent = lambda: self.assertIsNone(self.pods.current())
 
     def test_success(self):
         result = self.exercise()

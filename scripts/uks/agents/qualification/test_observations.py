@@ -28,6 +28,7 @@ class Continuity(unittest.TestCase):
         self.k.expected = manifest(JOB, IMAGE)
         self.k.guard = Mock()
         self.k.api = Mock()
+        self.k.confirm_absent = Mock(return_value=None)
 
     def feed(self, *records):
         self.k.api.side_effect = [json.dumps(record).encode() for record in records]

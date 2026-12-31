@@ -20,6 +20,9 @@ class PullTrial(PullLifecycle):
         self.uid = self.job = self.admission = None
         self.observed = Observations()
 
+    def confirm_absent(self):
+        require(self.pods.current() is None)
+
     def api(self, verb, kind, *args, body=None):
         # The fixture supplies API responses. No operation falls through to kubectl.
         if verb == "get" and kind == "networkpolicies.networking.k8s.io":

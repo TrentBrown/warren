@@ -9,14 +9,8 @@ import time
 from cluster import timeout
 from exercise import read_json
 from observations import Observations
-from qualification_profile import (
-    ENTRY,
-    NS,
-    isolated,
-    manifest,
-    profile,
-    verify_config,
-)
+from pod_receipt import confirm_absent
+from qualification_profile import ENTRY, NS, isolated, manifest, profile, verify_config
 from wire import require
 
 ENV = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": "/nonexistent"}
@@ -66,15 +60,16 @@ class UKS:
     def pod_reply(self, raw):
         # Decode failures are as ambiguous as a conflicting parsed identity.
         # A later clean GET cannot re-enable stop, deletion or slot release.
-        require(not self.observed.conflict)
-        self.observed.conflict = True
-        record = read_json(raw)
-        require(type(record) is dict)
-        self.observed.conflict = False
-        return record
+        with self.observed.validating():
+            record = read_json(raw)
+            require(type(record) is dict)
+            return record
+
+    def _pod_bytes(self):
+        return self.api("get", "pod", self.job, "--ignore-not-found", "-o", "json")
 
     def state(self):
-        raw = self.api("get", "pod", self.job, "--ignore-not-found", "-o", "json")
+        raw = self._pod_bytes()
         if raw == b"":
             self.observed.conflict = True
             return "absent"
@@ -115,7 +110,7 @@ class UKS:
                     status = self.state()
                     if status == "ready":
                         return status
-                require(status == "pending")
+                require(status in ("pending", "exiting"))
                 time.sleep(1)
 
     def identity(self):
@@ -168,6 +163,9 @@ class UKS:
             state = self._shutdown_state(sent=sent)
         return state
 
+    def confirm_absent(self):
+        confirm_absent(self.p, self.job)
+
     def remove(self, uid):
         require(self.uid and self.uid == uid and not self.observed.conflict)
         # Before readiness, only a bound exit can be reconfirmed for deletion.
@@ -191,10 +189,10 @@ class UKS:
             self.confirm_deletion(receipt, state, receipt=True)
             # A terminating or replaced record is not proof of absence.
             while True:
-                raw = self.api(
-                    "get", "pod", self.job, "--ignore-not-found", "-o", "json"
-                )
+                raw = self._pod_bytes()
                 if raw == b"":
+                    with self.observed.validating():
+                        self.confirm_absent()
                     return admitted and state == "succeeded"
                 self.confirm_deletion(raw, state)
                 time.sleep(1)

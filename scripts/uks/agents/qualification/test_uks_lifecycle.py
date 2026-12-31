@@ -38,6 +38,7 @@ class Lifecycle(unittest.TestCase):
         k.job = JOB
         k.expected = manifest(JOB, IMAGE)
         k.api = Mock()
+        k.confirm_absent = Mock(return_value=None)
         return k
 
     def test_terminal_precedes_uid_delete(self):
@@ -52,7 +53,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(calls[2].kwargs["body"]["preconditions"], {"uid": UID})
         self.assertIn(f"/api/v1/namespaces/{NS}/pods/{JOB}", calls[2].args)
 
-    def test_only_empty_bytes_prove_absence(self):
+    def test_only_empty_bytes_request_absence_confirmation(self):
         good = json.dumps(terminal()).encode()
         for raw in (b" ", b"\n", b"\v", b"\f", b"\r\n", b"{"):
             k = self.cluster()

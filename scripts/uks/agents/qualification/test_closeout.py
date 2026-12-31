@@ -51,7 +51,11 @@ class Reporting(unittest.TestCase):
             transport_closed=True,
             proof=dict(uid="p", calls=[f"call_{i:024x}" for i in range(4)]),
             decisions=["CLOSED", "RELEASE"],
-            events=["removing", "removed", "delivered"],
+            image="i",
+            events=(
+                "requested reserved ready attached opening opened sending started completed "
+                "detached checking checked removing removed delivered"
+            ).split(),
         )
         self.log = {
             "withdrawn": True,
@@ -101,7 +105,16 @@ class Reporting(unittest.TestCase):
             (self.delivery, "tree", "other"),
             (self.report, "transport_closed", False),
             (self.report["proof"], "uid", "other"),
+            (self.report, "image", "other"),
             (self.report, "events", ["delivered"]),
+            (
+                self.report,
+                "events",
+                [
+                    "interrupted" if e == "completed" else e
+                    for e in self.report["events"]
+                ],
+            ),
             (self.report, "decisions", ["CLOSED"]),
         ]:
             with self.subTest(field=field):

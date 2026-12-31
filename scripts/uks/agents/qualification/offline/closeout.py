@@ -60,11 +60,16 @@ def verify_delivery(read, receipt, report):
     fields = {"job", "commit", "base", "tree", "check_exit", "browser_checks"}
     require(set(result) == fields)
     require(canonical(result) == canonical({k: report[k] for k in fields}))
-    require(result["job"] == receipt["job"])
+    require(report["job"] == result["job"] == receipt["job"])
+    require(report["image"] == receipt["image"])
     require(report["consent"] is True and report["transport_closed"] is True)
     require(report["proof"]["uid"] == receipt["pod"])
     calls = report["proof"]["calls"]
     require(type(calls) is list and len(calls) == len(set(calls)) == 4)
     require(all(re.fullmatch("call_[0-9a-f]{24}", c) for c in calls))
     require(report["decisions"] == ["CLOSED", "RELEASE"])
-    require(report["events"][-3:] == ["removing", "removed", "delivered"])
+    expected = (
+        "requested reserved ready attached opening opened sending started completed "
+        "detached checking checked removing removed delivered"
+    )
+    require(report["events"] == expected.split())

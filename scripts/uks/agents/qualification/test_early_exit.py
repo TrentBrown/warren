@@ -9,6 +9,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from codex_controller import PROFILE, request
+from delayed_exit_cases import Startup
 from pull_fixtures import PullCase
 from test_startup_readiness import Ordinary
 from test_uks_lifecycle import terminal
@@ -20,7 +21,7 @@ from workspace import Workspace
 LIMITS = {"total": 1, "codex": 1}
 
 
-class PullExit(PullCase):
+class PullExit(Startup, PullCase):
     def setUp(self):
         super().setUp()
         self.turn = self.enterContext(patch("pull_fixtures.run"))

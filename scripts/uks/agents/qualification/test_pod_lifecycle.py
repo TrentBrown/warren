@@ -8,6 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
+from delayed_exit_cases import delayed
 from observations import Observations
 from pull_admission import pull_manifest
 from pull_fixtures import PullCase
@@ -36,6 +37,7 @@ def stages():
     yield "unscheduled", unbound(), "pending"
     yield "starting", starting(), "pending"
     yield "exec", pod(), "ready"
+    yield "exiting", pod() | {"status": delayed()}, "exiting"
     yield "terminal", terminal(), "succeeded"
     yield "old-object", terminal(), "succeeded"
     yield "delete", deleting(), "succeeded"

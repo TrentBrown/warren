@@ -28,6 +28,9 @@ class Ordinary(UKS):
         with patch("uks.profile", return_value={"image": IMAGE}):
             super().__init__(None)
 
+    def confirm_absent(self):
+        assert self.pods.current() is None
+
     def api(self, verb, kind, *args, body=None):
         if verb == "create":
             return self.pods.create(body)

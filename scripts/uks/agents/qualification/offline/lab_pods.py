@@ -22,7 +22,7 @@ class Unscheduled(Observations):
     """The pinned API returns the full unbound Pod even on DELETE."""
 
     def check(self, pod, expected):
-        with self._validating():
+        with self.validating():
             require(isinstance(pod, dict) and pod.get("kind") == "Pod")
             require(same_json(pod.get("spec"), expected["spec"] | DEFAULTS))
             require(

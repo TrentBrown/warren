@@ -41,6 +41,7 @@ class ScriptedWorker(UKS):
         self.guard = Mock()
         self.api = Mock()
         self.stops = 0
+        self.confirm_absent = Mock(return_value=None)
 
     def create(self, job, *, before_send):
         before_send()
