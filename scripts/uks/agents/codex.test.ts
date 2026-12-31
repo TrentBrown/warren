@@ -17,6 +17,7 @@ if (process.platform === "linux") {
 		"qualification/test_release",
 		"qualification/test_observations",
 		"qualification/test_status_contract",
+		"qualification/test_pod_topology",
 		"qualification/test_deletion_receipts",
 		"qualification/test_pod_lifecycle",
 		"qualification/test_status_matrix",

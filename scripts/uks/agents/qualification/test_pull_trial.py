@@ -19,18 +19,6 @@ from workspace import Workspace
 
 
 class PullLifecycle(PullCase):
-    def assert_held(self):
-        journal = self.worker.journal
-        before = dict(journal.read())
-        self.assertEqual(before["phase"], "submitted")
-        self.assertTrue(before["secret_uid"])
-        self.assertEqual(before["secret_uid"], self.owner.uid())
-        self.assertTrue(self.store.get(self.remote.assignment)["reserved"])
-        with self.assertRaises(Refused):
-            journal.release(self.owner, self.owner.uid())
-        self.assertEqual(dict(journal.read()), before)
-        self.assertEqual(before["secret_uid"], self.owner.uid())
-
     def test_failed_stop_keeps_both_identities(self):
         def fail():
             self.worker.journal.move("submitted", "submitted", pod=UID)
@@ -38,7 +26,7 @@ class PullLifecycle(PullCase):
 
         self.worker._stop_and_wait = fail
         self.blocked()
-        self.assert_held()
+        self.assert_pull_release_refused()
         self.assertEqual(self.worker.journal.read()["pod_uid"], UID)
         self.assertIsNotNone(self.pods.current())
 
@@ -103,7 +91,7 @@ class PullLifecycle(PullCase):
 
         self.pods.create = lost
         self.blocked()
-        self.assert_held()
+        self.assert_pull_release_refused()
         with self.assertRaises(Refused):
             self.restart()
         self.assertTrue(self.store.get(self.remote.assignment)["reserved"])
@@ -121,7 +109,7 @@ class PullLifecycle(PullCase):
         self.blocked()
         self.assertTrue(self.worker.observed.conflict)
         self.assertEqual(self.pods.calls, ["create"])
-        self.assert_held()
+        self.assert_pull_release_refused()
 
     def test_injected_reference_after_creation(self):
         self.refuse_receipt({"imagePullSecrets": [{"name": "unexpected"}]})
@@ -204,7 +192,7 @@ class PullLifecycle(PullCase):
     def test_disputed_pod_removal_preserves_secret(self):
         self.pods.delete = lambda _: b'{"kind":"Status","status":"Failure"}'
         self.blocked()
-        self.assert_held()
+        self.assert_pull_release_refused()
         self.assertTrue(self.pods.current())
 
 

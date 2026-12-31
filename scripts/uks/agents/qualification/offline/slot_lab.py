@@ -6,14 +6,13 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
-from codex_controller import PROFILE
 from lab_pods import Absent, Unscheduled
 from lab_requests import request
 from ledger import Ledger
 from pull_admission import DRIVER, OWNER, PULL_NAME, UID, Admission
 from pull_recovery import Cleanup, Journal
 from restricted import IMAGE, Restricted
-from slot_setup import config
+from slot_setup import config, reserve
 from test_uks_profile import JOB
 from wire import Refused, require
 
@@ -60,14 +59,6 @@ class LocalOnly(Restricted):
         self.uid = self.job = self.admission = None
         self.p = config()
         self.guard()
-
-
-def reserve(db, job):
-    db.db.execute(
-        "INSERT INTO sessions(id,project,repo,provider,state) VALUES(?,?,?,'codex','pending')",
-        (job, db.project, db.repo),
-    )
-    db.reserve(job, {"codex": 2, "total": 2}, PROFILE)
 
 
 def recover_before_submit(peer):
@@ -169,9 +160,19 @@ def recover_pending(root, peer, driver, uid):
     require(code == 200)
     driver.observed.deleted(data, driver.expected, uid, "pending", receipt=True)
     Absent(JOB).current()
-    journal.release(peer, driver.secret_uid)
+    # The lab observed the deletion directly. The reopened controller still
+    # lacks a durable Pod UID, so it must refuse release even now.
+    try:
+        journal.release(peer, driver.secret_uid)
+    except Refused:
+        require(journal.read() == row)
+    else:
+        raise RuntimeError("submitted pull released without a removal record")
+    # Only the isolated harness may retire its own verified synthetic Secret.
+    peer.verify(driver.policy, driver.secret_uid)
+    require(peer.delete(driver.policy, driver.secret_uid) == driver.secret_uid)
     require(
-        journal.read()["phase"] == "disputed"
+        journal.read() == row
         and peer.uid() is None
         and db.get(JOB)["reserved"]
         and not db.get(JOB)["result"]

@@ -106,6 +106,15 @@ class PullCase(unittest.TestCase):
         self.assertEqual(row["secret_uid"], self.owner.uid())
         self.assertTrue(self.store.get(self.remote.assignment)["reserved"])
 
+    def assert_pull_release_refused(self):
+        journal = self.worker.journal
+        self.assert_submission_held()
+        before = dict(journal.read())
+        with self.assertRaises(Refused):
+            journal.release(self.owner, before["secret_uid"])
+        self.assertEqual(dict(journal.read()), before)
+        self.assertEqual(self.owner.uid(), before["secret_uid"])
+
     def after_cleanup(self, *_):
         self.assertIsNone(self.owner.uid())
         self.assertIsNone(self.pods.current())

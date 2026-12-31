@@ -6,10 +6,19 @@ import json
 import subprocess as sp
 from pathlib import Path
 
+from codex_controller import PROFILE
 from lab_requests import request
 from pull_admission import DRIVER, NS, OWNER, PULL_NAME
 from restricted import IMAGE
 from wire import require
+
+
+def reserve(db, job):
+    db.db.execute(
+        "INSERT INTO sessions(id,project,repo,provider,state) VALUES(?,?,?,'codex','pending')",
+        (job, db.project, db.repo),
+    )
+    db.reserve(job, {"codex": 2, "total": 2}, PROFILE)
 
 
 def cert(name, user):

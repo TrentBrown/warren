@@ -16,7 +16,7 @@ from owner_fixture import FixtureOwner
 from pull_admission import DRIVER, Admission
 from pull_recovery import Cleanup, Journal
 from restricted import IMAGE
-from slot_lab import reserve
+from slot_setup import reserve
 from test_uks_profile import JOB
 from wire import Refused
 
