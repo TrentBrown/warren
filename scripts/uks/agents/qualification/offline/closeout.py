@@ -34,6 +34,34 @@ def canonical(record):
     ).encode()
 
 
+# These records belong only to the approved one-use scripted exercise. The
+# ordinary profile requires continuous isolation and must never inherit this set.
+SCRIPTED_CHECKS = {
+    "signed_private_image",
+    "node_pull_verified",
+    "restricted_admission",
+    "scripted_fixture_only",
+    "local_node_ingress_accepted",
+    "managed_exec_recording_unverified",
+    "continuous_api_watches_and_sampled_policy",
+}
+
+
+def verify_policy(trace):
+    require(trace["scope"] == "scripted-fixture")
+    require(trace["namespace"] == "warren-qualification")
+    require(trace["ingress"] == "node-local-only" and trace["egress"] == "deny-all")
+    require(trace["exceptions"] == ["local-host"])
+    require(trace["mutation"] is False and trace["execRecording"] == "unverified")
+    require(trace["observed"] == ["created", "absent"])
+    require(type(trace["samples"]) is int and trace["samples"] >= 2)
+    require(re.fullmatch("containerd://[a-f0-9]{64}", trace["container"]))
+    versions = trace["initialVersion"], trace["finalVersion"]
+    require(
+        all(isinstance(v, str) and v for v in versions) and versions[0] != versions[1]
+    )
+
+
 def verify_closed(read, index, receipt):
     """Use the sealed trace after retirement. Admission remains a live-only check."""
     require(type(index) is int and 0 <= index < 3)
@@ -52,25 +80,37 @@ def verify_closed(read, index, receipt):
     require(type(trace["exit"]) is int and trace["exit"] == 0)
     require(trace["secretAbsent"] is True and trace["gaps"] == [])
     require(trace["pull"] == "Pulled")
+    verify_policy(trace)
     return trace["node"]
 
 
 def verify_delivery(read, receipt, report):
     result = read("delivery")
     fields = {"job", "commit", "base", "tree", "check_exit", "browser_checks"}
-    require(set(result) == fields)
-    require(canonical(result) == canonical({k: report[k] for k in fields}))
-    require(report["job"] == result["job"] == receipt["job"])
-    require(report["image"] == receipt["image"])
-    require(report["branch"] == "refs/heads/warren/" + receipt["job"])
-    require(report["consent"] is True and report["transport_closed"] is True)
-    require(report["proof"]["uid"] == receipt["pod"])
-    calls = report["proof"]["calls"]
-    require(type(calls) is list and len(calls) == len(set(calls)) == 4)
-    require(all(re.fullmatch("call_[0-9a-f]{24}", c) for c in calls))
-    require(report["decisions"] == ["CLOSED", "RELEASE"])
-    expected = (
+    require(set(result) == fields and receipt["job"] == result["job"])
+    require(type(result["check_exit"]) is int and result["check_exit"] == 0)
+    require(result["browser_checks"] == ["turn", "independent"])
+    proof = report.get("proof")
+    require(type(proof) is dict)
+    calls = proof.get("calls")
+    require(type(calls) is list and len(calls) == 4)
+    require(all(type(c) is str and re.fullmatch("call_[0-9a-f]{24}", c) for c in calls))
+    require(len(set(calls)) == 4)
+    events = (
         "requested reserved ready attached opening opened sending started completed "
         "detached checking checked removing removed delivered"
     )
-    require(report["events"] == expected.split())
+    # Reconstruct the entire successful remote report from its independent
+    # inputs. Only the four opaque call IDs originate in the proof itself.
+    expected = result | {
+        "branch": "refs/heads/warren/" + receipt["job"],
+        "untrusted_report": "",
+        "image": receipt["image"],
+        "consent": True,
+        "transport_closed": True,
+        "operator_checks": dict.fromkeys(SCRIPTED_CHECKS, True),
+        "proof": {"uid": receipt["pod"], "calls": calls},
+        "decisions": ["CLOSED", "RELEASE"],
+        "events": events.split(),
+    }
+    require(canonical(report) == canonical(expected))

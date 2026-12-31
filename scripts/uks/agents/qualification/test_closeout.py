@@ -1,13 +1,14 @@
 """No cluster, installed services or runtime admission pins are needed."""
 
 import hashlib
+import json
 import sys
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent), str(HERE / "offline")]
+sys.path[:0] = [str(HERE.parent), str(HERE), str(HERE / "offline")]
 from closeout import (
     PROGRESS,
     RESTORED,
@@ -16,14 +17,31 @@ from closeout import (
     verify_completion,
     verify_delivery,
 )
+from qualification_profile import GUARDS
 from wire import Refused
 
 
 class Reporting(unittest.TestCase):
     def setUp(self):
         self.receipt = dict(job="j", pod="p", secret="s", nonce="n", image="i")
+        self.saved = json.loads(
+            (HERE.parents[3] / "docs/uks-codex-qualification-result.json").read_bytes()
+        )
         self.trace = dict(
-            self.receipt,
+            job="j",
+            pod="p",
+            secret="s",
+            image="i",
+            container="containerd://" + "a" * 64,
+            namespace="warren-qualification",
+            initialVersion="1",
+            finalVersion="2",
+            observed=["created", "absent"],
+            exceptions=["local-host"],
+            **{
+                k: self.saved[k]
+                for k in "scope ingress egress execRecording mutation samples".split()
+            },
             node="two",
             lifecycle=["created", "ready", "completed", "absent"],
             exit=0,
@@ -37,16 +55,14 @@ class Reporting(unittest.TestCase):
             nonce="n",
             trace=hashlib.sha256(canonical(self.trace)).hexdigest(),
         )
-        self.delivery = dict(
-            job="j",
-            check_exit=0,
-            browser_checks=["turn", "independent"],
-            base="b",
-            tree="t",
-            commit="c",
-        )
+        self.delivery = {"job": "j"} | {
+            k: self.saved[k]
+            for k in "check_exit browser_checks base tree commit".split()
+        }
         self.report = dict(
             self.delivery,
+            operator_checks=self.saved["operator_checks"].copy(),
+            untrusted_report="",
             consent=True,
             transport_closed=True,
             proof=dict(uid="p", calls=[f"call_{i:024x}" for i in range(4)]),
@@ -93,6 +109,41 @@ class Reporting(unittest.TestCase):
         with self.assertRaises(Refused):
             self.check(*PROGRESS, RESTORED, code=3)
 
+    def test_profile(self):
+        expected = self.saved["operator_checks"]
+        for key in expected:
+            for bad in (False, 1, None, "true", "missing"):
+                with self.subTest(key=key, bad=bad):
+                    checks = expected.copy()
+                    if bad == "missing":
+                        del checks[key]
+                    else:
+                        checks[key] = bad
+                    self.report["operator_checks"] = checks
+                    with self.assertRaises(Refused):
+                        self.check(RESTORED)
+        self.report["operator_checks"] = expected
+        self.check(RESTORED)
+
+    def test_sealed_policy(self):
+        for key, bad in [
+            ("mutation", True),
+            ("ingress", "unknown"),
+            ("samples", 1),
+            ("egress", "allow"),
+            ("scope", "other"),
+            ("finalVersion", "1"),
+            ("observed", ["created"]),
+            ("exceptions", ["unknown"]),
+        ]:
+            with self.subTest(field=key):
+                previous = self.trace[key]
+                self.trace[key] = bad
+                self.closed["trace"] = hashlib.sha256(canonical(self.trace)).hexdigest()
+                with self.assertRaises(Refused):
+                    self.check(RESTORED)
+                self.trace[key] = previous
+
     def test_contradictory_records(self):
         for target, field, bad in [
             (self.log, "withdrawn", 1),
@@ -107,6 +158,18 @@ class Reporting(unittest.TestCase):
             (self.report, "transport_closed", False),
             (self.report["proof"], "uid", "other"),
             (self.report, "image", "other"),
+            (self.report, "untrusted_report", "unexpected"),
+            (
+                self.report,
+                "operator_checks",
+                dict.fromkeys(GUARDS, True),
+            ),
+            (
+                self.report,
+                "operator_checks",
+                self.saved["operator_checks"] | {"extra": True},
+            ),
+            (self.report, "proof", self.report["proof"] | {"extra": True}),
             (self.report, "branch", "refs/heads/warren/another"),
             (self.report, "events", ["delivered"]),
             (
