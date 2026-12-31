@@ -4,6 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 sys.path[:0] = [
@@ -54,6 +55,31 @@ class Contract(unittest.TestCase):
         self.assertTrue(observed.conflict)
         with self.assertRaises(Refused):
             observed.observe(terminal(), expected, UID)
+
+    def test_delayed_terminal_phase(self):
+        expected = manifest(JOB, IMAGE)
+        final = terminal()
+        entry = final["status"]["containerStatuses"][0]
+        entry.update(image=IMAGE, imageID=IMAGE)
+        exiting = final | {"status": final["status"] | {"phase": "Running"}}
+        seen = Observations()
+        self.assertEqual(seen.observe(exiting, expected, UID), "exiting")
+        self.assertIsNone(seen.terminal)
+        self.assertFalse(seen.verified_exit)
+        self.assertEqual(seen.observe(final, expected, UID), "succeeded")
+        for changed in (pod(), terminal(1)):
+            changed["status"]["containerStatuses"][0].update(image=IMAGE, imageID=IMAGE)
+            seen = Observations()
+            seen.observe(exiting, expected, UID)
+            with self.assertRaises(Refused):
+                seen.observe(changed, expected, UID)
+        for bad in (
+            {"ready": True},
+            {"started": True},
+            {"restartCount": 1},
+            {"containerID": ""},
+        ):
+            self.assert_conflict(exiting, {"containerStatuses": [entry | bad]})
 
     def test_unexpected_containers_in_every_phase(self):
         for record in samples():
@@ -151,15 +177,86 @@ class PullRestartHistory(PullCase):
         self.blocked()
         self.assertEqual(self.after_delete.call_count, 1)
         self.assertTrue(self.worker.observed.conflict)
-        self.assertIsNone(self.owner.uid())
-        if hasattr(self.worker, "journal"):
-            self.assertEqual(self.worker.journal.read()["phase"], "disputed")
+        self.assert_submission_held()
 
 
 class OrdinaryRestartHistory(PullRestartHistory):
     def setUp(self):
         super().setUp()
         self.remote.worker = self.worker = Ordinary(self.pods)
+
+
+class TopologyContract(unittest.TestCase):
+    topology: ClassVar[dict[str, str]] = {
+        "topology.kubernetes.io/zone": "alpha-1",
+        "topology.kubernetes.io/region": "alpha",
+    }
+
+    def test_known_node_labels_through_removal(self):
+        expected = manifest(JOB, IMAGE)
+        stream = Observations()
+        with patch("pod_response.NODE_TOPOLOGY", {"node1": self.topology}):
+            for item, state in [(pod(), "ready"), (terminal(), "succeeded")]:
+                item["metadata"]["labels"].update(self.topology)
+                self.assertEqual(stream.observe(item, expected, UID), state)
+            final = deleting()
+            final["metadata"]["labels"].update(self.topology)
+            stream.deleted(final, expected, UID, "succeeded", receipt=True)
+            self.assertFalse(stream.conflict)
+
+    def test_labels_cannot_be_claimed_before_binding(self):
+        expected = manifest(JOB, IMAGE)
+        item = samples()[0]
+        item["metadata"]["labels"].update(self.topology)
+        item["spec"].pop("nodeName")
+        with patch("pod_response.NODE_TOPOLOGY", {"node1": self.topology}):
+            with self.assertRaises(Refused):
+                Observations().created(item, expected, UID)
+            with self.assertRaises(Refused):
+                Observations().observe(item, expected, UID)
+
+    def test_label_provenance(self):
+        expected = manifest(JOB, IMAGE)
+        for name, labels in [
+            ("elsewhere", self.topology),
+            ("node1", {"topology.kubernetes.io/region": "alpha"}),
+            ("node1", self.topology | {"topology.kubernetes.io/zone": "foreign"}),
+            ("node1", self.topology | {"unexpected": "label"}),
+            ("node1", self.topology | {"warren.io/qualification": "other"}),
+        ]:
+            item = pod()
+            item["spec"]["nodeName"] = name
+            item["metadata"]["labels"].update(labels)
+            with (
+                self.subTest(name=name, labels=labels),
+                patch("pod_response.NODE_TOPOLOGY", {"node1": self.topology}),
+                self.assertRaises(Refused),
+            ):
+                Observations().observe(item, expected, UID)
+        item = pod()
+        item["metadata"]["labels"].update(self.topology)
+        with self.assertRaises(Refused):
+            Observations().observe(item, expected, UID)
+
+    def test_preflight_requires_exact_pins(self):
+        from pod_response import verify_node_topology
+
+        with patch("pod_response.NODE_TOPOLOGY", {"node1": self.topology}):
+            verify_node_topology(
+                {
+                    "metadata": {
+                        "name": "node1",
+                        "labels": self.topology | {"additional": "ok"},
+                    }
+                }
+            )
+            for node, labels in [
+                ("node2", self.topology),
+                ("node1", {}),
+                ("node1", self.topology | {"topology.kubernetes.io/region": "changed"}),
+            ]:
+                with self.assertRaises(Refused):
+                    verify_node_topology({"metadata": {"name": node, "labels": labels}})
 
 
 if __name__ == "__main__":

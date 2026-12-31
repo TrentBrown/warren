@@ -165,7 +165,7 @@ class PullCreation(PullCase):
         self.pods.create = impossible
         self.blocked()
         self.assertEqual(self.pods.calls, ["create"])
-        self.assertIsNone(self.owner.uid())
+        self.assert_submission_held()
         self.assertTrue(self.worker.observed.conflict)
 
 

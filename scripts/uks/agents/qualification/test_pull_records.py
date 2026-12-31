@@ -30,7 +30,7 @@ class PullRecords(PullCase):
         self.blocked()
         self.assertTrue(self.worker.observed.conflict)
         self.assertEqual(self.pods.calls, ["create"])
-        self.assertIsNone(self.owner.uid())
+        self.assert_submission_held()
 
     def test_create_annotation(self):
         self.bad_create({"annotations": {"other": "x"}})
@@ -57,7 +57,7 @@ class PullRecords(PullCase):
         self.blocked()
         self.assertTrue(self.worker.observed.conflict)
         self.assertEqual(self.pods.calls, ["create", "check", "stop"])
-        self.assertIsNone(self.owner.uid())
+        self.assert_submission_held()
         self.assertIsNotNone(current())
 
     def bad_status(self, details):
@@ -72,7 +72,7 @@ class PullRecords(PullCase):
         self.blocked()
         self.assertTrue(self.worker.observed.conflict)
         self.assertIsNone(self.pods.current())
-        self.assertIsNone(self.owner.uid())
+        self.assert_submission_held()
 
     def test_foreign_status_no_uid(self):
         self.bad_status({"kind": "pods", "name": "other"})
@@ -96,7 +96,6 @@ class PullRecords(PullCase):
                 conditions=[{"type": "ContainersReady", "status": "True"}]
             )
         )
-        self.assertEqual(self.worker.journal.read()["phase"], "disputed")
 
     def test_future_terminal_generation(self):
         read = self.pods.read
@@ -113,8 +112,7 @@ class PullRecords(PullCase):
         self.blocked()
         self.assertTrue(self.worker.observed.conflict)
         self.assertEqual(self.pods.calls, ["create", "check", "stop"])
-        self.assertIsNone(self.owner.uid())
-        self.assertEqual(self.worker.journal.read()["phase"], "disputed")
+        self.assert_submission_held()
 
     def test_delete_old_restart(self):
         self.bad_delete(

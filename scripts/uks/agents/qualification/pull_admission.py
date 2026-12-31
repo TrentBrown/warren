@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+from pod_response import check_pod_labels
 from qualification_profile import ENTRY, NS, manifest, same_json
 from wire import Refused, require
 
@@ -89,7 +90,13 @@ class Admission:
             require(
                 meta["uid"] == uid and meta["name"] == name and meta["namespace"] == NS
             )
-            require(meta["labels"] == {"warren.io/qualification": self.job})
+            expected = {"warren.io/qualification": self.job}
+            if secret:
+                require(meta["labels"] == expected)
+            else:
+                spec = request["oldObject"].get("spec", {})
+                require(isinstance(spec, dict))
+                check_pod_labels(meta["labels"], expected, spec.get("nodeName"))
             require(request["options"]["preconditions"] == {"uid": uid})
             return
         require(request["operation"] == "CREATE" and uid is None)

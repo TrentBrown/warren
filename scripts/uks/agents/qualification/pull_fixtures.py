@@ -96,6 +96,16 @@ class PullCase(unittest.TestCase):
             self.remote = Remote(None)
         self.confirm = Mock(side_effect=self.after_cleanup)
 
+    def assert_submission_held(self):
+        if not hasattr(self.worker, "journal"):
+            self.assertIsNone(self.owner.uid())
+            return
+        row = self.worker.journal.read()
+        self.assertEqual(row["phase"], "submitted")
+        self.assertTrue(row["secret_uid"])
+        self.assertEqual(row["secret_uid"], self.owner.uid())
+        self.assertTrue(self.store.get(self.remote.assignment)["reserved"])
+
     def after_cleanup(self, *_):
         self.assertIsNone(self.owner.uid())
         self.assertIsNone(self.pods.current())

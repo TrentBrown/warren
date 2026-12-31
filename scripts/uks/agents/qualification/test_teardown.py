@@ -120,8 +120,7 @@ class PullDeletion(PullCase):
         self.assertEqual(self.read_after_delete, 0)
         self.assertEqual(self.pods.calls, ["create", "check", "stop", "delete"])
         self.assertIsNone(self.pods.current())
-        self.assertIsNone(self.owner.uid())
-        self.assertEqual(self.worker.journal.read()["phase"], "disputed")
+        self.assert_submission_held()
 
     def test_recovered_pull_worker_stops_and_releases(self):
         read = self.pods.read

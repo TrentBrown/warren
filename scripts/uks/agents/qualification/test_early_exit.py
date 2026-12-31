@@ -70,7 +70,8 @@ class PullExit(PullCase):
     def no_work(self):
         self.turn.assert_not_called()
         self.confirm.assert_not_called()
-        self.assertIsNone(self.owner.uid())
+        if not self.store.get(self.remote.assignment)["reserved"]:
+            self.assertIsNone(self.owner.uid())
         row = self.store.get(self.remote.assignment)
         self.assertIsNone(row["result"])
         self.assertFalse(Workspace(row).git("for-each-ref", "refs/heads/warren/"))
@@ -102,8 +103,8 @@ class PullExit(PullCase):
         self.assertEqual(
             self.pods.calls, ["create", "delete"] if deleted else ["create"]
         )
-        if hasattr(self.worker, "journal"):
-            self.assertEqual(self.worker.journal.read()["phase"], "disputed")
+
+        self.assert_submission_held()
         other = request(self.store, "next-attempt", self.base)
         with self.assertRaisesRegex(Refused, "Capacity unavailable"):
             self.store.reserve(other, LIMITS, PROFILE)

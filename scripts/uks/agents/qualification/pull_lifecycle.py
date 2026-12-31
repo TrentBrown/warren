@@ -67,7 +67,9 @@ class PullLifecycle(UKS):
         except BaseException:
             if self.secret_uid:
                 self.closing = True
-                self.release()
+                # A lost create reply is indistinguishable from a running Pod.
+                if self.journal.read()["phase"] == "ready":
+                    self.release()
             raise
 
     def _guarded_state(self):
@@ -80,9 +82,12 @@ class PullLifecycle(UKS):
     def remove(self, uid):
         require(not self.closing and uid and uid == self.uid)
         try:
+            row = self.journal.read()
+            require(row["phase"] == "submitted" and row["pod_uid"] in (None, uid))
+            require(row["secret_uid"] == self.secret_uid)
             clean = super().remove(uid)
             self.journal.move("submitted", "removed", pod=uid)
+            self.release()
             return clean
         finally:
             self.closing = True
-            self.release()

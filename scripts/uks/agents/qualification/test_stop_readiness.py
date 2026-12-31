@@ -153,7 +153,7 @@ class PullShutdown(PullCase):
         self.during_shutdown("ready", "pending", "ready", "drift")
         self.blocked()
         self.assertEqual(self.pods.calls, ["create", "check"])
-        self.assertEqual(self.worker.journal.read()["phase"], "disputed")
+        self.assert_submission_held()
 
     def test_lost_stop_response(self):
         self.during_shutdown("ready", "pending")

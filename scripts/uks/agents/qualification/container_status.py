@@ -101,6 +101,15 @@ def classify(status, *, assigned, generation):
     if phase in ("Succeeded", "Failed"):
         require(kind == "terminated" and not entry["ready"])
         return terminal_result(status, signals, evidence)
+    if phase == "Running" and kind == "terminated":
+        # Kubelet can delay the phase transition until resource teardown.
+        # This permits waiting only. A matching final phase is still required.
+        require(not entry["ready"] and entry.get("started", False) is False)
+        require(
+            entry.get("containerID") and entry.get("imageID") and entry.get("image")
+        )
+        terminal_result(status, signals, evidence)
+        return "exiting"
     require(kind == "running" and phase in ("Pending", "Running"))
     if not entry["ready"]:
         return "pending"

@@ -151,7 +151,7 @@ class UKS:
             return state
         sent = False
         while state not in ("succeeded", "failed"):
-            require(state in ("ready", "pending"))
+            require(state in ("ready", "pending", "exiting"))
             if state == "ready" and not sent:
                 sp.run(
                     self._command_args("stop", self.uid),

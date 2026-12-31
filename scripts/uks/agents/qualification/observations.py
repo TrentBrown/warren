@@ -102,6 +102,7 @@ class Observations:
             require(last.executor is None or last.executor == current.executor)
             require(last.deletion is None or last.deletion == current.deletion)
             require(last.terminal is None or last.terminal == current.terminal)
+            require(last.exit_detail is None or last.exit_detail == current.exit_detail)
             require(last.phase != "Running" or current.phase != "Pending")
         self._last = current
         return current.result

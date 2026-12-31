@@ -59,10 +59,12 @@ class Journal:
     def release(self, owner, uid):
         row = self.read()
         require(row["secret_uid"] == uid and uid and re.fullmatch(UID, uid))
-        # Always retire known access, even for a disputed Pod. Only safe
-        # endpoints can result in a restartable proof of cleanup.
+        # Preserve the original identities until the Pod is proven absent.
         stage = row["phase"]
-        require(stage in ("ready", "submitted", "removed"))
+        require(
+            (stage == "ready" and row["pod_uid"] is None)
+            or (stage == "removed" and re.fullmatch(UID, row["pod_uid"] or ""))
+        )
         self.move(stage, "deleting")
         try:
             owner.verify(self.policy, uid)
@@ -70,7 +72,7 @@ class Journal:
             require(receipt == uid and owner.uid() is None)
         except OSError:
             raise Refused("Pull cleanup unconfirmed") from None
-        self.move("deleting", "disputed" if stage == "submitted" else "closed")
+        self.move("deleting", "closed")
 
 
 class Cleanup:

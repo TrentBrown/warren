@@ -122,7 +122,7 @@ class PullStartup(PullCase):
         self.turn.assert_not_called()
         self.assertTrue(self.worker.observed.conflict)
         self.assertEqual(self.pods.calls, ["create"])
-        self.assertIsNone(self.owner.uid())
+        self.assert_submission_held()
 
     def test_never_ready(self):
         self.samples("pending")
@@ -130,7 +130,7 @@ class PullStartup(PullCase):
         self.blocked()
         self.turn.assert_not_called()
         self.assertEqual(self.pods.calls, ["create"])
-        self.assertIsNone(self.owner.uid())
+        self.assert_submission_held()
 
     def failed_after_binding(self, error, *actions):
         with self.assertRaises(error):

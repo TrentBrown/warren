@@ -37,6 +37,7 @@ class PodObservation:
     terminal: str | None
     deletion: tuple | None
     result: str
+    exit_detail: str | None = None
 
 
 def deletion_time(stamp):
@@ -55,7 +56,30 @@ def deletion_time(stamp):
     return stamp  # Keep exact deletion evidence across subsequent reads.
 
 
-def check_metadata(meta, expected, uid, deleting):
+# Only a private operator release supplies verified per-node values.
+NODE_TOPOLOGY = {}
+TOPOLOGY_KEYS = ("topology.kubernetes.io/region", "topology.kubernetes.io/zone")
+
+
+def verify_node_topology(node):
+    m = node["metadata"]
+    require(m["name"] in NODE_TOPOLOGY)
+    pin = NODE_TOPOLOGY[m["name"]]
+    require(set(pin) == set(TOPOLOGY_KEYS))
+    require(all(isinstance(pin[k], str) and pin[k] for k in TOPOLOGY_KEYS))
+    require(all(m["labels"].get(k) == pin[k] for k in TOPOLOGY_KEYS))
+
+
+def check_pod_labels(labels, expected, node):
+    if same_json(labels, expected):
+        return
+    require(isinstance(node, str) and node in NODE_TOPOLOGY)
+    pin = NODE_TOPOLOGY[node]
+    require(set(pin) == set(TOPOLOGY_KEYS) and not set(expected).intersection(pin))
+    require(same_json(labels, expected | pin))
+
+
+def check_metadata(meta, expected, uid, deleting, node=None):
     # The two manifests differ only in the spec. The API may supply the
     # same bookkeeping fields on either one.
     allowed = {
@@ -69,8 +93,10 @@ def check_metadata(meta, expected, uid, deleting):
         allowed.update(("deletionTimestamp", "deletionGracePeriodSeconds"))
     require(isinstance(meta, dict) and set(meta) <= set(expected) | allowed)
     require(
-        meta["uid"] == uid and all(same_json(meta[k], v) for k, v in expected.items())
+        meta["uid"] == uid
+        and all(same_json(meta[k], v) for k, v in expected.items() if k != "labels")
     )
+    check_pod_labels(meta["labels"], expected["labels"], node)
     generation = meta["generation"]
     require(type(generation) is int)
     if "deletionTimestamp" not in meta:
@@ -121,8 +147,8 @@ def inspect_pod(pod, expected, uid, *, creating=False, deleting=False):
         require(set(pod) == {"apiVersion", "kind", "metadata", "spec", "status"})
         require(pod["kind"] == "Pod" and pod["apiVersion"] == "v1")
         metadata = pod["metadata"]
-        deletion = check_metadata(metadata, expected["metadata"], uid, deleting)
         node = check_spec(pod["spec"], expected["spec"], creating)
+        deletion = check_metadata(metadata, expected["metadata"], uid, deleting, node)
         status = pod["status"]
         result = classify(
             status, assigned=node is not None, generation=metadata["generation"]
@@ -135,7 +161,17 @@ def inspect_pod(pod, expected, uid, *, creating=False, deleting=False):
                 [status["phase"], status.get("reason"), exit_info], sort_keys=True
             )
         return PodObservation(
-            node, status["phase"], executor, terminal, deletion, result
+            node,
+            status["phase"],
+            executor,
+            terminal,
+            deletion,
+            result,
+            json.dumps(
+                status["containerStatuses"][0]["state"]["terminated"], sort_keys=True
+            )
+            if result in ("succeeded", "failed", "exiting")
+            else None,
         )
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
         raise Refused("Malformed Pod response") from None

@@ -19,6 +19,29 @@ from workspace import Workspace
 
 
 class PullLifecycle(PullCase):
+    def assert_held(self):
+        journal = self.worker.journal
+        before = dict(journal.read())
+        self.assertEqual(before["phase"], "submitted")
+        self.assertTrue(before["secret_uid"])
+        self.assertEqual(before["secret_uid"], self.owner.uid())
+        self.assertTrue(self.store.get(self.remote.assignment)["reserved"])
+        with self.assertRaises(Refused):
+            journal.release(self.owner, self.owner.uid())
+        self.assertEqual(dict(journal.read()), before)
+        self.assertEqual(before["secret_uid"], self.owner.uid())
+
+    def test_failed_stop_keeps_both_identities(self):
+        def fail():
+            self.worker.journal.move("submitted", "submitted", pod=UID)
+            raise Refused()
+
+        self.worker._stop_and_wait = fail
+        self.blocked()
+        self.assert_held()
+        self.assertEqual(self.worker.journal.read()["pod_uid"], UID)
+        self.assertIsNotNone(self.pods.current())
+
     def test_checked_git_result_after_both_removals(self):
         result = self.exercise()
         self.assertEqual(result["events"][-2:], ["removed", "delivered"])
@@ -71,7 +94,7 @@ class PullLifecycle(PullCase):
         self.assertTrue(self.owner.uid())
         self.assertFalse(self.pods.calls)
 
-    def test_lost_pod_response_retires_only_known_secret(self):
+    def test_lost_pod_response_preserves_recovery_evidence(self):
         create = self.pods.create
 
         def lost(body):
@@ -80,10 +103,10 @@ class PullLifecycle(PullCase):
 
         self.pods.create = lost
         self.blocked()
+        self.assert_held()
         with self.assertRaises(Refused):
             self.restart()
         self.assertTrue(self.store.get(self.remote.assignment)["reserved"])
-        self.assertIsNone(self.owner.uid())
         self.assertEqual(self.pods.calls, ["create"])
 
     def refuse_receipt(self, change):
@@ -98,7 +121,7 @@ class PullLifecycle(PullCase):
         self.blocked()
         self.assertTrue(self.worker.observed.conflict)
         self.assertEqual(self.pods.calls, ["create"])
-        self.assertIsNone(self.owner.uid())
+        self.assert_held()
 
     def test_injected_reference_after_creation(self):
         self.refuse_receipt({"imagePullSecrets": [{"name": "unexpected"}]})
@@ -178,10 +201,10 @@ class PullLifecycle(PullCase):
         self.assertTrue(self.owner.uid())
         self.assertIsNone(self.pods.current())
 
-    def test_disputed_pod_removal_still_cleans_up_secret(self):
+    def test_disputed_pod_removal_preserves_secret(self):
         self.pods.delete = lambda _: b'{"kind":"Status","status":"Failure"}'
         self.blocked()
-        self.assertIsNone(self.owner.uid())
+        self.assert_held()
         self.assertTrue(self.pods.current())
 
 

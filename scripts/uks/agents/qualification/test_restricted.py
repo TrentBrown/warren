@@ -97,8 +97,7 @@ class TestAdapter(PullCase):
         self.assertEqual(stopped_reads, 2)
         self.assertEqual(self.pods.calls, ["create", "check", "stop"])
         self.assertIsNotNone(self.pods.current())
-        self.assertIsNone(self.owner.uid())
-        self.assertEqual(self.worker.journal.read()["phase"], "disputed")
+        self.assert_submission_held()
 
     def test_missing_qualification_preflight(self):
         self.remote.verify_reader = lambda: None

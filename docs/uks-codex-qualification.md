@@ -113,3 +113,7 @@ If the run fails, stop launching work and inspect the private ledger using the [
 If the independent check fails before approval and this same run verifies and records removal, the operator closes the assignment as failed or cancelled and releases its slot. The account check remains pending. No result is published. This does not authorize automatic crash recovery or a retry.
 
 Retain uncertain reservations for operator reconciliation. Never adopt or delete a worker by name alone. Resolve outstanding account checks and incomplete deletion through the controller recovery contract. A lost write or interrupted turn must never be retried automatically. A crash during publication can leave a branch without a complete ledger result. Preserve that branch and compare Git and ledger evidence manually. Never republish or overwrite it. Use a new assignment for another attempt.
+
+## Evidence from the supervised exercise
+
+See the [scripted UKS result](uks-codex-qualification-result.md) for the verified assignment, fixture-specific network exception and separate offline checks. The one-use deployment is retired. Its exception cannot be used to set the continuous isolation flag in the ordinary profile.
