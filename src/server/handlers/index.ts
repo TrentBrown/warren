@@ -52,11 +52,17 @@ export { defaultSpawn };
 /* Body / param parsing                                                     */
 /* ----------------------------------------------------------------------- */
 
+function isAssignmentBody(value: unknown) {
+	return (
+		typeof value === "object" && value !== null && ("assignment" in value || "digest" in value)
+	);
+}
+
 export async function readJsonBody(
 	ctx: RouteContext,
 	strict = false,
 ): Promise<Record<string, unknown>> {
-	const parsed = await readJsonBodyOrEmpty(ctx, strict);
+	const parsed = await readJsonBodyOrEmpty(ctx, strict ? "dispatch" : false);
 	if (parsed === null) {
 		throw new ValidationError("request body is empty; expected a JSON object");
 	}
@@ -65,13 +71,15 @@ export async function readJsonBody(
 
 export async function readJsonBodyOrEmpty(
 	ctx: RouteContext,
-	strict = false,
+	strict: boolean | "dispatch" = false,
 ): Promise<Record<string, unknown> | null> {
 	const raw = await ctx.request.text();
 	if (raw.length === 0) return null;
 	let parsed: unknown;
 	try {
-		parsed = strict ? inputJson(raw) : JSON.parse(raw);
+		parsed = JSON.parse(raw);
+		if (strict === true || (strict === "dispatch" && isAssignmentBody(parsed)))
+			parsed = inputJson(raw);
 	} catch (err) {
 		if (strict) throw new ValidationError("Invalid assignment request");
 		throw new ValidationError(

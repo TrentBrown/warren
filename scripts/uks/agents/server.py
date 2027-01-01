@@ -1,6 +1,7 @@
 """Project-bound Warren MCP. Only the separate operator program can run a Pod."""
 
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -89,6 +90,12 @@ def handle(ledger, msg):
         return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
 
 
+def finite(value):
+    number = float(value)
+    require(math.isfinite(number))
+    return number
+
+
 def unique(items):
     data = dict(items)
     require(len(data) == len(items))
@@ -100,7 +107,12 @@ def serve(ledger, dispatch=handle):
         ident = None
         try:
             require(len(line) < 262144)
-            msg = json.loads(line, object_pairs_hook=unique)
+            msg = json.loads(
+                line,
+                object_pairs_hook=unique,
+                parse_float=finite,
+                parse_constant=finite,
+            )
             require(type(msg) is dict and msg.get("jsonrpc") == "2.0")
             if "id" not in msg:
                 continue

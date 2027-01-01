@@ -3,7 +3,9 @@ import {
 	assignmentProfile,
 	validateObservation,
 } from "../../../src/runtime/remote/assignment-link.ts";
+import { readJsonBody } from "../../../src/server/handlers/index.ts";
 import { bootstrapOperatorToken } from "../../../src/server/main/token-bootstrap.ts";
+import type { RouteContext } from "../../../src/server/types.ts";
 
 test("a Codex assignment never mints or logs a first-boot token", () => {
 	const entries: object[] = [];
@@ -68,4 +70,15 @@ test("rejects ambiguous status and profile inputs", () => {
 	]) {
 		expect(() => validateObservation(p, { ...ok, ...change })).toThrow();
 	}
+});
+
+test("assignment configuration preserves large local prompts", async () => {
+	const prompt = "a".repeat(66 * 1024);
+	const request = new Request("http://localhost/runs", {
+		method: "POST",
+		body: JSON.stringify({ prompt, placement: "local" }),
+	});
+	expect((await readJsonBody({ request } as RouteContext, true)).prompt).toHaveLength(
+		prompt.length,
+	);
 });

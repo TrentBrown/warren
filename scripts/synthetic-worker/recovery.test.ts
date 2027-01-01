@@ -7,7 +7,7 @@ import { FakeProvider } from "../../src/runtime/fake/fake-provider.ts";
 import { RemoteWorker } from "../../src/runtime/remote/controller.ts";
 import { workerStatus } from "../../src/runtime/remote/history.ts";
 import { bootBridges } from "../../src/server/bridges.ts";
-import { startRemote } from "../../src/server/main/remote-worker.ts";
+import { bootRemote, startRemote } from "../../src/server/main/remote-worker.ts";
 import { ExternalApi, testConfig, values } from "./test/external.ts";
 
 async function setup() {
@@ -202,25 +202,43 @@ test("requires an observed running pod before granting a push", async () => {
 	expect((await f.repos.runs.require(row.id)).agentEndedAt).toBeNull();
 });
 
-test("a missing worker profile invalidates stale measurements on restart", async () => {
-	await using f = await setup();
-	const { worker, row } = await f.start();
-	await worker.tick();
-	const warnings: string[] = [];
-	await startRemote(
-		undefined,
-		f.repos,
-		f.broker,
-		{ warn: (_, message) => warnings.push(message) },
-		f.stream,
-	);
-	expect(warnings).toHaveLength(1);
-	expect(await workerStatus(row.id, f.repos)).toMatchObject({
-		workerPhase: "restore matching worker profile",
-		workerUsage: null,
+for (const other of [false, true])
+	test(`a missing worker profile invalidates stale measurements on restart (Codex ${other})`, async () => {
+		await using f = await setup();
+		const { worker, row } = await f.start();
+		await worker.tick();
+		const warnings: string[] = [];
+		if (other) {
+			const assignment = {
+				runId: "run_0123456789ab",
+				base: "a".repeat(40),
+				job: `agent-${"2".repeat(32)}`,
+				digest: "c".repeat(64),
+				socket: "/unused",
+			};
+			const active = await bootRemote(
+				{ assignment, worker: undefined },
+				f.repos,
+				f.broker,
+				{ warn: (_, message) => warnings.push(message) },
+				f.stream,
+			);
+			await active?.stop();
+		} else
+			await startRemote(
+				undefined,
+				f.repos,
+				f.broker,
+				{ warn: (_, message) => warnings.push(message) },
+				f.stream,
+			);
+		expect(warnings).toHaveLength(1);
+		expect(await workerStatus(row.id, f.repos)).toMatchObject({
+			workerPhase: "restore matching worker profile",
+			workerUsage: null,
+		});
+		expect(f.api.removed).toBe(0);
 	});
-	expect(f.api.removed).toBe(0);
-});
 
 for (const commitsAheadBase of [undefined, "other"]) {
 	test(`does not accept a clean push as success against ${commitsAheadBase}`, async () => {

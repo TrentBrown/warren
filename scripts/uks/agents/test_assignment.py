@@ -72,6 +72,10 @@ class Suite(Project):
         self.assertEqual(self.store.get(host.job)["state"], "failed")
         self.assertEqual(self.worker.stops, 1)
 
+        # Refuse on the first frame. A later command must never decide this test.
+        self.assertTrue(self.native.started)
+        self.assertFalse(hasattr(self.native, "reported"))
+
     def test_wrong_start(self):
         self.native.start_id = "different"
         self.assert_refused_turn()

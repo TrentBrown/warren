@@ -121,7 +121,10 @@ def handle(client, msg):
     try:
         params = msg["params"]
         require(set(params) <= {"name", "arguments", "_meta"})
-        require(type(params.get("_meta", {})) is dict)
+        meta = params.get("_meta", {})
+        require(type(meta) is dict)
+        if "progressToken" in meta:
+            require(type(meta["progressToken"]) in (str, int, float))
         result = client.call(params["name"], params.get("arguments", {}))
         return {"content": [{"type": "text", "text": json.dumps(result)}]}
     except (

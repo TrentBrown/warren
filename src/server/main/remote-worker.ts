@@ -42,6 +42,10 @@ export async function bootRemote(
 		await history.record("worker.phase", { phase });
 		return;
 	}
+	if (assignment && pending && !assignment.matches(pending)) {
+		await startRemote(undefined, repos, broker, logger, stream);
+		return;
+	}
 	if (assignment) {
 		const { stop } = watchAssignment(assignment);
 		return { services: { assignment }, stop };

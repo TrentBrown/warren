@@ -102,9 +102,10 @@ async function cancelRemote(deps: ServerDeps, id: string, operator?: boolean) {
 export function cancelRunHandler(deps: ServerDeps): RouteHandler {
 	return async (ctx) => {
 		const id = requireParam(ctx, "id");
-		const body = await readJsonBodyOrEmpty(ctx, !!deps.assignment);
+		const remote = (await deps.repos.runs.require(id)).workerId === REMOTE_WORKER;
+		const body = await readJsonBodyOrEmpty(ctx, remote && !!deps.assignment);
 		const reason = body !== null ? optionalString(body, "reason") : undefined;
-		if ((await deps.repos.runs.require(id)).workerId === REMOTE_WORKER) {
+		if (remote) {
 			if (
 				deps.assignment &&
 				body &&
