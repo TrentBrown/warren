@@ -49,11 +49,12 @@ class Contract(unittest.TestCase):
             link = Link(stream, "pod", lambda: None)
 
             def exchange(method, result, event, **fields):
+                notices = event if isinstance(event, list) else [event] if event else []
+
                 def write(_, data):
                     request = json.loads(bytes(data))
-                    records = [dict(id=request["id"], result=result)]
-                    if event:
-                        records.insert(0 if early else 1, event)
+                    response = {"id": request["id"], "result": result}
+                    records = [*notices, response] if early else [response, *notices]
                     for record in records:
                         stream.buffer.extend(json.dumps(record).encode() + b"\n")
                     return len(data)
@@ -66,10 +67,10 @@ class Contract(unittest.TestCase):
                             params=dict(environments=[WORKER], **fields),
                         )
                     )
-                if event and (not early or method == "turn/start"):
+                for _ in notices:
                     if method == "turn/start":
                         link.read()
-                    else:
+                    elif not early:
                         stream.idle_notice()
 
             exchange("thread/start", reply, start, cwd=ROOT)
@@ -124,6 +125,48 @@ class Contract(unittest.TestCase):
                     self.assertRaises(Refused),
                 ):
                     self.exercise(early=early, turn=status(invalid))
+
+    def test_prompt_precedes_output_across_reply(self):
+        def started(item, stamp):
+            return notice(
+                "item/started", threadId="t", turnId="job", item=item, startedAtMs=stamp
+            )
+
+        def completed(item, stamp):
+            return notice(
+                "item/completed",
+                threadId="t",
+                turnId="job",
+                item=item,
+                completedAtMs=stamp,
+            )
+
+        prompt = user([TEXT])
+        first = {"type": "agentMessage", "id": "a", "text": "answer"}
+        second = {"type": "plan", "id": "b", "text": "plan"}
+        prefix = [started(prompt, 8000), completed(prompt, 9000)]
+        for early in (True, False):
+            for stamp in (6000, 8999):
+                with self.subTest(early=early, stamp=stamp), self.assertRaises(Refused):
+                    self.exercise(
+                        early=early,
+                        turn=[
+                            *prefix,
+                            started(first, stamp),
+                            completed(first, stamp + 1000),
+                        ],
+                    )
+            # Equal millisecond boundaries and overlapping items are valid.
+            self.exercise(
+                early=early,
+                turn=[
+                    *prefix,
+                    started(first, 9000),
+                    started(second, 9001),
+                    completed(second, 9002),
+                    completed(first, 9003),
+                ],
+            )
 
     def test_echo_across_reply(self):
         for early in (True, False):

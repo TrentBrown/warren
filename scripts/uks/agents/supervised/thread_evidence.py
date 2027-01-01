@@ -61,6 +61,7 @@ class ThreadEvidence:
         self.started = False
         self.turn_times = {}
         self.item_times = {}
+        self.prompt_end_ms = None
         self.in_turn = False
         self.active = False
 
@@ -134,8 +135,15 @@ class ThreadEvidence:
             timing(record, start, "startedAtMs", "completedAtMs")
             bind_times(known, record, "startedAtMs", "completedAtMs")
         if start:
+            # Only the prompt is a prerequisite for every output. Tool calls
+            # can overlap and finish in a different order from their starts.
+            if self.prompt_end_ms is not None:
+                require(known["startedAtMs"] >= self.prompt_end_ms)
             self.item_times[key] = known
         else:
+            if item.get("type") == "userMessage":
+                require(self.prompt_end_ms is None)
+                self.prompt_end_ms = known["completedAtMs"]
             del self.item_times[key]
 
     def notice(self, method, fields):

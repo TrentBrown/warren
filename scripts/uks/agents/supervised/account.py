@@ -23,11 +23,12 @@ def check_limits(snapshot):
 
 
 def identity(rpc):
-    account = rpc.ask("account/read", refreshToken=False)["account"]
-    require(account["type"] == "chatgpt")
-    require(account["planType"] in PLANS)
-    require(text(account["email"], 320) and account["email"].isprintable())
-    return account["email"], account["planType"]
+    account = rpc.ask("account/read", refreshToken=False).get("account")
+    require(type(account) is dict and account.get("type") == "chatgpt")
+    require(account.get("planType") in PLANS)
+    email = text(account.get("email"), 320)
+    require(email and email.isprintable() and email == email.strip())
+    return email, account["planType"]
 
 
 def capacity(rpc):
