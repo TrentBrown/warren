@@ -71,9 +71,8 @@ class Frames:
         pos = self.buffer.index(10)
         require(0 < pos < FRAME)
         obj = read_json(bytes(self.buffer[:pos]).decode("utf-8"))
-        # Python's decoder accepts NaN, Infinity and overflowing exponents.
-        # Require every nested value to survive strict JSON serialization.
-        json.dumps(obj, allow_nan=False)
+        # ASCII escapes would hide lone surrogates, even in nested keys.
+        json.dumps(obj, ensure_ascii=False, allow_nan=False).encode("utf-8")
         del self.buffer[: pos + 1]
         require(type(obj) is dict and "error" not in obj)
         if "id" in obj:

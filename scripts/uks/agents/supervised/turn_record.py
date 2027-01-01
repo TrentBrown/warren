@@ -2,6 +2,8 @@
 
 from wire import require
 
+from .payload import changes, item_body, item_identity, plan
+
 
 def turn_record(record, *, completed):
     require(type(record) is dict and record.get("error") is None)
@@ -49,19 +51,9 @@ def item_shape(item, start, prompt=None):
         require(item.get("status") in allowed)
     else:
         require(item.get("status") is None)
-    if kind == "commandExecution":
-        require(type(item.get("command")) is str and type(item.get("cwd")) is str)
-        require(type(item.get("commandActions")) is list)
-        code = item.get("exitCode")
-        require(code is None or (not start and type(code) is int))
-    elif kind in ("agentMessage", "plan"):
-        require(type(item.get("text")) is str)
-    elif kind == "userMessage":
+    item_body(item, start)
+    if kind == "userMessage":
         require(message_text(item.get("content")) == prompt)
-    elif kind == "fileChange":
-        require(type(item.get("changes")) is list)
-    else:
-        require(kind in ("reasoning", "contextCompaction"))
     return item["id"], kind
 
 
@@ -105,9 +97,9 @@ class TurnEvents:
             if start:
                 require(key not in self.seen)
                 self.seen.add(key)
-                self.active[key] = kind
+                self.active[key] = item_identity(item)
             else:
-                require(self.active.pop(key, None) == kind)
+                require(self.active.pop(key, None) == item_identity(item))
                 if kind == "userMessage":
                     self.user_done = True
                 elif kind == "agentMessage":
@@ -117,15 +109,18 @@ class TurnEvents:
         elif method == "turn/diff/updated":
             require(type(params.get("diff")) is str)
         elif method == "turn/plan/updated":
-            require(type(params.get("plan")) is list)
+            plan(params)
         elif method.startswith("turn/"):
             require(method == "turn/started")
 
     def delta(self, method, params):
         require(method in DELTAS)
-        require(self.active.get(params.get("itemId")) == DELTAS[method])
+        key = params.get("itemId")
+        require(type(key) is str and key in self.active)
+        require(self.active[key][0] == DELTAS[method])
         if method.endswith("patchUpdated"):
-            require(type(params.get("changes")) is list)
+            changes(params.get("changes"))
+            self.active[key] = ("fileChange", params["changes"])
         elif not method.endswith("summaryPartAdded"):
             require(type(params.get("delta")) is str)
         if DELTAS[method] == "reasoning":

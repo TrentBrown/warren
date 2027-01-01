@@ -59,15 +59,15 @@ from contextlib import closing
 store = Ledger(private / "state", "fixture", private / "repo")
 with closing(store.db), supervise(store, root / "active", operator) as trial:
     with private_service(root / "active"):
-        if not trial.host.accepted.wait(120):
-            raise TimeoutError()
         try:
+            if not trial.host.accepted.wait(120):
+                raise TimeoutError()
             trial.run()
         finally:
             independent_readback(trial.host.job)
 ```
 
-Start `bun --no-env-file scripts/uks/agents/supervised/service.ts "$root/active"` in a clean environment for the private service window only. Wait for the socket, use a protected local console connection and stop the service on exit. Do not expose the bearer in arguments, browser URLs or logs. Read back the job while the private service is still available, including after cancellation or failure. On any exception preserve failed state and require independent reconciliation.
+Start `bun --no-env-file scripts/uks/agents/supervised/service.ts "$root/active"` in a clean environment for the private service window only. Wait for the socket, use a protected local console connection and stop the service on exit. Do not expose the bearer in arguments, browser URLs or logs. Read back the job while the private service is still available, including after a submission timeout, cancellation or failure. Compare the controller ledger with the Warren run even if the submitter received no acknowledgement. Keep any conflicting or missing evidence on hold. On any exception preserve failed state and require independent reconciliation.
 
 1. Sign in personally with the device flow on the private TTY. Check the account, plan, hosting permission and included capacity. Disable usage credits and paid fallback routes. Type `INCLUDED` only if all checks pass. The controller separately requires affirmative ordinary usage and an unexhausted reported window. This cannot guarantee future billing.
 2. Use `warren_codex_submit` once in the registered T3 project with exactly this prompt, without a trailing newline.
@@ -84,6 +84,8 @@ On any ambiguity stop intake, fence all processes, retain the spent marker, ledg
 After verified closure, stop the private service and retire its active files under the operator lock. Verify the original cluster baseline, absence of temporary access and idle client refusal. To uninstall, disable and remove only the project entry, stop its clients, verify the saved manifest and remove only that installation's files. Preserve the original review bridge and archived evidence.
 
 ## Native compatibility limits
+
+The controller checks decoded text for UTF-8 validity, validates nested tool records and token counts, and compares command inputs across start and completion. File changes must match the latest explicit patch update or the original change list. Unsupported records stop the exercise. Token counts cannot establish billing or remaining capacity.
 
 This adapter targets the pinned client and one text turn. The thread reply, start notice and any settings update must agree on the sole worker and workspace. Only idle and active without pending input or approval are accepted. Both user message events must echo the single approved text exactly, allowing the native empty annotation list. The adapter pairs agent messages, commands, file changes, reasoning, plans and compaction. It checks the final message against the completed summary. Unrecognized item types or ambiguous evidence stop delivery. An intermediate command can fail and be corrected within the turn.
 

@@ -129,12 +129,25 @@ class Contract(unittest.TestCase):
         for early in (True, False):
             for content in ([TEXT], [TEXT | dict(text_elements=[])]):
                 self.exercise(
-                    early=early, turn=notice("item/started", item=user(content))
+                    early=early,
+                    turn=notice(
+                        "item/started",
+                        threadId="t",
+                        turnId="job",
+                        startedAtMs=1,
+                        item=user(content),
+                    ),
                 )
             with self.assertRaises(Refused):
                 self.exercise(
                     early=early,
-                    turn=notice("item/started", item=user([TEXT | dict(text="other")])),
+                    turn=notice(
+                        "item/started",
+                        threadId="t",
+                        turnId="job",
+                        startedAtMs=1,
+                        item=user([TEXT | dict(text="other")]),
+                    ),
                 )
 
     def test_exact_input(self):

@@ -3,6 +3,8 @@
 from codex_protocol import CWD
 from wire import require
 
+from .payload import count, optional, string, token_usage
+
 
 class ThreadEvidence:
     def __init__(self):
@@ -72,8 +74,18 @@ class ThreadEvidence:
                 settings = fields.get("threadSettings")
                 self.placement(settings)
                 require(settings.get("approvalPolicy") == "never")
+            elif method == "thread/tokenUsage/updated":
+                token_usage(fields)
             else:
-                require(method in ("thread/tokenUsage/updated", "thread/name/updated"))
+                require(method == "thread/name/updated")
+                optional(fields, "threadName", string)
+        elif method.startswith("item/"):
+            require("threadId" in fields and "turnId" in fields)
+            if method == "item/started":
+                count(fields.get("startedAtMs"))
+            elif method == "item/completed":
+                count(fields.get("completedAtMs"))
+                optional(fields, "contentTokenCount", count)
         elif method == "turn/completed":
             require(not self.active)
             self.in_turn = False
