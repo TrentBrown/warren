@@ -150,7 +150,9 @@ def lab(root):
         with listen(host, path):
             info = dict(socket=str(path), **case.grant.profile(host.job))
             initial = list(case.store.db.iterdump())
-            (root / "profile").write_text(json.dumps(info))
+            staged = root / "profile.tmp"
+            staged.write_text(json.dumps(info))
+            staged.rename(root / "profile")
             limit = time.monotonic() + 20
             while not (root / "refusals").exists():
                 assert time.monotonic() < limit
