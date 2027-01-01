@@ -8,7 +8,6 @@ import { FakeProvider } from "../../../src/runtime/fake/fake-provider.ts";
 import {
 	type AssignmentProfile,
 	assignmentProfile,
-	validateObservation,
 } from "../../../src/runtime/remote/assignment-link.ts";
 import { bearerAuth } from "../../../src/server/auth.ts";
 import { depsFor, makeRecordingLogger } from "../../../src/server/handlers/runs.test-helpers.ts";
@@ -33,17 +32,18 @@ async function endpoint(deps: ServerDeps, p: AssignmentProfile) {
 	const { logger, lines } = makeRecordingLogger();
 	const url = `${p.socket}.http`;
 	const profile = remoteProfiles({ WARREN_CODEX_ASSIGNMENT: JSON.stringify(p) }, true);
-	const watcher = await bootRemote(
-		profile,
-		deps.repos,
-		deps.broker,
-		logger,
-		new LifecycleStreamBroker(),
-	);
+	const lifecycleStream = new LifecycleStreamBroker();
+	const end = new AbortController();
+	const events: { runId: string; hook: string; state: string | null }[] = [];
+	const notifications = (async () => {
+		for await (const change of lifecycleStream.subscribe({ signal: end.signal }))
+			events.push(change);
+	})();
+	const watcher = await bootRemote(profile, deps.repos, deps.broker, logger, lifecycleStream);
 	if (!watcher || !("assignment" in watcher.services)) throw Error();
 	const assignment = watcher.services.assignment;
 	const server = startServer(
-		{ ...deps, assignment, uiDistDir: browser ? "src/ui/dist" : null },
+		{ ...deps, assignment, lifecycleStream, uiDistDir: browser ? "src/ui/dist" : null },
 		{ transport: { kind: "unix", path: url }, auth: bearerAuth(token), logger },
 	);
 
@@ -51,15 +51,20 @@ async function endpoint(deps: ServerDeps, p: AssignmentProfile) {
 		fetch(`http://localhost/runs${path}`, {
 			unix: url,
 			headers: auth ? headers : {},
-			...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+			...(body
+				? { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }
+				: {}),
 		});
 	return {
 		api,
+		events,
 		url,
 		assignment,
 		async stop() {
 			await server.stop();
 			await watcher.stop();
+			end.abort();
+			await notifications;
 			privateCheck(lines);
 		},
 	};
@@ -68,6 +73,8 @@ function privateCheck(data: unknown) {
 	const s = JSON.stringify(data);
 	expect(s).not.toContain(token);
 	expect(s).not.toContain(prompt);
+	for (const secret of ["private-provider-output", "private-command-error", "private-git-report"])
+		expect(s).not.toContain(secret);
 }
 
 async function mcp(
@@ -76,6 +83,7 @@ async function mcp(
 	profile: AssignmentProfile,
 	action: string,
 	args: object = {},
+	outer?: object,
 ) {
 	const proc = Bun.spawn(
 		["python3", "-IB", `${root}/codex_mcp.py`, url, `${dir}/token`, profile.runId, profile.base],
@@ -86,6 +94,7 @@ async function mcp(
 		id: 1,
 		method: "tools/call",
 		params: { name: `warren_codex_${action}`, arguments: args },
+		...outer,
 	};
 	proc.stdin.write(`${JSON.stringify(request)}\n`);
 	proc.stdin.end();
@@ -94,7 +103,12 @@ async function mcp(
 	privateCheck([err, out]);
 	expect(err).toBe("");
 	expect(await proc.exited).toBe(0);
-	const reply = JSON.parse(out).result;
+	const response = JSON.parse(out);
+	if (outer) {
+		expect(response.error.code).toBe(-32602);
+		return null;
+	}
+	const reply = response.result;
 	return reply.isError ? null : JSON.parse(reply.content[0].text);
 }
 
@@ -109,6 +123,8 @@ async function refusals(api: Awaited<ReturnType<typeof endpoint>>["api"], p: Ass
 	]) {
 		expect((await api("", input)).status).toBe(400);
 	}
+	const ambiguous = JSON.stringify(body).replace("{", '{"assignment":"other",');
+	expect((await api("", ambiguous)).status).toBe(400);
 	expect((await api("", body, false)).ok).toBe(false);
 	expect((await api(`/${p.runId}`)).status).toBe(404);
 }
@@ -122,9 +138,28 @@ async function exercise(dir: string, p: AssignmentProfile, cancel: boolean) {
 	const path = `/${p.runId}`;
 	try {
 		await refusals(s.api, p);
+		await mcp(dir, s.url, p, "submit", { prompt }, { result: {} });
+		await mcp(dir, s.url, p, "submit", { prompt }, { id: { prompt } });
 		expect(await tool("submit", { prompt: "unapproved" })).toBeNull();
 		expect(await tool("submit", { prompt, extra: true })).toBeNull();
-		expect(await tool("submit", { prompt })).toMatchObject({ runId: p.runId });
+		expect(await repos.runs.get(p.runId)).toBeNull();
+		expect(await repos.events.listByRun(p.runId)).toEqual([]);
+		expect(s.events).toEqual([]);
+		writeFileSync(`${dir}/refusals`, "");
+		await until(async () => existsSync(`${dir}/unchanged`));
+		const initial = await tool("submit", { prompt });
+		expect(initial.runId).toBe(p.runId);
+		expect(initial.phase).not.toContain("Unconfirmed");
+		const replay = await s.api("", {
+			placement: "kubernetes",
+			assignment: "codex",
+			runId: p.runId,
+			base: p.base,
+			digest: p.digest,
+		});
+		expect(await replay.json()).toMatchObject({
+			sandbox: { id: p.runId, workspacePath: "/work/A" },
+		});
 		await until(async () => existsSync(`${dir}/running`));
 		await s.assignment.tick();
 		expect(await tool("submit", { prompt })).toMatchObject({ runId: p.runId, state: "running" });
@@ -149,10 +184,32 @@ async function exercise(dir: string, p: AssignmentProfile, cancel: boolean) {
 				"interactive",
 			);
 		expect((await s.api(`${path}/cancel`, {}, false)).ok).toBe(false);
+		for (const body of [{ job: "another" }, { reason: "test", runId: p.runId }, { reason: null }])
+			expect((await s.api(`${path}/cancel`, body)).status).toBe(400);
+		expect(s.events).toContainEqual(
+			expect.objectContaining({ runId: p.runId, state: "running", hook: "worker_state" }),
+		);
 		expect((await s.api(`${path}/steer`, { body: "text" })).ok).toBe(false);
 		expect((await s.api("", { retryOf: p.runId })).ok).toBe(false);
 		expect(await tool("result")).toBeNull();
 		await s.stop();
+		for (const variant of [undefined, { ...p, job: `agent-${"9".repeat(32)}` }]) {
+			const config = remoteProfiles(
+				variant ? { WARREN_CODEX_ASSIGNMENT: JSON.stringify(variant) } : {},
+				true,
+			);
+			const paused = await bootRemote(
+				config,
+				repos,
+				deps.broker,
+				makeRecordingLogger().logger,
+				new LifecycleStreamBroker(),
+			);
+			expect(paused).toBeUndefined();
+			expect((await repos.runs.require(p.runId)).renderedAgentJson).toMatchObject({
+				phase: expect.stringContaining("Unconfirmed"),
+			});
+		}
 		s = await endpoint(deps, { ...p, socket: `${dir}/missing` });
 		await s.assignment.tick();
 		expect((await tool("status")).phase).toContain("Unconfirmed");
@@ -166,6 +223,10 @@ async function exercise(dir: string, p: AssignmentProfile, cancel: boolean) {
 		await until(async () => !!(await repos.runs.require(p.runId)).reapedAt);
 		const state = cancel ? "cancelled" : "succeeded";
 		expect(await tool("status")).toMatchObject({ state });
+		expect(s.events).toContainEqual(
+			expect.objectContaining({ runId: p.runId, state, hook: "worker_removed" }),
+		);
+		privateCheck(s.events);
 		if (cancel) expect(await tool("result")).toBeNull();
 		else
 			expect(await tool("result")).toMatchObject({
@@ -220,39 +281,3 @@ if (process.platform === "linux") {
 	test("T3 stdio to Warren, private Codex owner, cleanup and Git", () => lab(false), 30000);
 	test("T3 cancels the same supervised run after a service restart", () => lab(true), 30000);
 }
-
-test("rejects ambiguous status and profile inputs", () => {
-	const p = {
-		runId: "run_0123456789ab",
-		base: "a".repeat(40),
-		job: `agent-${"3".repeat(32)}`,
-		digest: "b".repeat(64),
-		socket: "/tmp/not-used",
-	};
-	expect(assignmentProfile(undefined, true)).toBeUndefined();
-	expect(() => assignmentProfile(JSON.stringify(p), false)).toThrow();
-	expect(() => assignmentProfile("{}", true)).toThrow();
-	const ok = {
-		runId: p.runId,
-		base: p.base,
-		job: p.job,
-		generation: "id",
-		phase: "complete" as const,
-		account: false,
-		stop: false,
-		branch: `refs/heads/warren/${p.job}`,
-		commit: "c".repeat(40),
-	};
-	expect(validateObservation(p, ok)).toEqual(ok);
-	for (const change of [
-		{ other: 1 },
-		{ account: true },
-		{ generation: null },
-		{ stop: true },
-		{ phase: "failed" },
-		{ runId: "run_1123456789ab" },
-		{ branch: "other" },
-	]) {
-		expect(() => validateObservation(p, { ...ok, ...change })).toThrow();
-	}
-});

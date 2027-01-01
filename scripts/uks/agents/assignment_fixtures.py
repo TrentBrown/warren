@@ -24,6 +24,10 @@ class Native:
     subscription_only = True
     remote_only = True
     fail = False
+    started = False
+    start_id = "turn"
+    start_status = "inProgress"
+    deltas = 0
 
     @contextmanager
     def connect(self, uid, stopped):
@@ -52,6 +56,40 @@ class Native:
         return {"id": 2, "result": {"turn": {"id": "turn", "status": "inProgress"}}}
 
     def read(self):
+        if not self.started:
+            self.started = True
+            return {
+                "method": "turn/started",
+                "params": {
+                    "threadId": "thread",
+                    "turn": {
+                        "id": self.start_id,
+                        "status": self.start_status,
+                        "items": [],
+                    },
+                },
+            }
+        ids = {"threadId": "thread", "turnId": "turn"}
+        if self.deltas:
+            self.deltas -= 1
+            return {
+                "method": "item/agentMessage/delta",
+                "params": dict(ids, delta="private-provider-output"),
+            }
+        if not hasattr(self, "reported"):
+            self.reported = True
+            return {
+                "method": "item/completed",
+                "params": dict(
+                    ids,
+                    item={
+                        "type": "commandExecution",
+                        "status": "failed",
+                        "exitCode": 1,
+                        "aggregatedOutput": "private-command-error",
+                    },
+                ),
+            }
         state = "failed" if self.fail else "completed"
         return {
             "method": "turn/completed",

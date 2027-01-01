@@ -13,7 +13,7 @@ from assignment.operator import execute
 from assignment_fixtures import Native, approval
 from codex_fixtures import Project, Worker
 from session_fixtures import git
-from wire import Refused
+from wire import REPORT, Refused
 
 
 class Suite(Project):
@@ -59,6 +59,27 @@ class Suite(Project):
             execute(host, self.worker, self.native.connect, lambda *_: True)
         self.assertEqual(self.store.get(host.job)["state"], "failed")
 
+    def test_long_stream(self):
+        host = self.start()
+        self.native.deltas = 4100
+        execute(host, self.worker, self.native.connect, lambda *_: True)
+        self.assertEqual(self.store.get(host.job)["state"], "complete")
+
+    def assert_refused_turn(self):
+        host = self.start()
+        with self.assertRaises(Refused):
+            execute(host, self.worker, self.native.connect, lambda *_: True)
+        self.assertEqual(self.store.get(host.job)["state"], "failed")
+        self.assertEqual(self.worker.stops, 1)
+
+    def test_wrong_start(self):
+        self.native.start_id = "different"
+        self.assert_refused_turn()
+
+    def test_bad_start(self):
+        self.native.start_status = "failed"
+        self.assert_refused_turn()
+
     def test_failed_turn(self):
         host = self.start()
         self.native.fail = True
@@ -103,6 +124,7 @@ class Suite(Project):
 class Controlled(Native):
     def __init__(self, worker, root):
         self.worker, self.root = worker, root
+        self.deltas = 1
 
     def read(self):
         (self.root / "running").touch()
@@ -111,6 +133,7 @@ class Controlled(Native):
             assert time.monotonic() < limit
             time.sleep(0.02)
         self.worker.files["existing"] = (0o644, b"delivered")
+        self.worker.files[REPORT] = (0o644, b"private-git-report")
         return super().read()
 
 
@@ -122,7 +145,15 @@ def lab(root):
         path = root / "controller"
         with listen(host, path):
             info = dict(socket=str(path), **case.grant.profile(host.job))
+            initial = list(case.store.db.iterdump())
             (root / "profile").write_text(json.dumps(info))
+            limit = time.monotonic() + 20
+            while not (root / "refusals").exists():
+                assert time.monotonic() < limit
+                time.sleep(0.02)
+            assert not host.accepted.is_set()
+            assert initial == list(case.store.db.iterdump())
+            (root / "unchanged").touch()
             assert host.accepted.wait(20)
             try:
                 result = execute(

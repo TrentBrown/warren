@@ -22,15 +22,27 @@ export function remoteProfiles(env: Record<string, string | undefined>, allowed:
 	const assignment = assignmentProfile(env.WARREN_CODEX_ASSIGNMENT, allowed && !worker);
 	return { worker, assignment };
 }
-export function bootRemote(
+export async function bootRemote(
 	config: ReturnType<typeof remoteProfiles>,
 	repos: Repos,
 	broker: RunEventBroker,
 	logger: { warn: (obj: object, msg: string) => void },
 	stream: LifecycleStreamBroker,
 ) {
-	if (config.assignment) {
-		const assignment = new Assignment(config.assignment, repos, broker, stream);
+	const assignment = config.assignment && new Assignment(config.assignment, repos, broker, stream);
+	const pending = await repos.runs.pendingWorker();
+	if (pending?.agentName === "warren-codex" && !assignment?.matches(pending)) {
+		const phase = "Unconfirmed, restore matching Codex assignment";
+		const updated = await repos.runs.remoteChange(pending, {
+			renderedAgentJson: { ...(pending.renderedAgentJson as object), phase },
+		});
+		if (!updated) throw new Error("Assignment changed during restore");
+		const history = new WorkerHistory(pending.id, repos, broker, stream);
+		history.notify(updated);
+		await history.record("worker.phase", { phase });
+		return;
+	}
+	if (assignment) {
 		const { stop } = watchAssignment(assignment);
 		return { services: { assignment }, stop };
 	}

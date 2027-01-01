@@ -50,7 +50,9 @@ def call(ledger, params):
         and type(params.get("arguments")) is dict
     )
     name, args = params["name"], params["arguments"]
-    require(set(args) == set(FIELDS[name]) and all(type(v) is str for v in args.values()))
+    require(
+        set(args) == set(FIELDS[name]) and all(type(v) is str for v in args.values())
+    )
     actions = {
         "start": ledger.request,
         "status": ledger.status,
@@ -79,10 +81,18 @@ def handle(ledger, msg):
     except sqlite3.Error:
         return {
             "isError": True,
-            "content": [{"type": "text", "text": "Ledger unavailable. Verify session status."}],
+            "content": [
+                {"type": "text", "text": "Ledger unavailable. Verify session status."}
+            ],
         }
     except Refused as exc:
         return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+
+
+def unique(items):
+    data = dict(items)
+    require(len(data) == len(items))
+    return data
 
 
 def serve(ledger, dispatch=handle):
@@ -90,12 +100,14 @@ def serve(ledger, dispatch=handle):
         ident = None
         try:
             require(len(line) < 262144)
-            msg = json.loads(line)
+            msg = json.loads(line, object_pairs_hook=unique)
             require(type(msg) is dict and msg.get("jsonrpc") == "2.0")
             if "id" not in msg:
                 continue
+            require(type(msg["id"]) in (str, int))
             ident = msg["id"]
-            require(type(ident) in (str, int))
+            require(set(msg) <= {"id", "jsonrpc", "method", "params"})
+            require(type(msg["method"]) is str and type(msg.get("params", {})) is dict)
             reply = {"result": dispatch(ledger, msg)}
         except (KeyError, TypeError, ValueError, RecursionError, Refused):
             reply = {"error": {"code": -32602, "message": "Invalid Warren request"}}

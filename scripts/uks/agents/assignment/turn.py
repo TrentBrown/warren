@@ -22,29 +22,46 @@ def begin(connection, link, prompt):
     connection.response(link.rpc(frame))
 
 
+def notification(connection, frame):
+    require(type(frame) is dict and not {"id", "error", "result"}.intersection(frame))
+    method, params = frame["method"], frame["params"]
+    require(type(method) is str and type(params) is dict)
+    require(params.get("threadId", connection.thread) == connection.thread)
+    require(params.get("turnId", connection.turn) == connection.turn)
+    if "thread" in params:
+        require(params["thread"]["id"] == connection.thread)
+    if "turn" in params:
+        require(params["turn"]["id"] == connection.turn)
+    if method.startswith(("item/", "turn/")):
+        require(params["threadId"] == connection.thread)
+        if method not in ("turn/started", "turn/completed"):
+            require(params["turnId"] == connection.turn)
+    if method == "error":
+        require(params.get("willRetry") is True)
+    else:
+        require(params.get("error") is None)
+    return method, params
+
+
 def finish(connection, link):
-    # Only notification frames here. Never auto-answer a provider request.
-    for _ in range(4096):
+    # The transport bounds each frame and the whole turn. A long stream of
+    # deltas or a failed intermediate shell command can be a healthy turn.
+    started = False
+    while True:
         frame = link.read()
-        require(not {"id", "error", "result"}.intersection(frame))
-        method = frame["method"]
-        if method == "turn/completed":
+        method, params = notification(connection, frame)
+        if method == "turn/started":
+            active = params["turn"]
+            require(not started and active["status"] == "inProgress")
+            require(active.get("error") is None and active["items"] == [])
+            started = True
+        elif method == "turn/completed":
+            require(started)
             connection.completed(frame)
             require(connection.owner.binding()["stage"] == "idle")
             return
-        require(method != "error")
-        params = frame["params"]
-        require(params.get("threadId", connection.thread) == connection.thread)
-        require(params.get("turnId", connection.turn) == connection.turn)
-        require(params.get("error") is None)
-        if method == "item/completed":
-            item = params["item"]
-            require(item.get("error") is None)
-            if item["type"] in ("commandExecution", "fileChange"):
-                require(item["status"] == "completed")
-            if item["type"] == "commandExecution":
-                require(type(item["exitCode"]) is int and item["exitCode"] == 0)
-    raise ValueError()
+        elif method.startswith(("item/", "turn/")):
+            require(started)
 
 
 def turn(owner, connect, prompt):

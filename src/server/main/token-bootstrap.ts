@@ -35,6 +35,9 @@ export interface TokenBootstrap {
 
 export function bootstrapOperatorToken(input: TokenBootstrapInput): TokenBootstrap {
 	const { env, logger } = input;
+	// An assignment must never reach the first-boot token mint or its log.
+	if (env.WARREN_CODEX_ASSIGNMENT !== undefined && (!env.WARREN_API_TOKEN?.trim() || input.noAuth))
+		throw new Error("Codex assignment requires an explicit operator token");
 	const tokenBoot =
 		input.noAuth === true
 			? null

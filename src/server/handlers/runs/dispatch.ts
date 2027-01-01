@@ -448,7 +448,7 @@ async function remoteDispatch(deps: ServerDeps, body: Record<string, unknown>, o
 		if (!deps.assignment || !operator || deps.remoteWorker || deps.rehearsal)
 			throw new ValidationError("Codex assignment unavailable");
 		const run = await deps.assignment.dispatch(body);
-		return jsonResponse(201, { run });
+		return jsonResponse(201, { run, sandbox: { id: run.id, workspacePath: "/work/A" } });
 	}
 	if (body.placement === RUN_PLACEMENT.kubernetes) {
 		if (
@@ -465,7 +465,7 @@ async function remoteDispatch(deps: ServerDeps, body: Record<string, unknown>, o
 }
 export function createRunHandler(deps: ServerDeps): RouteHandler {
 	return async (ctx) => {
-		const body = await readJsonBody(ctx);
+		const body = await readJsonBody(ctx, !!deps.assignment);
 		const remote = await remoteDispatch(deps, body, ctx.authenticatedOperator);
 		if (remote) return remote;
 		await checkDefault(deps, body);

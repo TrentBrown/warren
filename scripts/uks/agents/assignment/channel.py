@@ -49,11 +49,14 @@ class Host:
                 self.accepted.set()
             elif op == "cancel":
                 store.cancel(self.job)
+            data = snapshot(store, self.job)
+            if data["phase"] == "pending" and self.accepted.is_set():
+                data["phase"] = "accepted"
             return dict(
                 runId=profile["runId"],
                 job=self.job,
                 base=profile["base"],
-                **snapshot(store, self.job),
+                **data,
             )
 
 

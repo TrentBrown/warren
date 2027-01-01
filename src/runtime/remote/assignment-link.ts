@@ -22,6 +22,7 @@ const status = z.strictObject({
 	...identity,
 	phase: z.enum([
 		"pending",
+		"accepted",
 		"starting",
 		"provisioning",
 		"interactive",
@@ -107,9 +108,21 @@ function exchange(path: string, request: string) {
 	});
 }
 
+function validatePhase(data: Observation) {
+	if (["pending", "accepted", "starting"].includes(data.phase) && data.generation)
+		throw new Error();
+	if (
+		["provisioning", "interactive", "checking", "publishing"].includes(data.phase) &&
+		!data.generation
+	)
+		throw new Error();
+	if (["pending", "accepted", "publishing"].includes(data.phase) && data.stop) throw new Error();
+}
+
 export function validateObservation(p: AssignmentProfile, value: unknown) {
 	const data = status.parse(value);
 	if (data.runId !== p.runId || data.base !== p.base || data.job !== p.job) throw new Error();
+	validatePhase(data);
 	if (data.phase === "complete") {
 		if (
 			data.stop ||

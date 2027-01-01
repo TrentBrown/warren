@@ -36,7 +36,7 @@ function project(data: Observation) {
 	if (data.phase === "cleanup-required")
 		return { phase: "Cleanup pending", state: "running" } as const;
 	if (data.stop) return { phase: "Stopping", state: "running" } as const;
-	return { phase: data.phase, state: data.phase === "pending" ? "queued" : "running" } as const;
+	return { phase: data.phase, state: data.phase === "accepted" ? "queued" : "running" } as const;
 }
 
 function transition(row: RunRow, data: Observation | null) {
@@ -64,17 +64,19 @@ export class Assignment {
 		this.key = assignmentKey(profile);
 		this.history = new WorkerHistory(profile.runId, repos, broker, stream);
 	}
-	private verify(row: RunRow) {
+	matches(row: RunRow) {
 		const p = this.profile;
-		if (
+		return !(
 			row.id !== p.runId ||
 			row.workerId !== REMOTE_WORKER ||
 			row.agentName !== CODEX_AGENT ||
 			row.baseCommit !== p.base ||
 			row.branch !== `refs/heads/warren/${p.job}` ||
 			receipt(row)?.assignment !== this.key
-		)
-			throw new StateTransitionError("Restore matching Codex assignment");
+		);
+	}
+	private verify(row: RunRow) {
+		if (!this.matches(row)) throw new StateTransitionError("Restore matching Codex assignment");
 		return row;
 	}
 	dispatch(body: unknown) {

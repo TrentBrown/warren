@@ -121,6 +121,7 @@ def handle(client, msg):
     try:
         params = msg["params"]
         require(set(params) <= {"name", "arguments", "_meta"})
+        require(type(params.get("_meta", {})) is dict)
         result = client.call(params["name"], params.get("arguments", {}))
         return {"content": [{"type": "text", "text": json.dumps(result)}]}
     except (
