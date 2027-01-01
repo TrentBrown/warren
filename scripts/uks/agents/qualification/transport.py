@@ -84,6 +84,7 @@ class Driver:
         self.clean_exit = False
         self.uid = None
         self.busy = False
+        self.stopped = None
         self.forwarding = threading.Event()
         self.closed = False
         self.turn_verified = False
@@ -127,9 +128,8 @@ class Driver:
         uid = self.identity(self.job)
         require(not self.busy and not self.closed)
         self.busy = True
-        if stopped:
-            require(not stopped())
-        with child(self.target.command("serve")) as p:
+        self.stopped = stopped
+        with child(self.command("serve")) as p:
             listener.listen(1)
             listener.settimeout(20)
             handshake(p, uid, self.payload, secret, stopped)
@@ -155,13 +155,23 @@ class Driver:
         self.closed = True
         self.busy = False
 
+    def command(self, action):
+        if self.stopped:
+            require(not self.stopped())
+        args = self.target.command(action)
+        # Policy, owner and Pod checks above can block. Never rely solely on
+        # the stop snapshot taken before them for either executor invocation.
+        if self.stopped:
+            require(not self.stopped())
+        return args
+
     def check(self, job, uid):
         require(self.turn_verified and self.closed and not self.forwarding.is_set())
         require(
             not self.busy and not self.browser_checked and self.identity(job) == uid
         )
         challenge = os.urandom(32)
-        with timeout(80), child(self.target.command("check")) as p:
+        with timeout(80), child(self.command("check")) as p:
             write(p.stdin, challenge)
             p.stdin.close()
             raw = p.stdout.read(4097)

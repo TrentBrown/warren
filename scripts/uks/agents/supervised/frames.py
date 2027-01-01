@@ -8,6 +8,8 @@ import time
 from exercise import read_json
 from wire import require
 
+from .turn_record import turn_record
+
 FRAME = 1 << 20
 
 
@@ -30,8 +32,16 @@ class Frames:
     def ready(self, stream, writing=False):
         while True:
             self.guard()
-            r, w = ([], [stream]) if writing else ([stream], [])
+            # A response can share a pipe read with a newer account refusal.
+            # Before writing, process all queued events, including partial frames.
+            if writing and self.buffer:
+                self.idle_notice()
+                continue
+            r, w = ([self.process.stdout], [stream]) if writing else ([stream], [])
             readable, writable, _ = select.select(r, w, [], 0.1)
+            if writing and readable:
+                self.idle_notice()
+                continue
             if readable or writable:
                 self.guard()
                 return stream.fileno()
@@ -66,6 +76,11 @@ class Frames:
         else:
             require(type(obj["method"]) is str and "result" not in obj)
             require(type(obj["params"]) is dict and obj["method"] != "error")
+            if obj["method"] in ("turn/started", "turn/completed"):
+                turn_record(
+                    obj["params"].get("turn"),
+                    completed=obj["method"] == "turn/completed",
+                )
             self.observe(obj)
         return obj
 
@@ -74,12 +89,18 @@ class Frames:
         require("id" not in value)
         return value
 
+    def idle_notice(self):
+        obj = self.read()
+        require(not obj["method"].startswith(("item/", "turn/")))
+
     def rpc(self, frame):
         self.send(frame)
         while True:
             obj = self.incoming()
             if "id" in obj:
                 require(obj["id"] == frame["id"])
+                if frame["method"] == "turn/start":
+                    turn_record(obj["result"].get("turn"), completed=False)
                 return obj
             require(not obj["method"].startswith(("item/", "turn/")))
 

@@ -68,6 +68,9 @@ def sign_in(rpc, private):
 
 
 def sign_out(rpc):
-    rpc.observe = lambda _: None
+    # Keep failures visible during logout, permitting the expected account change.
+    rpc.observe = lambda event: (
+        None if event["method"] == "account/updated" else signed_in_event(event)
+    )
     rpc.ask("account/logout")
     require(rpc.ask("account/read", refreshToken=False)["account"] is None)
