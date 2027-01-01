@@ -298,7 +298,7 @@ export function getRunHandler(deps: ServerDeps): RouteHandler {
 			return jsonResponse(200, {
 				run: {
 					...projectRun(run, ctx.actor),
-					...(run.workerId === REMOTE_WORKER ? await workerStatus(id, deps.repos) : {}),
+					...(run.workerId === REMOTE_WORKER ? await workerStatus(id, deps.repos, row) : {}),
 					maxCostUsd: fact?.maxCostUsd ?? null,
 				},
 			});

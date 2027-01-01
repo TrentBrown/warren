@@ -20,13 +20,7 @@ import { optionalEnum, optionalObject, optionalPositiveNumber } from "../body-fi
 import { defaultSpawn, optionalString, readJsonBody, requireString } from "../index.ts";
 import { relayPlacement } from "../relay-placement.ts";
 
-/**
- * Defaults derived from a prior run for the `cloneFromRunId` re-run path
- * (warren-e96f). Every field is a fallback: an explicit body field on
- * `POST /runs` still wins, so the UI can prefill `/runs/new` and let the
- * operator tweak a knob, while a true one-click re-run sends only
- * `cloneFromRunId` and inherits the parent's config verbatim.
- */
+/** Explicit POST fields override defaults inherited from cloneFromRunId (warren-e96f). */
 interface CloneDefaults {
 	readonly agentName: string;
 	readonly projectId: string;
@@ -449,20 +443,31 @@ async function checkDefault(deps: ServerDeps, body: Record<string, unknown>) {
 			throw new ValidationError("A remote fixture cannot be re-dispatched");
 	}
 }
+async function remoteDispatch(deps: ServerDeps, body: Record<string, unknown>, operator?: boolean) {
+	if ("assignment" in body || "digest" in body) {
+		if (!deps.assignment || !operator || deps.remoteWorker || deps.rehearsal)
+			throw new ValidationError("Codex assignment unavailable");
+		const run = await deps.assignment.dispatch(body);
+		return jsonResponse(201, { run, sandbox: { id: run.id, workspacePath: "/work/A" } });
+	}
+	if (body.placement === RUN_PLACEMENT.kubernetes) {
+		if (
+			deps.rehearsal ||
+			!deps.remoteWorker ||
+			(deps.remoteWorker.viaRelay && !relayPlacement(deps, operator)) ||
+			Object.keys(body).some((key) => key !== "placement" && key !== "runId")
+		)
+			throw new ValidationError("Only an authorized Kubernetes fixture run is supported");
+		const run = await deps.remoteWorker.dispatch(body.runId);
+		return jsonResponse(201, { run, sandbox: { id: run.id, workspacePath: "/workspace" } });
+	}
+	return null;
+}
 export function createRunHandler(deps: ServerDeps): RouteHandler {
 	return async (ctx) => {
-		const body = await readJsonBody(ctx);
-		if (body.placement === RUN_PLACEMENT.kubernetes) {
-			if (
-				deps.rehearsal ||
-				!deps.remoteWorker ||
-				(deps.remoteWorker.viaRelay && !relayPlacement(deps, ctx.authenticatedOperator)) ||
-				Object.keys(body).some((key) => key !== "placement" && key !== "runId")
-			)
-				throw new ValidationError("Only an authorized Kubernetes fixture run is supported");
-			const run = await deps.remoteWorker.dispatch(body.runId);
-			return jsonResponse(201, { run, sandbox: { id: run.id, workspacePath: "/workspace" } });
-		}
+		const body = await readJsonBody(ctx, !!deps.assignment);
+		const remote = await remoteDispatch(deps, body, ctx.authenticatedOperator);
+		if (remote) return remote;
 		await checkDefault(deps, body);
 		const options = await buildHttpSpawnOptions(deps, body, ctx.logger);
 

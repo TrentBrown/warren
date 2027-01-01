@@ -1,6 +1,7 @@
 """Project-bound Warren MCP. Only the separate operator program can run a Pod."""
 
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -50,7 +51,9 @@ def call(ledger, params):
         and type(params.get("arguments")) is dict
     )
     name, args = params["name"], params["arguments"]
-    require(set(args) == set(FIELDS[name]) and all(type(v) is str for v in args.values()))
+    require(
+        set(args) == set(FIELDS[name]) and all(type(v) is str for v in args.values())
+    )
     actions = {
         "start": ledger.request,
         "status": ledger.status,
@@ -79,24 +82,48 @@ def handle(ledger, msg):
     except sqlite3.Error:
         return {
             "isError": True,
-            "content": [{"type": "text", "text": "Ledger unavailable. Verify session status."}],
+            "content": [
+                {"type": "text", "text": "Ledger unavailable. Verify session status."}
+            ],
         }
     except Refused as exc:
         return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
 
 
-def serve(ledger):
+def finite(value):
+    number = float(value)
+    require(math.isfinite(number))
+    return number
+
+
+def unique(items):
+    data = dict(items)
+    require(len(data) == len(items))
+    return data
+
+
+def serve(ledger, dispatch=handle):
     for line in sys.stdin.buffer:
         ident = None
         try:
             require(len(line) < 262144)
-            msg = json.loads(line)
+            msg = json.loads(
+                line.decode("utf-8"),
+                object_pairs_hook=unique,
+                parse_float=finite,
+                parse_constant=finite,
+            )
+            # Escaped lone surrogates survive strict input decoding. Check the
+            # full decoded tree, including keys and metadata, before any effect.
+            json.dumps(msg, ensure_ascii=False, allow_nan=False).encode("utf-8")
             require(type(msg) is dict and msg.get("jsonrpc") == "2.0")
             if "id" not in msg:
                 continue
+            require(type(msg["id"]) in (str, int))
             ident = msg["id"]
-            require(type(ident) in (str, int))
-            reply = {"result": handle(ledger, msg)}
+            require(set(msg) <= {"id", "jsonrpc", "method", "params"})
+            require(type(msg["method"]) is str and type(msg.get("params", {})) is dict)
+            reply = {"result": dispatch(ledger, msg)}
         except (KeyError, TypeError, ValueError, RecursionError, Refused):
             reply = {"error": {"code": -32602, "message": "Invalid Warren request"}}
         print(json.dumps(dict(jsonrpc="2.0", id=ident, **reply)), flush=True)

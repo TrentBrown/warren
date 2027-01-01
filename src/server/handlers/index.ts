@@ -31,6 +31,7 @@
 
 import { ValidationError } from "../../core/errors.ts";
 import { defaultSpawn } from "../../projects/clone.ts";
+import { inputJson } from "../../runtime/remote/profile.ts";
 import type { RouteContext } from "../types.ts";
 
 export {
@@ -51,8 +52,17 @@ export { defaultSpawn };
 /* Body / param parsing                                                     */
 /* ----------------------------------------------------------------------- */
 
-export async function readJsonBody(ctx: RouteContext): Promise<Record<string, unknown>> {
-	const parsed = await readJsonBodyOrEmpty(ctx);
+function isAssignmentBody(value: unknown) {
+	return (
+		typeof value === "object" && value !== null && ("assignment" in value || "digest" in value)
+	);
+}
+
+export async function readJsonBody(
+	ctx: RouteContext,
+	strict = false,
+): Promise<Record<string, unknown>> {
+	const parsed = await readJsonBodyOrEmpty(ctx, strict ? "dispatch" : false);
 	if (parsed === null) {
 		throw new ValidationError("request body is empty; expected a JSON object");
 	}
@@ -61,13 +71,21 @@ export async function readJsonBody(ctx: RouteContext): Promise<Record<string, un
 
 export async function readJsonBodyOrEmpty(
 	ctx: RouteContext,
+	strict: boolean | "dispatch" = false,
 ): Promise<Record<string, unknown> | null> {
-	const raw = await ctx.request.text();
+	const bytes = strict ? Buffer.from(await ctx.request.arrayBuffer()) : undefined;
+	const raw = bytes ? bytes.toString("utf8") : await ctx.request.text();
 	if (raw.length === 0) return null;
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(raw);
+		if (bytes && (strict === true || isAssignmentBody(parsed))) {
+			// A lossy text decoder can turn malformed bytes into an authorized request.
+			if (!Buffer.from(raw, "utf8").equals(bytes)) throw new Error();
+			parsed = inputJson(raw);
+		}
 	} catch (err) {
+		if (strict) throw new ValidationError("Invalid assignment request");
 		throw new ValidationError(
 			`request body must be JSON: ${err instanceof Error ? err.message : String(err)}`,
 		);

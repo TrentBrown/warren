@@ -1,12 +1,14 @@
 import type { Repos } from "../../db/repos/index.ts";
 import type { RunEventBroker } from "../../runs/events.ts";
 import type { LifecycleStreamBroker } from "../../runs/lifecycle-stream.ts";
+import { Assignment, watchAssignment } from "../../runtime/remote/assignment.ts";
+import { assignmentProfile } from "../../runtime/remote/assignment-link.ts";
 import { workerApi } from "../../runtime/remote/client.ts";
 import { RemoteWorker } from "../../runtime/remote/controller.ts";
 import { WorkerHistory } from "../../runtime/remote/history.ts";
 import { WorkerIdentity } from "../../runtime/remote/identity.ts";
 import { callbackPort } from "../../runtime/remote/pod.ts";
-import type { ControllerConfig } from "../../runtime/remote/profile.ts";
+import { type ControllerConfig, loadProfile } from "../../runtime/remote/profile.ts";
 import { receiveDiagnostic } from "../../runtime/remote/relay/callback.ts";
 import { channel, listen } from "../../runtime/remote/relay/channel.ts";
 import { rehearsalStatus } from "../../runtime/remote/relay/evidence.ts";
@@ -15,6 +17,44 @@ import { isolatedApi } from "../../runtime/remote/relay/worker-api.ts";
 import { callbacks, receiveCallback } from "../../runtime/remote/relay/worker-callback.ts";
 
 export { callbacks };
+export function remoteProfiles(env: Record<string, string | undefined>, allowed: boolean) {
+	const worker = loadProfile(env.WARREN_REMOTE_WORKER_PROFILE, allowed);
+	const assignment = assignmentProfile(env.WARREN_CODEX_ASSIGNMENT, allowed && !worker);
+	return { worker, assignment };
+}
+export async function bootRemote(
+	config: ReturnType<typeof remoteProfiles>,
+	repos: Repos,
+	broker: RunEventBroker,
+	logger: { warn: (obj: object, msg: string) => void },
+	stream: LifecycleStreamBroker,
+) {
+	const assignment = config.assignment && new Assignment(config.assignment, repos, broker, stream);
+	const pending = await repos.runs.pendingWorker();
+	if (pending?.agentName === "warren-codex" && !assignment?.matches(pending)) {
+		const phase = "Unconfirmed, restore matching Codex assignment";
+		const updated = await repos.runs.remoteChange(pending, {
+			renderedAgentJson: { ...(pending.renderedAgentJson as object), phase },
+		});
+		if (!updated) throw new Error("Assignment changed during restore");
+		const history = new WorkerHistory(pending.id, repos, broker, stream);
+		history.notify(updated);
+		await history.record("worker.phase", { phase });
+		return;
+	}
+	if (assignment && pending && !assignment.matches(pending)) {
+		await startRemote(undefined, repos, broker, logger, stream);
+		return;
+	}
+	if (assignment) {
+		const { stop } = watchAssignment(assignment);
+		return { services: { assignment }, stop };
+	}
+	return startRemote(config.worker, repos, broker, logger, stream).then(
+		(r) => r && { services: { remoteWorker: r.worker, rehearsal: r.rehearsal }, stop: r.stop },
+	);
+}
+
 export async function startRemote(
 	config: ControllerConfig | undefined,
 	repos: Repos,

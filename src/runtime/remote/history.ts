@@ -25,7 +25,8 @@ function usage(id: string, body: unknown) {
 
 // Terminal stream readers may have disconnected by the time cleanup finishes.
 // Return the latest recorded observation alongside the durable run detail.
-export async function workerStatus(id: string, repos: Repos) {
+export async function workerStatus(id: string, repos: Repos, row?: RunRow) {
+	const assignment = row?.renderedAgentJson as { assignment?: string; phase?: string } | undefined;
 	const events = (await repos.events.listByRun(id)).reverse();
 	const latest = (kind: string) => events.find((e) => e.kind === kind)?.payloadJson;
 	const phase = latest("worker.phase") as { phase: string } | undefined;
@@ -33,7 +34,7 @@ export async function workerStatus(id: string, repos: Repos) {
 	return {
 		remoteFixture: true,
 		runtimeBackend: "k8s",
-		workerPhase: phase?.phase ?? null,
+		workerPhase: assignment?.assignment ? assignment.phase : (phase?.phase ?? null),
 		workerUsage: resources?.usage ?? null,
 	};
 }

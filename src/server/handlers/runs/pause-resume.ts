@@ -1,4 +1,4 @@
-import { StateTransitionError } from "../../../core/errors.ts";
+import { StateTransitionError, ValidationError } from "../../../core/errors.ts";
 import { REMOTE_WORKER } from "../../../db/repos/runs-remote.ts";
 import { type CancelReap, cancelRun, pollRunInbox, reapRun } from "../../../runs/index.ts";
 import type { RuntimeProvider } from "../../../runtime/contract.ts";
@@ -93,15 +93,31 @@ export function pollRunInboxHandler(deps: ServerDeps): RouteHandler {
 	};
 }
 
+async function cancelRemote(deps: ServerDeps, id: string, operator?: boolean) {
+	if (deps.assignment && operator) return jsonResponse(200, await deps.assignment.cancel(id));
+	if (!deps.remoteWorker)
+		throw new StateTransitionError("Restore the remote worker profile to cancel");
+	return jsonResponse(200, await deps.remoteWorker.cancel(id));
+}
 export function cancelRunHandler(deps: ServerDeps): RouteHandler {
 	return async (ctx) => {
 		const id = requireParam(ctx, "id");
-		const body = await readJsonBodyOrEmpty(ctx);
+		const remote = (await deps.repos.runs.require(id)).workerId === REMOTE_WORKER;
+		const body = await readJsonBodyOrEmpty(ctx, remote && !!deps.assignment);
 		const reason = body !== null ? optionalString(body, "reason") : undefined;
-		if ((await deps.repos.runs.require(id)).workerId === REMOTE_WORKER) {
-			if (!deps.remoteWorker)
-				throw new StateTransitionError("Restore the remote worker profile to cancel");
-			return jsonResponse(200, await deps.remoteWorker.cancel(id));
+		if (remote) {
+			if (
+				deps.assignment &&
+				body &&
+				Object.entries(body).some(
+					([key, value]) =>
+						key !== "reason" ||
+						typeof value !== "string" ||
+						Buffer.from(value).toString("utf8") !== value,
+				)
+			)
+				throw new ValidationError("Invalid assignment cancellation");
+			return cancelRemote(deps, id, ctx.authenticatedOperator);
 		}
 		const result = await cancelRun({
 			runId: id,

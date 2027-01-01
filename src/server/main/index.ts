@@ -27,7 +27,6 @@ import {
 import { loadWorkspaceGcConfigFromEnv } from "../../runs/reap/gc.ts";
 import { resolveLocalBootBackend } from "../../runtime/local/boot-backend.ts";
 import { resolveRuntimeKind } from "../../runtime/registry.ts";
-import { loadProfile } from "../../runtime/remote/profile.ts";
 import { loadWarrenServerConfigFromFile } from "../../server-config/index.ts";
 import { SeedsTracker } from "../../tracker/seeds-tracker.ts";
 import { loadTriggerSchedulerConfigFromEnv } from "../../triggers/index.ts";
@@ -55,7 +54,7 @@ import {
 import { bootObservability, captureBootFailure } from "./observability-wiring.ts";
 import { bootPlanRunCoordinatorWiring } from "./plan-run-wiring.ts";
 import { bootPreviewSurface } from "./preview-wiring.ts";
-import { startRemote } from "./remote-worker.ts";
+import { bootRemote, remoteProfiles } from "./remote-worker.ts";
 import { wireInfraLostRetry } from "./retry-wiring.ts";
 import { bootK8sRuntime, resolveBootRuntimeProvider } from "./runtime-wiring.ts";
 import { bootstrapOperatorToken } from "./token-bootstrap.ts";
@@ -105,8 +104,8 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 
 	// Reject incompatible auth and runtime settings before opening the database.
 	const authKind = resolveAuthKind(env);
-	const profile = loadProfile(
-		env.WARREN_REMOTE_WORKER_PROFILE,
+	const profile = remoteProfiles(
+		env,
 		authKind === "token" && !!serverConfig.token && resolveRuntimeKind(env) === "local",
 	);
 	const publicAllowlist = resolvePublicAllowlist(authKind === "public", env);
@@ -434,9 +433,9 @@ export async function bootServer(opts: BootServerOptions = {}): Promise<WarrenSe
 	};
 
 	const { mainPreamble } = previewSurface;
-	const remote = await startRemote(profile, repos, broker, logger, lifecycleStream);
+	const remote = await bootRemote(profile, repos, broker, logger, lifecycleStream);
 	const handle = startServer(
-		{ ...deps, remoteWorker: remote?.worker, rehearsal: remote?.rehearsal },
+		{ ...deps, ...remote?.services },
 		{
 			transport: serverConfig.transport,
 			auth,
