@@ -44,17 +44,17 @@ def verify(row):
     require(workspace.git("rev-parse", "HEAD").strip().decode() == row["base"])
 
 
-def execute(host, driver, connect, confirm):
+def execute(host, driver, connect, confirm, *, pre_release=None):
     """Main-thread driver. The control socket services cancellation independently."""
     # Even an interruption during teardown must leave only the fixed error
     # at this process boundary, with no provider or cleanup exception chain.
     with suppress(BaseException):
-        return _execute(host, driver, connect, confirm)
+        return _execute(host, driver, connect, confirm, pre_release)
     host.halted.set()
     raise Refused("Assignment stopped. Check controller status and reconcile.")
 
 
-def _execute(host, driver, connect, confirm):
+def _execute(host, driver, connect, confirm, pre_release):
     store, job = host.store, host.job
     with own(store, job, driver) as owner:
         require(owner.binding()["request"] == host.admission.run)
@@ -65,7 +65,13 @@ def _execute(host, driver, connect, confirm):
             verify(row)
             owner.start({"total": 1, "codex": 1})
             turn(owner, connect, host.admission.prompt)
-            return owner.deliver(confirm, verify_source=lambda: verify(row))
+
+            def before_publication():
+                verify(row)
+                if pre_release is not None:
+                    pre_release()
+
+            return owner.deliver(confirm, verify_source=before_publication)
         except BaseException:
             row = store.get(job)
             if row["state"] == "pending":

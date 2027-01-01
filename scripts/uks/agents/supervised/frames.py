@@ -1,0 +1,100 @@
+"""One private app-server stdio connection. No protocol logging or retries."""
+
+import json
+import os
+import select
+import time
+
+from exercise import read_json
+from wire import require
+
+FRAME = 1 << 20
+
+
+class Frames:
+    def __init__(self, process, stopped, seconds):
+        self.process = process
+        self.stopped = stopped
+        self.deadline = time.monotonic() + seconds
+        self.buffer = bytearray()
+        self.budget = 16 * FRAME
+        self.sequence = 10
+        self.observe = lambda _: None
+        for stream in (process.stdin, process.stdout):
+            os.set_blocking(stream.fileno(), False)
+
+    def guard(self):
+        require(not self.stopped())
+        require(time.monotonic() < self.deadline)
+
+    def ready(self, stream, writing=False):
+        while True:
+            self.guard()
+            r, w = ([], [stream]) if writing else ([stream], [])
+            readable, writable, _ = select.select(r, w, [], 0.1)
+            if readable or writable:
+                self.guard()
+                return stream.fileno()
+
+    def send(self, frame):
+        data = memoryview(json.dumps(frame, allow_nan=False).encode() + b"\n")
+        require(len(data) <= FRAME)
+        while data:
+            count = os.write(self.ready(self.process.stdin, True), data)
+            require(count > 0)
+            data = data[count:]
+
+    def incoming(self):
+        self.guard()
+        while b"\n" not in self.buffer:
+            require(len(self.buffer) < FRAME and self.budget > 0)
+            data = os.read(self.ready(self.process.stdout), 65536)
+            self.budget -= len(data)
+            require(data and self.budget >= 0)
+            self.buffer.extend(data)
+        pos = self.buffer.index(10)
+        require(0 < pos < FRAME)
+        obj = read_json(bytes(self.buffer[:pos]).decode("utf-8"))
+        del self.buffer[: pos + 1]
+        require(type(obj) is dict and "error" not in obj)
+        if "id" in obj:
+            require(type(obj["id"]) is int and "method" not in obj)
+            require(type(obj["result"]) is dict)
+        else:
+            require(type(obj["method"]) is str and "result" not in obj)
+            require(type(obj["params"]) is dict and obj["method"] != "error")
+            self.observe(obj)
+        return obj
+
+    def read(self):
+        value = self.incoming()
+        require("id" not in value)
+        return value
+
+    def rpc(self, frame):
+        self.send(frame)
+        while True:
+            obj = self.incoming()
+            if "id" in obj:
+                require(obj["id"] == frame["id"])
+                return obj
+            require(not obj["method"].startswith(("item/", "turn/")))
+
+    def ask(self, method, **params):
+        self.sequence += 1
+        return self.rpc(dict(method=method, params=params, id=self.sequence))["result"]
+
+    def initialize(self):
+        self.ask(
+            "initialize",
+            clientInfo=dict(name="warren", version="1"),
+            capabilities=dict(experimentalApi=True),
+        )
+        self.send({"method": "initialized", "params": {}})
+
+    def finish(self):
+        # No leftover RPC or unhandled requests can be mistaken for success.
+        require(not self.buffer)
+        self.process.stdin.close()
+        require(not os.read(self.ready(self.process.stdout), 1))
+        require(self.process.wait(timeout=5) == 0)

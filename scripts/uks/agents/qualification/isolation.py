@@ -5,7 +5,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def box(binary):
+def runtime(binary):
     args = [
         "bwrap",
         "--unshare-all",
@@ -37,12 +37,7 @@ def box(binary):
         "--ro-bind",
         str(binary),
         "/tools/codex",
-        "--ro-bind",
-        str(HERE.parent / "wire.py"),
-        "/opt/wire.py",
     ]
-    for script in ("responder.py", "exercise.py"):
-        args += ["--ro-bind", str(HERE / script), "/opt/" + script]
     for k, v in {
         "PATH": "/tools:/usr/bin:/bin",
         "HOME": "/sandbox",
@@ -52,6 +47,14 @@ def box(binary):
         "SHELL": "/bin/bash",
     }.items():
         args += ["--setenv", k, v]
+    return args
+
+
+def box(binary):
+    args = runtime(binary)
+    args += ["--ro-bind", str(HERE.parent / "wire.py"), "/opt/wire.py"]
+    for script in ("responder.py", "exercise.py"):
+        args += ["--ro-bind", str(HERE / script), "/opt/" + script]
     return args
 
 

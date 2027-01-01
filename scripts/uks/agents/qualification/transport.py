@@ -108,14 +108,26 @@ class Driver:
 
     @contextmanager
     def tunnel(self, link, secret):
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(str(link / "worker"))
+            with self._stream(listener, secret) as broken:
+                yield broken
+
+    @contextmanager
+    def loopback(self, secret):
+        """Only for a supervisor and app-server in a dedicated network namespace."""
+        with socket.socket(socket.AF_INET) as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            with self._stream(listener, secret) as broken:
+                yield port, broken
+
+    @contextmanager
+    def _stream(self, listener, secret):
         uid = self.identity(self.job)
         require(not self.busy and not self.closed)
         self.busy = True
-        with (
-            socket.socket(socket.AF_UNIX) as listener,
-            child(self.target.command("serve")) as p,
-        ):
-            listener.bind(str(link / "worker"))
+        with child(self.target.command("serve")) as p:
             listener.listen(1)
             listener.settimeout(20)
             require(p.stdout.readline(90) == f"READY {uid}\n".encode())
