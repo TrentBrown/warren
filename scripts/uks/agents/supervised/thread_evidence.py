@@ -3,7 +3,7 @@
 from codex_protocol import CWD
 from wire import require
 
-from .payload import count, nonempty, optional, string, token_usage
+from .payload import count, nonempty, optional, string, timing, token_usage
 from .turn_record import DELTAS
 
 
@@ -42,13 +42,25 @@ def system_notice(method, fields):
         optional(fields, "path", nonempty)
 
 
+def bind_times(known, record, begin, end):
+    # Replies and notifications can arrive in either order. Bind all reported
+    # values, including the end when it is the first timestamp we learn.
+    for key in (begin, end, "durationMs"):
+        value = record.get(key)
+        if value is not None:
+            count(value)
+            require(known.setdefault(key, value) == value)
+    if begin in known and end in known:
+        require(known[begin] <= known[end])
+
+
 class ThreadEvidence:
     def __init__(self):
         self.ids = {}
         self.uid = None
         self.started = False
-        self.turn_start = None
-        self.item_starts = {}
+        self.turn_times = {}
+        self.item_times = {}
         self.in_turn = False
         self.active = False
 
@@ -99,15 +111,7 @@ class ThreadEvidence:
             require(result.get("approvalPolicy") == "never")
 
     def turn_time(self, turn):
-        # The immediate RPC reply may precede the first timestamp.
-        start = turn.get("startedAt")
-        if start is not None:
-            if self.turn_start is None:
-                self.turn_start = start
-            require(start == self.turn_start)
-        end = turn.get("completedAt")
-        if end is not None and self.turn_start is not None:
-            require(end >= self.turn_start)
+        bind_times(self.turn_times, turn, "startedAt", "completedAt")
 
     def item_time(self, method, fields):
         require("threadId" in fields and "turnId" in fields)
@@ -118,20 +122,21 @@ class ThreadEvidence:
         key = item.get("id")
         nonempty(key)
         start = method == "item/started"
-        stamp = "startedAtMs" if start else "completedAtMs"
-        count(fields.get(stamp))
-        if item.get(stamp) is not None:
-            count(item[stamp])
-            require(item[stamp] == fields[stamp])
+        count(fields.get("startedAtMs" if start else "completedAtMs"))
         if start:
-            require(key not in self.item_starts)
-            self.item_starts[key] = fields[stamp]
+            require(key not in self.item_times)
+            known = {}
         else:
             optional(fields, "contentTokenCount", count)
-            began = self.item_starts.pop(key, None)
-            require(began is not None and began <= fields[stamp])
-            if item.get("startedAtMs") is not None:
-                require(began == item["startedAtMs"])
+            require(key in self.item_times)
+            known = self.item_times[key].copy()
+        for record in (fields, item):
+            timing(record, start, "startedAtMs", "completedAtMs")
+            bind_times(known, record, "startedAtMs", "completedAtMs")
+        if start:
+            self.item_times[key] = known
+        else:
+            del self.item_times[key]
 
     def notice(self, method, fields):
         require(method in NOTICES)
@@ -159,7 +164,7 @@ class ThreadEvidence:
         elif method in ("turn/started", "turn/completed"):
             self.turn_time(fields["turn"])
             if method == "turn/completed":
-                require(not self.active and not self.item_starts)
+                require(not self.active and not self.item_times)
                 self.in_turn = False
 
     def status(self, status):

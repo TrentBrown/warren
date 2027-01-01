@@ -48,7 +48,39 @@ class Order(unittest.TestCase):
         for event in events:
             self.rpc.buffer.extend(json.dumps(event).encode() + b"\n")
 
+    def test_bad_capacity_before_device_reply(self):
+        quota = notice("account/rateLimits/updated", rateLimits=False)
+        private = self.refused_login(quota)
+        private.device.assert_not_called()
+
+    def test_late_turn_start_reply(self):
+        final = {"type": "agentMessage", "text": "done", "id": "answer"}
+        completed = self.active | {
+            "status": "completed",
+            "itemsView": "summary",
+            "items": [final],
+            "completedAt": 10,
+        }
+
+        def write(_, data):
+            self.place(
+                self.started,
+                notice("turn/completed", threadId=self.thread, turn=completed),
+                {"id": 11, "result": {"turn": self.active | dict(startedAt=11)}},
+            )
+            return len(data)
+
+        with (
+            patch("supervised.frames.os.write", side_effect=write),
+            self.assertRaises(Refused),
+        ):
+            self.rpc.ask("turn/start", threadId=self.thread)
+
     def test_login_terminal(self):
+        self.refused_login()
+
+    def refused_login(self, *before_reply):
+        private = Mock()
         seen = []
 
         def write(_, data):
@@ -58,6 +90,7 @@ class Order(unittest.TestCase):
                 self.place(dict(id=frame["id"], result={"account": None}))
             else:
                 self.place(
+                    *before_reply,
                     dict(
                         id=frame["id"],
                         result=dict(
@@ -76,8 +109,9 @@ class Order(unittest.TestCase):
             patch("supervised.frames.os.write", side_effect=write),
             self.assertRaises(Refused),
         ):
-            sign_in(self.rpc, Mock())
+            sign_in(self.rpc, private)
         self.assertEqual(seen, ["account/read", "account/login/start"])
+        return private
 
     def test_during_start(self):
         def write(_, data):

@@ -106,6 +106,31 @@ class Notices(unittest.TestCase):
             with self.assertRaises(Refused):
                 evidence.turn_time(fields)
 
+    def test_envelope_and_nested_times_agree(self):
+        fields = {"threadId": "t", "turnId": "a", "item": COMMAND}
+        started = fields | {"startedAtMs": 5}
+        for delta in ({"completedAtMs": 4}, {"completedAtMs": 6}, {"durationMs": 0}):
+            with self.subTest(delta=delta), self.assertRaises(Refused):
+                ThreadEvidence().notice("item/started", started | delta)
+        for reported in (False, 4, 6):
+            evidence = ThreadEvidence()
+            evidence.notice("item/started", started)
+            with self.subTest(reported=reported), self.assertRaises(Refused):
+                evidence.notice(
+                    "item/completed",
+                    fields | {"startedAtMs": reported, "completedAtMs": 8},
+                )
+        evidence = ThreadEvidence()
+        evidence.notice("item/started", started)
+        evidence.notice("item/completed", started | {"completedAtMs": 5})
+
+    def test_timing_order_independent(self):
+        evidence = ThreadEvidence()
+        evidence.turn_time({"completedAt": 5})
+        evidence.turn_time({"startedAt": 5})
+        with self.assertRaises(Refused):
+            evidence.turn_time({"completedAt": 6})
+
     def test_item_envelope(self):
         fields = dict(threadId="t", turnId="a", item=COMMAND)
         for delta in (

@@ -41,14 +41,15 @@ def signed_in_event(event):
     method = event["method"]
     require(method not in ("account/updated", "account/login/completed"))
     if method == "account/rateLimits/updated":
-        check_limits(event["params"]["rateLimits"])
+        check_limits(event["params"].get("rateLimits"))
 
 
 def before_device(event):
     if event["method"] == "account/updated":
         require(event["params"].get("authMode", False) is None)
         require(event["params"].get("planType") is None)
-    require(event["method"] != "account/login/completed")
+    else:
+        signed_in_event(event)
 
 
 class LoginTransition:
