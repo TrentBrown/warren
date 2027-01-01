@@ -39,6 +39,7 @@ def finish_login(send, mode):
 def peer(mode):
     reads = False
     signed_in = mode == "existing"
+    address = "   " if mode == "blank" else EMAIL
     login = dict(
         type="chatgptDeviceCode",
         verificationUrl="https://auth.openai.com/device",
@@ -63,9 +64,7 @@ def peer(mode):
         elif method == "account/read":
             if signed_in and reads and mode == "stall":
                 continue
-            name = "drift@example.invalid" if reads and mode == "drift" else EMAIL
-            if mode == "blank":
-                name = "   "
+            name = "drift@example.invalid" if reads and mode == "drift" else address
             result = {
                 "account": dict(type="chatgpt", email=name, planType="pro")
                 if signed_in
@@ -146,24 +145,11 @@ class NativeSession(unittest.TestCase):
                 current.verify()
             self.assertTrue(current.closed)
 
-    def test_identity_requires_visible_unpadded_text(self):
-        rpc = Mock()
-        base = {"type": "chatgpt", "planType": "pro"}
-        for value in (None, "", "  ", "\t", "\u200b", f" {EMAIL}", f"{EMAIL} "):
-            rpc.ask.return_value = {"account": base | {"email": value}}
-            with self.subTest(value=value), self.assertRaises(Refused):
-                session.identity(rpc)
-
-    def test_blank_identity_refuses_before_approval_and_logs_out(self):
-        with patch.object(session, "sign_out", wraps=session.sign_out) as logout:
-            with self.assertRaises(Refused), self.login("blank"):
-                self.fail("Blank identity admitted")
-            self.private.approve_subscription.assert_not_called()
-            logout.assert_called_once()
-
     def test_login_cleanup(self):
-        for mode in ("existing", "denied", "mismatch", "key", "decline"):
-            self.private.approve_subscription.return_value = mode != "decline"
+        for mode in ("existing", "denied", "mismatch", "key", "blank", "decline"):
+            approve = self.private.approve_subscription
+            approve.reset_mock()
+            approve.return_value = mode != "decline"
             with (
                 self.subTest(mode=mode),
                 patch.object(session, "sign_out", wraps=session.sign_out) as logout,
@@ -171,6 +157,7 @@ class NativeSession(unittest.TestCase):
                 with self.assertRaises(Refused), self.login(mode):
                     self.fail("Invalid admission")
                 self.assertEqual(logout.call_count, int(mode != "existing"))
+                self.assertEqual(approve.call_count, int(mode == "decline"))
 
     def test_native_close(self):
         driver = Mock(uid=UID, closed=False, turn_verified=False)

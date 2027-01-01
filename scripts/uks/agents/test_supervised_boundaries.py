@@ -12,7 +12,8 @@ from unittest.mock import Mock, patch
 
 A = Path(__file__).resolve().parent
 sys.path[:0] = [str(A / "qualification"), str(A)]
-from supervised.account import signed_in_event
+import test_supervised_contract as contract
+from supervised.account import identity, signed_in_event
 from supervised.frames import Frames
 from test_qualification import JOB, UID, local_target
 from transport import Driver
@@ -24,6 +25,64 @@ def encode(**frame):
 
 
 class Boundaries(unittest.TestCase):
+    def test_identity_requires_visible_unpadded_text(self):
+        rpc = Mock()
+        base = {"type": "chatgpt", "planType": "pro"}
+        for value in (
+            None,
+            "",
+            "  ",
+            "\t",
+            "\u200b",
+            " user@example.invalid",
+            "user@example.invalid ",
+        ):
+            rpc.ask.return_value = {"account": base | {"email": value}}
+            with self.subTest(value=value), self.assertRaises(Refused):
+                identity(rpc)
+
+    def test_prompt_precedes_output_across_reply(self):
+        def started(item, stamp):
+            return contract.notice(
+                "item/started", threadId="t", turnId="job", item=item, startedAtMs=stamp
+            )
+
+        def completed(item, stamp):
+            return contract.notice(
+                "item/completed",
+                threadId="t",
+                turnId="job",
+                item=item,
+                completedAtMs=stamp,
+            )
+
+        prompt = contract.user([contract.TEXT])
+        first = {"type": "agentMessage", "id": "a", "text": "answer"}
+        second = {"type": "plan", "id": "b", "text": "plan"}
+        prefix = [started(prompt, 8000), completed(prompt, 9000)]
+        for early in (True, False):
+            for stamp in (6000, 8999):
+                with self.subTest(early=early, stamp=stamp), self.assertRaises(Refused):
+                    contract.Contract.exercise(
+                        early=early,
+                        turn=[
+                            *prefix,
+                            started(first, stamp),
+                            completed(first, stamp + 1000),
+                        ],
+                    )
+            # Equal millisecond boundaries and overlapping items are valid.
+            contract.Contract.exercise(
+                early=early,
+                turn=[
+                    *prefix,
+                    started(first, 9000),
+                    started(second, 9001),
+                    completed(second, 9002),
+                    completed(first, 9003),
+                ],
+            )
+
     def test_buffered_refusal(self):
         for split in (0, 8, None):
             with sp.Popen(["cat"], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0) as proc:

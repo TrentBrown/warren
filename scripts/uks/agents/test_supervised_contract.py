@@ -41,7 +41,8 @@ def user(content, key="u"):
 
 
 class Contract(unittest.TestCase):
-    def exercise(self, start=False, early=False, turn=False, reply=REPLY):
+    @staticmethod
+    def exercise(start=False, early=False, turn=False, reply=REPLY):
         # read() drains events after an acknowledgement. rpc() drains earlier
         # ones itself and replays buffered turn events to the same consumer.
         with sp.Popen(["cat"], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0) as proc:
@@ -125,48 +126,6 @@ class Contract(unittest.TestCase):
                     self.assertRaises(Refused),
                 ):
                     self.exercise(early=early, turn=status(invalid))
-
-    def test_prompt_precedes_output_across_reply(self):
-        def started(item, stamp):
-            return notice(
-                "item/started", threadId="t", turnId="job", item=item, startedAtMs=stamp
-            )
-
-        def completed(item, stamp):
-            return notice(
-                "item/completed",
-                threadId="t",
-                turnId="job",
-                item=item,
-                completedAtMs=stamp,
-            )
-
-        prompt = user([TEXT])
-        first = {"type": "agentMessage", "id": "a", "text": "answer"}
-        second = {"type": "plan", "id": "b", "text": "plan"}
-        prefix = [started(prompt, 8000), completed(prompt, 9000)]
-        for early in (True, False):
-            for stamp in (6000, 8999):
-                with self.subTest(early=early, stamp=stamp), self.assertRaises(Refused):
-                    self.exercise(
-                        early=early,
-                        turn=[
-                            *prefix,
-                            started(first, stamp),
-                            completed(first, stamp + 1000),
-                        ],
-                    )
-            # Equal millisecond boundaries and overlapping items are valid.
-            self.exercise(
-                early=early,
-                turn=[
-                    *prefix,
-                    started(first, 9000),
-                    started(second, 9001),
-                    completed(second, 9002),
-                    completed(first, 9003),
-                ],
-            )
 
     def test_echo_across_reply(self):
         for early in (True, False):
