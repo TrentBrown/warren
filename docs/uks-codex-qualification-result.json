@@ -1,0 +1,78 @@
+{
+  "base": "2e58fcb4953a40934fe1d8e310fd1248e63ea5e9",
+  "browser_checks": [
+    "turn",
+    "independent"
+  ],
+  "check_exit": 0,
+  "commit": "463e818579da038fe4566b709964c1a5a084c998",
+  "consent": true,
+  "decisions": [
+    "CLOSED",
+    "RELEASE"
+  ],
+  "egress": "deny-all",
+  "events": [
+    "requested",
+    "reserved",
+    "ready",
+    "attached",
+    "opening",
+    "opened",
+    "sending",
+    "started",
+    "completed",
+    "detached",
+    "checking",
+    "checked",
+    "removing",
+    "removed",
+    "delivered"
+  ],
+  "execRecording": "unverified",
+  "gaps": [],
+  "image": "ghcr.io/trentbrown/warren-codex-qualification@sha256:56922e423a30e948cc0f0357fdd4850f021631610a091a51b36014cbfe7f3a62",
+  "ingress": "node-local-only",
+  "job_sha256": "5bd0e387a8412b66e64c96d3c1a36520cbfafa596d70208da2e04dbc40513c66",
+  "lifecycle": [
+    "created",
+    "ready",
+    "completed",
+    "absent"
+  ],
+  "mutation": false,
+  "operator_checks": {
+    "continuous_api_watches_and_sampled_policy": true,
+    "local_node_ingress_accepted": true,
+    "managed_exec_recording_unverified": true,
+    "node_pull_verified": true,
+    "restricted_admission": true,
+    "scripted_fixture_only": true,
+    "signed_private_image": true
+  },
+  "pod_uid_sha256": "2444ec44115abe517a605e068a1daad8e50d4e22288d23ce6a3d772d84cc8043",
+  "samples": 27,
+  "scope": "scripted-fixture",
+  "scripted_steps_with_call_id_sha256": [
+    [
+      "exec_command original",
+      "e388bc9920df00c3184cd7b3a8e4e7ebbd645f0f0c6998c50fd09140295854af"
+    ],
+    [
+      "apply_patch",
+      "6cf07b3a7015581f1ccac0be0d7788cb4ba9aabe441a318e80424513d7d5c383"
+    ],
+    [
+      "exec_command test",
+      "16982a1cba8d3b1f34ab66d6cfeac8f9ab1a6275fb591ae412994adf96953814"
+    ],
+    [
+      "exec_command browser",
+      "4ef881eed0116faef169aa507f5b2ba7f707e6a169f0ff68be45216d1d39143b"
+    ]
+  ],
+  "secretAbsent": true,
+  "trace_sha256": "526237ef2dcd35f66ff461e2461707e75a509b7c2088c9e5c339874534af2349",
+  "transport_closed": true,
+  "tree": "dac8fe1cc42fcf65c0ad25844630c286dee6ae31"
+}

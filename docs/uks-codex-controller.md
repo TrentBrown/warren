@@ -124,3 +124,5 @@ The following schema projections and SHA-256 file digests came from the experime
 {"schema": "FileChangeRequestApprovalParams", "sha256": "13848b26814c286ad6425a20d01c1691c86790e1f9e2529399677a8a22fe0d18", "required": ["itemId", "startedAtMs", "threadId", "turnId"]}
 {"schema": "FileChangeRequestApprovalResponse", "sha256": "b95b03ee6be674e25cee2e863cc135a28620e1070addd2f34685aadee27cde08", "required": ["decision"], "decisions": ["accept", "acceptForSession", "decline", "cancel"]}
 ```
+
+For the opt-in scripted host, local rehearsal and prerequisites for a disposable UKS Pod, see [Codex executor qualification](uks-codex-qualification.md).

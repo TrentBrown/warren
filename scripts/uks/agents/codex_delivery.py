@@ -48,8 +48,15 @@ def checked_workspace(row, proof):
     return ws
 
 
-def publish(ws, proof, release):
-    data = ws.publish(proof.snapshot, release)
+def publish(ws, proof, release, verify_source=None):
+    def before_ref():
+        # Git preparation may outlast the operator's decision. Keep the
+        # ledger cancellation check last, immediately before update-ref.
+        if verify_source is not None:
+            verify_source()
+        release()
+
+    data = ws.publish(proof.snapshot, before_ref)
     branch = data["branch"]
     commit = data["commit"]
     require(ws.git("rev-parse", branch).strip().decode() == commit)
@@ -57,4 +64,8 @@ def publish(ws, proof, release):
     if commit != ws.base:
         parents = ws.git("rev-list", "--parents", "-n1", commit).decode().split()
         require(parents == [commit, ws.base])
+    # A concurrent edit during ref creation leaves an ambiguous branch
+    # for manual recovery. Do not report it as a successful delivery.
+    if verify_source is not None:
+        verify_source()
     return dict(data, check_exit=proof.check_exit, tree=proof.tree)
