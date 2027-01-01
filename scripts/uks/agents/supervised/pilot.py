@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import secrets
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from assignment.channel import Host, listen
@@ -89,10 +89,15 @@ class Assignment:
     def run(self):
         require(not self.used and self.host.accepted.is_set())
         self.used = True
-        try:
+        # Replace even interruption exceptions at the private boundary. Raising
+        # outside the handler keeps the original context out of service logs.
+        stage = "session and source check"
+        with suppress(BaseException):
             self.session.verify()
             verify_source(self.host.store.get(self.host.job))
+            stage = "admission"
             observed(self.operator.observe, self.host.job, None, "admission")
+            stage = "execution or release"
             connect = self.session.connector(self.driver, self.alive)
             return execute(
                 self.host,
@@ -101,9 +106,10 @@ class Assignment:
                 self.confirm,
                 pre_release=lambda: self.released(self.host.job),
             )
-        except BaseException:
-            self.host.halted.set()
-        raise Refused("Stopped. Keep the assignment held for reconciliation.")
+        self.host.halted.set()
+        raise Refused(
+            f"Stopped at {stage}. Keep the assignment held for reconciliation."
+        )
 
 
 @contextmanager
@@ -145,17 +151,22 @@ def stage(store, root, session, operator):
 @contextmanager
 def supervise(store, root: Path, operator):
     """Caller owns the service window, fences, cleanup and terminal readback."""
-    try:
+    # Return a fixed stage, never a live exception carrying private fields.
+    stage_name = "operator preflight"
+    with suppress(BaseException):
         require(operator.qualified() is True)
         require(root.is_absolute() and root.resolve() == root)
         require(not os.path.lexists(root))
         require(not os.path.lexists(store.root / "supervised-spent"))
         fresh(store)
+        stage_name = "native sign-in"
         with authenticated(operator.binary, operator.private) as session:
+            stage_name = "staging"
             with stage(store, root, session, operator) as assignment:
+                stage_name = "operator window"
                 yield assignment
+                stage_name = "shutdown"
         return
-    except BaseException:
-        # Native replies and terminal details never belong in supervisor logs.
-        pass
-    raise Refused("Stopped. Independently check the account and assignment.")
+    raise Refused(
+        f"Stopped at {stage_name}. Independently check the account and assignment."
+    )

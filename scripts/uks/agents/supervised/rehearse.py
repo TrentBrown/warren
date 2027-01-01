@@ -1,11 +1,9 @@
 """Opt-in offline integration with a real Docker worker and scripted Codex responses."""
 
-import json
 import os
 import subprocess as sp
 import sys
 import tempfile
-import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
@@ -21,6 +19,7 @@ from qualify import verify_source
 from supervised import pilot
 from supervised.fixture import prepare
 from supervised.frames import Frames
+from supervised.lab_client import LabClient, wait
 from supervised.session import connected
 from targets import Local
 from transport import child
@@ -29,66 +28,17 @@ from wire import Refused, require
 IMAGE = "sha256:485f40a6a78bfe2fcd0490bc5f99898741fc8852751a55f3014cd588ce797c20"
 
 
-def wait(pred):
-    for _ in range(100):
-        if pred():
-            return
-        time.sleep(0.1)
-    raise TimeoutError()
-
-
-class Rehearsal:
+class Rehearsal(LabClient):
     def __init__(self, binary, folder, cancel):
         self.private = self
-        self.folder = folder
+        super().__init__(folder)
         self.binary = binary
-        self.root = folder / "active"
         self.local = Local(IMAGE)
         self.cancel = cancel
         self.requested = False
         self.closed = False
         self.decisions = []
         self.cluster = self.owner = self.verify_reader = None
-
-    def tool(self, op, **params):
-        req = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "warren_codex_" + op, "arguments": params},
-        }
-        raw = sp.check_output(
-            [sys.executable, "-IB", self.folder / "bin/codex_connector.py"],
-            input=json.dumps(req).encode() + b"\n",
-            timeout=17,
-        )
-        require(
-            (self.root / "key").read_bytes() not in raw
-            and pilot.PROMPT.encode() not in raw
-        )
-        reply = json.loads(raw)["result"]
-        if reply.get("isError"):
-            return None
-        value = json.loads(reply["content"][0]["text"])
-        require(value["runId"] == self.run)
-        return value
-
-    def console(self, phase):
-        sp.run(
-            [
-                "bun",
-                "--no-env-file",
-                "-e",
-                "import {checkConsole} from './scripts/uks/agents/assignment-console.ts';"
-                "const [d,r,p]=process.argv.slice(-3);"
-                "await checkConsole(d+'/http',r,await Bun.file(d+'/key').text(),p)",
-                str(self.root),
-                self.run,
-                phase,
-            ],
-            check=True,
-            timeout=20,
-        )
 
     def verify(self):
         require(type(self.local) is Local)
@@ -147,20 +97,6 @@ class Rehearsal:
                 connected(stream, driver, stopped, self.verify, finish) as link,
             ):
                 yield link
-
-    @contextmanager
-    def service(self):
-        with sp.Popen(
-            ["bun", "--no-env-file", HERE / "service.ts", self.root],
-            stdout=sp.DEVNULL,
-            stderr=sp.DEVNULL,
-        ) as p:
-            try:
-                wait(lambda: (self.root / "http").is_socket())
-                yield
-            finally:
-                p.terminate()
-                p.wait(10)
 
     def inspect(self, store, job):
         verify_source(store.get(job))
