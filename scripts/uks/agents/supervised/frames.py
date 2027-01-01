@@ -9,7 +9,8 @@ from collections import deque
 from exercise import read_json
 from wire import require
 
-from .turn_record import turn_record
+from .account import before_device
+from .turn_record import Identities, turn_record
 
 FRAME = 1 << 20
 
@@ -23,7 +24,8 @@ class Frames:
         self.budget = 16 * FRAME
         self.sequence = 10
         self.early = deque()
-        self.observe = lambda _: None
+        self.bindings = Identities()
+        self.observe = before_device
         for stream in (process.stdin, process.stdout):
             os.set_blocking(stream.fileno(), False)
 
@@ -84,6 +86,7 @@ class Frames:
                     obj["params"].get("turn"),
                     completed=obj["method"] == "turn/completed",
                 )
+            self.bindings.check(obj["params"])
             self.observe(obj)
         return obj
 
@@ -98,6 +101,7 @@ class Frames:
         require(not obj["method"].startswith(("item/", "turn/")))
 
     def rpc(self, frame, *, after_send=None):
+        self.bindings.check(frame["params"])
         self.send(frame)
         # Install any phase change only after the entire request is on the
         # wire. Draining an older event must still use the earlier observer.
@@ -107,14 +111,18 @@ class Frames:
             obj = self.incoming()
             if "id" in obj:
                 require(obj["id"] == frame["id"])
+                self.bindings.check(obj["result"])
                 if frame["method"] == "turn/start":
                     turn_record(obj["result"].get("turn"), completed=False)
                 return obj
-            if obj["method"].startswith(("item/", "turn/")):
-                # Native notifications can race the turn/start response. Keep
-                # their exact order until the response establishes the turn ID.
-                require(frame["method"] == "turn/start" and len(self.early) < 512)
+            if frame["method"] == "turn/start":
+                # Replay the entire interval in order against the acknowledged
+                # turn, independent of method namespace. A late reply cannot
+                # hide a conflicting thread event or account refusal.
+                require(len(self.early) < 512)
                 self.early.append(obj)
+            else:
+                require(not obj["method"].startswith(("item/", "turn/")))
 
     def ask(self, method, *, after_send=None, **params):
         self.sequence += 1

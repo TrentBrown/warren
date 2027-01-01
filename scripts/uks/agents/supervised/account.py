@@ -41,7 +41,12 @@ def signed_in_event(event):
         check_limits(event["params"]["rateLimits"])
 
 
+def before_device(event):
+    require(event["method"] != "account/login/completed")
+
+
 def sign_in(rpc, private):
+    rpc.observe = before_device
     require(rpc.ask("account/read", refreshToken=False)["account"] is None)
     pending = rpc.ask("account/login/start", type="chatgptDeviceCode")
     require(pending["type"] == "chatgptDeviceCode")
@@ -52,6 +57,8 @@ def sign_in(rpc, private):
         expected and url.startswith("https://auth.openai.com/") and url.isprintable()
     )
     require(code and code.isascii() and code.isprintable())
+    # Only the explicit pending device read may see one login terminal.
+    rpc.observe = lambda event: require(event["method"].startswith("account/"))
     private.device(url, code)
     while True:
         event = rpc.read()
@@ -61,8 +68,9 @@ def sign_in(rpc, private):
             require(params.get("error") is None)
             break
         require(event["method"].startswith("account/"))
-    account = identity(rpc)
+    # No further read or write may drain account evidence under the login rules.
     rpc.observe = signed_in_event
+    account = identity(rpc)
     capacity(rpc)
     require(private.approve_subscription(*account) is True)
     return account

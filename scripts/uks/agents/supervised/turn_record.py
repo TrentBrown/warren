@@ -3,6 +3,27 @@
 from wire import require
 
 
+class Identities:
+    """A connection serves exactly one thread and one turn, including early events."""
+
+    def __init__(self):
+        self.ids = {}
+
+    def check(self, fields):
+        require(type(fields) is dict and fields.get("error") is None)
+        for kind in ("thread", "turn"):
+            if kind in fields:
+                nested = fields[kind]
+                require(type(nested) is dict and nested.get("error") is None)
+                self.bind(kind, nested.get("id"))
+            if kind + "Id" in fields:
+                self.bind(kind, fields[kind + "Id"])
+
+    def bind(self, kind, value):
+        require(type(value) is str and value.strip())
+        require(self.ids.setdefault(kind, value) == value)
+
+
 def turn_record(record, *, completed):
     require(type(record) is dict and record.get("error") is None)
     require(type(record.get("id")) is str and record["id"].strip())
@@ -18,10 +39,8 @@ def turn_record(record, *, completed):
     require(record.get("status") == "completed")
     require(record.get("itemsView") == "summary" and len(items) == 1)
     message = items[0]
-    require(type(message) is dict and message.get("type") == "agentMessage")
-    require(type(message.get("id")) is str and message["id"].strip())
-    require(type(message.get("text")) is str and message["text"].strip())
-    require(all(message.get(key) is None for key in ("status", "error", "exitCode")))
+    _, kind = item_shape(message, False)
+    require(kind == "agentMessage" and message["text"].strip())
     require(message.get("phase") in (None, "final_answer"))
 
 
@@ -29,6 +48,12 @@ def item_shape(item, start):
     require(type(item) is dict and item.get("error") is None)
     require(type(item.get("id")) is str and item["id"].strip())
     kind = item.get("type")
+    if kind != "commandExecution":
+        require(item.get("exitCode") is None)
+    if kind == "agentMessage":
+        require(
+            item.get("phase") in (None, "commentary", "partial_answer", "final_answer")
+        )
     if kind in ("commandExecution", "fileChange"):
         allowed = ("inProgress",) if start else ("completed", "failed", "declined")
         require(item.get("status") in allowed)
@@ -75,7 +100,8 @@ class TurnEvents:
         if method == "turn/completed":
             require(not self.active and self.last is not None)
             final = params["turn"]["items"][0]
-            require(self.last == (final["id"], final["text"]))
+            item_shape(final, False)
+            require(self.last == final)
         elif method in ("item/started", "item/completed"):
             start = method == "item/started"
             item = params.get("item")
@@ -87,7 +113,7 @@ class TurnEvents:
             else:
                 require(self.active.pop(key, None) == kind)
                 if kind == "agentMessage":
-                    self.last = (key, item["text"])
+                    self.last = item
         elif method.startswith("item/"):
             self.delta(method, params)
         elif method == "turn/diff/updated":
