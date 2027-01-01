@@ -8,10 +8,14 @@ def check_limits(snapshot):
     require(snapshot.get("rateLimitReachedType") is None)
     spent = snapshot.get("spendControlReached")
     require(spent is None or spent is False)
+    require(
+        snapshot.get("primary") is not None or snapshot.get("secondary") is not None
+    )
     for key in ("primary", "secondary"):
         window = snapshot.get(key)
         if window is not None:
-            used = window["usedPercent"]
+            require(type(window) is dict)
+            used = window.get("usedPercent")
             require(type(used) is int and 0 <= used < 100)
 
 
@@ -28,9 +32,6 @@ def capacity(rpc):
     require(data.get("ordinaryUsageAllowed") is True)
     snapshot = data["rateLimits"]
     check_limits(snapshot)
-    require(
-        snapshot.get("primary") is not None or snapshot.get("secondary") is not None
-    )
 
 
 def signed_in_event(event):
@@ -61,16 +62,22 @@ def sign_in(rpc, private):
             break
         require(event["method"].startswith("account/"))
     account = identity(rpc)
+    rpc.observe = signed_in_event
     capacity(rpc)
     require(private.approve_subscription(*account) is True)
-    rpc.observe = signed_in_event
     return account
 
 
+def signing_out(event):
+    if event["method"] == "account/updated":
+        # A different signed-in account is never evidence of logout.
+        params = event["params"]
+        require("authMode" in params and params["authMode"] is None)
+        require(params.get("planType") is None)
+        return
+    signed_in_event(event)
+
+
 def sign_out(rpc):
-    # Keep failures visible during logout, permitting the expected account change.
-    rpc.observe = lambda event: (
-        None if event["method"] == "account/updated" else signed_in_event(event)
-    )
-    rpc.ask("account/logout")
+    rpc.ask("account/logout", after_send=signing_out)
     require(rpc.ask("account/read", refreshToken=False)["account"] is None)

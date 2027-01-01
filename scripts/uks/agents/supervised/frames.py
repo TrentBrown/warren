@@ -4,6 +4,7 @@ import json
 import os
 import select
 import time
+from collections import deque
 
 from exercise import read_json
 from wire import require
@@ -21,6 +22,7 @@ class Frames:
         self.buffer = bytearray()
         self.budget = 16 * FRAME
         self.sequence = 10
+        self.early = deque()
         self.observe = lambda _: None
         for stream in (process.stdin, process.stdout):
             os.set_blocking(stream.fileno(), False)
@@ -47,6 +49,7 @@ class Frames:
                 return stream.fileno()
 
     def send(self, frame):
+        require(not self.early)
         data = memoryview(json.dumps(frame, allow_nan=False).encode() + b"\n")
         require(len(data) <= FRAME)
         while data:
@@ -85,7 +88,8 @@ class Frames:
         return obj
 
     def read(self):
-        value = self.incoming()
+        self.guard()
+        value = self.early.popleft() if self.early else self.incoming()
         require("id" not in value)
         return value
 
@@ -93,8 +97,12 @@ class Frames:
         obj = self.read()
         require(not obj["method"].startswith(("item/", "turn/")))
 
-    def rpc(self, frame):
+    def rpc(self, frame, *, after_send=None):
         self.send(frame)
+        # Install any phase change only after the entire request is on the
+        # wire. Draining an older event must still use the earlier observer.
+        if after_send is not None:
+            self.observe = after_send
         while True:
             obj = self.incoming()
             if "id" in obj:
@@ -102,11 +110,16 @@ class Frames:
                 if frame["method"] == "turn/start":
                     turn_record(obj["result"].get("turn"), completed=False)
                 return obj
-            require(not obj["method"].startswith(("item/", "turn/")))
+            if obj["method"].startswith(("item/", "turn/")):
+                # Native notifications can race the turn/start response. Keep
+                # their exact order until the response establishes the turn ID.
+                require(frame["method"] == "turn/start" and len(self.early) < 512)
+                self.early.append(obj)
 
-    def ask(self, method, **params):
+    def ask(self, method, *, after_send=None, **params):
         self.sequence += 1
-        return self.rpc(dict(method=method, params=params, id=self.sequence))["result"]
+        frame = dict(method=method, params=params, id=self.sequence)
+        return self.rpc(frame, after_send=after_send)["result"]
 
     def initialize(self):
         self.ask(
@@ -118,7 +131,7 @@ class Frames:
 
     def finish(self):
         # No leftover RPC or unhandled requests can be mistaken for success.
-        require(not self.buffer)
+        require(not self.buffer and not self.early)
         self.process.stdin.close()
         require(not os.read(self.ready(self.process.stdout), 1))
         require(self.process.wait(timeout=5) == 0)

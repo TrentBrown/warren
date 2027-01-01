@@ -14,6 +14,7 @@ from wire import require
 
 from .account import capacity, identity, sign_in, sign_out
 from .frames import Frames
+from .turn_record import TurnEvents
 
 BINARY = "601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40"
 POLICY = """forced_login_method = "chatgpt"
@@ -58,6 +59,7 @@ class Link:
 
     def __init__(self, stream, uid, verify):
         self.stream, self.environment, self.verify = stream, uid, verify
+        self.events = TurnEvents()
 
     def rpc(self, frame):
         params = frame["params"]
@@ -73,7 +75,9 @@ class Link:
         return self.stream.rpc(frame)
 
     def read(self):
-        return self.stream.read()
+        event = self.stream.read()
+        self.events.record(event)
+        return event
 
 
 def ready(rpc, uid):
