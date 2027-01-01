@@ -20,9 +20,25 @@ EMAIL = "private-fixture@example.invalid"
 UID = "fixture-pod"
 
 
+def account_notice(send, mode):
+    fields = dict(
+        authMode="apikey" if mode == "key" else "chatgpt",
+        planType="plus" if mode == "mismatch" else "pro",
+    )
+    send(method="account/updated", params=fields)
+
+
+def finish_login(send, mode):
+    if mode == "before":
+        account_notice(send, mode)
+    send(method="account/login/completed", params=dict(loginId="fixture", success=True))
+    if mode not in ("before", "during"):
+        account_notice(send, mode)
+
+
 def peer(mode):
     reads = False
-    signed_in = False
+    signed_in = mode == "existing"
     login = dict(
         type="chatgptDeviceCode",
         verificationUrl="https://auth.openai.com/device",
@@ -45,21 +61,21 @@ def peer(mode):
         elif method == "account/logout":
             signed_in = False
         elif method == "account/read":
-            name = EMAIL
-            if signed_in and reads:
-                if mode == "stall":
-                    continue
-                if mode == "drift":
-                    name = "drift@example.invalid"
+            if signed_in and reads and mode == "stall":
+                continue
+            name = "drift@example.invalid" if reads and mode == "drift" else EMAIL
             result = {
                 "account": dict(type="chatgpt", email=name, planType="pro")
                 if signed_in
                 else None
             }
+            if signed_in and not reads and mode == "during":
+                account_notice(send, mode)
             reads = signed_in
         elif method == "account/rateLimits/read":
             result = dict(
-                ordinaryUsageAllowed=True, rateLimits={"primary": {"usedPercent": 10}}
+                ordinaryUsageAllowed=mode != "denied",
+                rateLimits={"primary": {"usedPercent": 10}},
             )
         elif method == "environment/add":
             params = frame["params"]
@@ -75,10 +91,7 @@ def peer(mode):
         send(id=frame["id"], result=result)
         if method == "account/login/start":
             signed_in = True
-            send(
-                method="account/login/completed",
-                params=dict(loginId="fixture", success=True),
-            )
+            finish_login(send, mode)
     assert not signed_in
 
 
@@ -123,6 +136,24 @@ class NativeSession(unittest.TestCase):
         ):
             self.private.approve_subscription.assert_called_once_with(EMAIL, "pro")
             yield current
+
+    def test_login_notice_order(self):
+        for mode in ("before", "during", "after"):
+            self.private.reset_mock()
+            with self.subTest(mode=mode), self.login(mode) as current:
+                current.verify()
+            self.assertTrue(current.closed)
+
+    def test_login_cleanup(self):
+        for mode in ("existing", "denied", "mismatch", "key", "decline"):
+            self.private.approve_subscription.return_value = mode != "decline"
+            with (
+                self.subTest(mode=mode),
+                patch.object(session, "sign_out", wraps=session.sign_out) as logout,
+            ):
+                with self.assertRaises(Refused), self.login(mode):
+                    self.fail("Invalid admission")
+                self.assertEqual(logout.call_count, int(mode != "existing"))
 
     def test_native_close(self):
         driver = Mock(uid=UID, closed=False, turn_verified=False)

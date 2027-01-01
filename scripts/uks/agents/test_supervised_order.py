@@ -19,12 +19,23 @@ def notice(method, **params):
     return dict(method=method, params=params)
 
 
+def after_prompt():
+    stream = TurnEvents("approved")
+    user = dict(
+        type="userMessage", id="user", content=[dict(type="text", text="approved")]
+    )
+    for method in ("item/started", "item/completed"):
+        stream.record(notice(method, item=user))
+    return stream
+
+
 class Order(unittest.TestCase):
     def setUp(self):
         proc = sp.Popen(["cat"], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
         self.addCleanup(proc.__exit__, None, None, None)
         self.rpc = Frames(proc, lambda: False, 4)
         self.thread = "one"
+        self.rpc.bindings.uid = "fixture"
         self.active = dict(
             id="turn", status="inProgress", itemsView="notLoaded", items=[]
         )
@@ -83,7 +94,9 @@ class Order(unittest.TestCase):
 
     def test_early_notice_replay(self):
         other = notice(
-            "thread/status/changed", threadId=self.thread, status=dict(type="active")
+            "thread/status/changed",
+            threadId=self.thread,
+            status=dict(type="active", activeFlags=[]),
         )
 
         def write(_, data):
@@ -121,7 +134,7 @@ class Order(unittest.TestCase):
             dict(phase="unknown"),
         ):
             bad = base | invalid
-            stream = TurnEvents()
+            stream = after_prompt()
             stream.record(notice("item/started", item=base))
             with self.assertRaises(Refused):
                 stream.record(notice("item/completed", item=bad))
@@ -134,7 +147,7 @@ class Order(unittest.TestCase):
 
     def test_conflicting_phase(self):
         item = dict(type="agentMessage", text="done", id="answer", phase="commentary")
-        stream = TurnEvents()
+        stream = after_prompt()
         for method in ("item/started", "item/completed"):
             stream.record(notice(method, item=item))
         with self.assertRaises(Refused):

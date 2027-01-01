@@ -9,9 +9,10 @@ from unittest.mock import Mock, patch
 
 A = Path(__file__).resolve().parent
 sys.path[:0] = [str(A / "qualification"), str(A)]
-from supervised.account import sign_out, signed_in_event, signing_out
+from supervised.account import LoginTransition, sign_out, signed_in_event, signing_out
 from supervised.frames import Frames
 from supervised.session import Link
+from test_supervised_order import after_prompt
 from wire import Refused
 
 
@@ -53,6 +54,41 @@ class Phase(unittest.TestCase):
                     sign_out(self.rpc)
                 self.assertIs(self.rpc.observe, signed_in_event)
                 write.assert_not_called()
+
+    def test_device_transition_is_bounded(self):
+        update = event("account/updated", authMode="chatgpt", planType="plus")
+        transition = LoginTransition()
+        transition.observe(update)
+        transition.completed = True
+        routing = event(
+            "account/updated",
+            authMode="chatgpt",
+            planType="plus",
+            reason="workspaceRoutingReady",
+        )
+        transition.observe(routing)
+        for invalid in (
+            update,
+            routing,
+            event("account/login/completed", success=True),
+            event("account/updated", authMode=None),
+            event("account/updated", authMode="chatgpt", reason="unknown"),
+        ):
+            with self.assertRaises(Refused):
+                transition.observe(invalid)
+        with self.assertRaises(Refused):
+            signed_in_event(routing)
+
+    def test_logout_not_replayed(self):
+        from supervised.session import Session
+
+        owner = Session(self.rpc, ("fixture", "pro"))
+        with patch("supervised.session.sign_out", side_effect=Refused) as signout:
+            for _ in range(2):
+                with self.assertRaises(Refused):
+                    owner.logout()
+            signout.assert_called_once()
+            self.assertFalse(owner.closed)
 
     def test_logout(self):
         def write(_, data):
@@ -97,6 +133,7 @@ class Items(unittest.TestCase):
         self.item = dict(type="agentMessage", id="one", text="answer")
         self.stream = Mock()
         self.link = Link(self.stream, "fixture", Mock())
+        self.link.events = after_prompt()
 
     def read(self, kind, **fields):
         self.stream.read.return_value = event(

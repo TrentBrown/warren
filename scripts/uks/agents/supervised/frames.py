@@ -10,7 +10,8 @@ from exercise import read_json
 from wire import require
 
 from .account import before_device
-from .turn_record import Identities, turn_record
+from .thread_evidence import ThreadEvidence
+from .turn_record import turn_record
 
 FRAME = 1 << 20
 
@@ -24,7 +25,7 @@ class Frames:
         self.budget = 16 * FRAME
         self.sequence = 10
         self.early = deque()
-        self.bindings = Identities()
+        self.bindings = ThreadEvidence()
         self.observe = before_device
         for stream in (process.stdin, process.stdout):
             os.set_blocking(stream.fileno(), False)
@@ -86,7 +87,7 @@ class Frames:
                     obj["params"].get("turn"),
                     completed=obj["method"] == "turn/completed",
                 )
-            self.bindings.check(obj["params"])
+            self.bindings.notice(obj["method"], obj["params"])
             self.observe(obj)
         return obj
 
@@ -103,6 +104,7 @@ class Frames:
     def rpc(self, frame, *, after_send=None):
         self.bindings.check(frame["params"])
         self.send(frame)
+        self.bindings.sent(frame)
         # Install any phase change only after the entire request is on the
         # wire. Draining an older event must still use the earlier observer.
         if after_send is not None:
@@ -111,7 +113,7 @@ class Frames:
             obj = self.incoming()
             if "id" in obj:
                 require(obj["id"] == frame["id"])
-                self.bindings.check(obj["result"])
+                self.bindings.reply(frame["method"], obj["result"])
                 if frame["method"] == "turn/start":
                     turn_record(obj["result"].get("turn"), completed=False)
                 return obj

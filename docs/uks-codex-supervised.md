@@ -61,11 +61,13 @@ with closing(store.db), supervise(store, root / "active", operator) as trial:
     with private_service(root / "active"):
         if not trial.host.accepted.wait(120):
             raise TimeoutError()
-        trial.run()
-        independent_readback(trial.host.job)
+        try:
+            trial.run()
+        finally:
+            independent_readback(trial.host.job)
 ```
 
-Start `bun --no-env-file scripts/uks/agents/supervised/service.ts "$root/active"` in a clean environment for the private service window only. Wait for the socket, use a protected local console connection and stop the service on exit. Do not expose the bearer in arguments, browser URLs or logs. The operator must handle exceptions outside this example and preserve failed state.
+Start `bun --no-env-file scripts/uks/agents/supervised/service.ts "$root/active"` in a clean environment for the private service window only. Wait for the socket, use a protected local console connection and stop the service on exit. Do not expose the bearer in arguments, browser URLs or logs. Read back the job while the private service is still available, including after cancellation or failure. On any exception preserve failed state and require independent reconciliation.
 
 1. Sign in personally with the device flow on the private TTY. Check the account, plan, hosting permission and included capacity. Disable usage credits and paid fallback routes. Type `INCLUDED` only if all checks pass. The controller separately requires affirmative ordinary usage and an unexhausted reported window. This cannot guarantee future billing.
 2. Use `warren_codex_submit` once in the registered T3 project with exactly this prompt, without a trailing newline.
@@ -83,6 +85,8 @@ After verified closure, stop the private service and retire its active files und
 
 ## Native compatibility limits
 
-This adapter targets the pinned client and one text turn. It accepts paired items for user and agent messages, commands, file changes, reasoning, plans and compaction. It checks the final message against the completed summary. Unrecognized item types or ambiguous evidence stop delivery. An intermediate command can fail and be corrected within the turn.
+This adapter targets the pinned client and one text turn. The thread reply, start notice and any settings update must agree on the sole worker and workspace. Only idle and active without pending input or approval are accepted. Both user message events must echo the single approved text exactly, allowing the native empty annotation list. The adapter pairs agent messages, commands, file changes, reasoning, plans and compaction. It checks the final message against the completed summary. Unrecognized item types or ambiguous evidence stop delivery. An intermediate command can fail and be corrected within the turn.
+
+During device sign-in, the controller accepts a ChatGPT account notice and a routing-ready notice on either side of the successful login event through the initial capacity read. Any reported plan must match the directly verified account. Further account changes stop the job. If admission fails after sign-in begins, the controller attempts logout once while the process is reachable. A missing logout confirmation requires a personal account check.
 
 The initial 600-second native session deadline includes personal login and handoff. A later worker connection has its own deadline. Both the direct capacity reply and any subsequent capacity notifications must report a measured window with capacity remaining. The offline responder can produce empty quota updates, and the rehearsal uses simulated account decisions. If the real provider emits an empty update the supervisor must stop and reconcile. Confirm real account behavior separately before attempting private work.

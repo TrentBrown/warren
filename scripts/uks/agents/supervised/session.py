@@ -12,9 +12,9 @@ from isolation import runtime
 from transport import child
 from wire import require
 
-from .account import capacity, identity, sign_in, sign_out
+from .account import LoginTransition, capacity, identity, sign_in, sign_out
 from .frames import Frames
-from .turn_record import TurnEvents
+from .turn_record import TurnEvents, message_text
 
 BINARY = "601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40"
 POLICY = """forced_login_method = "chatgpt"
@@ -59,7 +59,7 @@ class Link:
 
     def __init__(self, stream, uid, verify):
         self.stream, self.environment, self.verify = stream, uid, verify
-        self.events = TurnEvents()
+        self.events = None
 
     def rpc(self, frame):
         params = frame["params"]
@@ -70,12 +70,14 @@ class Link:
         if frame["method"] == "thread/start":
             params.update(allowProviderModelFallback=False, ephemeral=True)
         else:
-            require(frame["method"] == "turn/start")
+            require(frame["method"] == "turn/start" and self.events is None)
+            self.events = TurnEvents(message_text(params.get("input")))
             self.verify()
         return self.stream.rpc(frame)
 
     def read(self):
         event = self.stream.read()
+        require(self.events is not None)
         self.events.record(event)
         return event
 
@@ -128,6 +130,7 @@ class Session:
     def __init__(self, stream, account):
         self.stream, self.account = stream, account
         self.closed = False
+        self.logout_attempted = False
 
     def watch(self, stopped):
         self.stream.stopped = stopped
@@ -138,6 +141,8 @@ class Session:
         capacity(self.stream)
 
     def logout(self):
+        require(not self.logout_attempted)
+        self.logout_attempted = True
         sign_out(self.stream)
         self.closed = True
 
@@ -164,11 +169,17 @@ def authenticated(binary, private):
     ):
         rpc = Frames(process, lambda: False, 600)
         rpc.initialize()
-        session = Session(rpc, sign_in(rpc, private))
+        login = LoginTransition()
+        session = Session(rpc, None)
         try:
+            session.account = sign_in(rpc, private, login)
             yield session
         finally:
-            if not session.closed and process.poll() is None:
+            if (
+                login.attempted
+                and not session.logout_attempted
+                and process.poll() is None
+            ):
                 # Only logout may continue after a stop. A lost RPC still holds.
                 rpc.stopped = lambda: False
                 rpc.deadline = time.monotonic() + 10

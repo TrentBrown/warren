@@ -3,6 +3,9 @@
 from wire import require, text
 
 
+PLANS = ("plus", "pro", "promax", "prolite")
+
+
 def check_limits(snapshot):
     require(type(snapshot) is dict)
     require(snapshot.get("rateLimitReachedType") is None)
@@ -22,7 +25,7 @@ def check_limits(snapshot):
 def identity(rpc):
     account = rpc.ask("account/read", refreshToken=False)["account"]
     require(account["type"] == "chatgpt")
-    require(account["planType"] in ("plus", "pro", "promax", "prolite"))
+    require(account["planType"] in PLANS)
     require(text(account["email"], 320) and account["email"].isprintable())
     return account["email"], account["planType"]
 
@@ -42,13 +45,48 @@ def signed_in_event(event):
 
 
 def before_device(event):
+    if event["method"] == "account/updated":
+        require(event["params"].get("authMode", False) is None)
+        require(event["params"].get("planType") is None)
     require(event["method"] != "account/login/completed")
 
 
-def sign_in(rpc, private):
+class LoginTransition:
+    """Only the initial device exchange may introduce a subscription."""
+
+    def __init__(self):
+        self.attempted = False
+        self.completed = False
+        self.plan = None
+        self.reasons = set()
+
+    def observe(self, event):
+        method, fields = event["method"], event["params"]
+        if method == "account/login/completed":
+            # sign_in checks the terminal against the outstanding login ID.
+            require(not self.completed)
+        elif method == "account/updated":
+            require(fields.get("authMode") == "chatgpt")
+            reason = fields.get("reason")
+            require(
+                reason in (None, "workspaceRoutingReady") and reason not in self.reasons
+            )
+            self.reasons.add(reason)
+            plan = fields.get("planType")
+            if plan is not None:
+                require(plan in PLANS and self.plan in (None, plan))
+                self.plan = plan
+        else:
+            signed_in_event(event)
+
+
+def sign_in(rpc, private, transition=None):
+    transition = transition or LoginTransition()
     rpc.observe = before_device
     require(rpc.ask("account/read", refreshToken=False)["account"] is None)
     pending = rpc.ask("account/login/start", type="chatgptDeviceCode")
+    # Only our own device exchange can arm cleanup. Never log out an existing user.
+    transition.attempted = True
     require(pending["type"] == "chatgptDeviceCode")
     expected = text(pending["loginId"], 256)
     url = text(pending["verificationUrl"], 512)
@@ -58,7 +96,7 @@ def sign_in(rpc, private):
     )
     require(code and code.isascii() and code.isprintable())
     # Only the explicit pending device read may see one login terminal.
-    rpc.observe = lambda event: require(event["method"].startswith("account/"))
+    rpc.observe = transition.observe
     private.device(url, code)
     while True:
         event = rpc.read()
@@ -66,12 +104,15 @@ def sign_in(rpc, private):
             params = event["params"]
             require(params["loginId"] == expected and params["success"] is True)
             require(params.get("error") is None)
+            transition.completed = True
             break
         require(event["method"].startswith("account/"))
-    # No further read or write may drain account evidence under the login rules.
-    rpc.observe = signed_in_event
+    # An account update can straddle the terminal and the identity reply.
+    # It never substitutes for a direct identity and capacity read.
     account = identity(rpc)
     capacity(rpc)
+    rpc.observe = signed_in_event
+    require(transition.plan in (None, account[1]))
     require(private.approve_subscription(*account) is True)
     return account
 

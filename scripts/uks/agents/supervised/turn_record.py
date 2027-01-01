@@ -3,27 +3,6 @@
 from wire import require
 
 
-class Identities:
-    """A connection serves exactly one thread and one turn, including early events."""
-
-    def __init__(self):
-        self.ids = {}
-
-    def check(self, fields):
-        require(type(fields) is dict and fields.get("error") is None)
-        for kind in ("thread", "turn"):
-            if kind in fields:
-                nested = fields[kind]
-                require(type(nested) is dict and nested.get("error") is None)
-                self.bind(kind, nested.get("id"))
-            if kind + "Id" in fields:
-                self.bind(kind, fields[kind + "Id"])
-
-    def bind(self, kind, value):
-        require(type(value) is str and value.strip())
-        require(self.ids.setdefault(kind, value) == value)
-
-
 def turn_record(record, *, completed):
     require(type(record) is dict and record.get("error") is None)
     require(type(record.get("id")) is str and record["id"].strip())
@@ -44,7 +23,18 @@ def turn_record(record, *, completed):
     require(message.get("phase") in (None, "final_answer"))
 
 
-def item_shape(item, start):
+def message_text(content):
+    require(type(content) is list and len(content) == 1)
+    entry = content[0]
+    require(type(entry) is dict and entry.get("type") == "text")
+    require(type(entry.get("text")) is str and entry["text"].strip())
+    # The pinned server serializes the default empty annotation list.
+    require(set(entry) <= {"type", "text", "text_elements"})
+    require(entry.get("text_elements", []) == [])
+    return entry["text"]
+
+
+def item_shape(item, start, prompt=None):
     require(type(item) is dict and item.get("error") is None)
     require(type(item.get("id")) is str and item["id"].strip())
     kind = item.get("type")
@@ -67,7 +57,7 @@ def item_shape(item, start):
     elif kind in ("agentMessage", "plan"):
         require(type(item.get("text")) is str)
     elif kind == "userMessage":
-        require(type(item.get("content")) is list and item["content"])
+        require(message_text(item.get("content")) == prompt)
     elif kind == "fileChange":
         require(type(item.get("changes")) is list)
     else:
@@ -90,7 +80,9 @@ DELTAS = {
 class TurnEvents:
     """Pair items by identity, allowing concurrent tools and failed intermediate commands."""
 
-    def __init__(self):
+    def __init__(self, prompt):
+        self.prompt = prompt
+        self.user_done = False
         self.seen = set()
         self.active = {}
         self.last = None
@@ -98,21 +90,27 @@ class TurnEvents:
     def record(self, event):
         method, params = event["method"], event["params"]
         if method == "turn/completed":
-            require(not self.active and self.last is not None)
+            require(self.user_done and not self.active and self.last is not None)
             final = params["turn"]["items"][0]
             item_shape(final, False)
             require(self.last == final)
         elif method in ("item/started", "item/completed"):
             start = method == "item/started"
             item = params.get("item")
-            key, kind = item_shape(item, start)
+            key, kind = item_shape(item, start, self.prompt)
+            if kind == "userMessage":
+                require(not self.user_done and (not start or not self.seen))
+            else:
+                require(self.user_done)
             if start:
                 require(key not in self.seen)
                 self.seen.add(key)
                 self.active[key] = kind
             else:
                 require(self.active.pop(key, None) == kind)
-                if kind == "agentMessage":
+                if kind == "userMessage":
+                    self.user_done = True
+                elif kind == "agentMessage":
                     self.last = item
         elif method.startswith("item/"):
             self.delta(method, params)
