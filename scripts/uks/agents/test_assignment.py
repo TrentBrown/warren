@@ -4,70 +4,16 @@ import json
 import sys
 import time
 import unittest
-from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from assignment.channel import Host, listen, snapshot
-from assignment.operator import Admission, execute
+from assignment.operator import execute
+from assignment_fixtures import Native, approval
 from codex_fixtures import Project, Worker
 from session_fixtures import git
 from wire import Refused
-
-PROMPT = "Implement the approved disposable page change"
-RUN = "run_0123456789ab"
-
-
-def approval(base):
-    return Admission(
-        run=RUN,
-        base=base,
-        prompt=PROMPT,
-        subscription_only=True,
-        capacity_confirmed=True,
-        paid_fallbacks_off=True,
-        isolated=True,
-    )
-
-
-class Native:
-    subscription_only = True
-    remote_only = True
-    fail = False
-
-    @contextmanager
-    def connect(self, uid, stopped):
-        assert not stopped()
-        self.environment = uid
-        yield self
-
-    def rpc(self, frame):
-        args = frame["params"]
-        env = [{"environmentId": self.environment, "cwd": "/work/A"}]
-        assert args["environments"] == env
-        if frame["method"] == "thread/start":
-            return {
-                "id": 1,
-                "result": {
-                    "thread": {
-                        "id": "thread",
-                        "status": {"type": "idle"},
-                        "environments": env,
-                        "cwd": "/work/A",
-                    }
-                },
-            }
-        assert args["input"] == [{"type": "text", "text": PROMPT}]
-        assert args["threadId"] == "thread"
-        return {"id": 2, "result": {"turn": {"id": "turn", "status": "inProgress"}}}
-
-    def read(self):
-        state = "failed" if self.fail else "completed"
-        return {
-            "method": "turn/completed",
-            "params": {"threadId": "thread", "turn": {"id": "turn", "status": state}},
-        }
 
 
 class Suite(Project):
