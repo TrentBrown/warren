@@ -93,15 +93,19 @@ export function pollRunInboxHandler(deps: ServerDeps): RouteHandler {
 	};
 }
 
+async function cancelRemote(deps: ServerDeps, id: string, operator?: boolean) {
+	if (deps.assignment && operator) return jsonResponse(200, await deps.assignment.cancel(id));
+	if (!deps.remoteWorker)
+		throw new StateTransitionError("Restore the remote worker profile to cancel");
+	return jsonResponse(200, await deps.remoteWorker.cancel(id));
+}
 export function cancelRunHandler(deps: ServerDeps): RouteHandler {
 	return async (ctx) => {
 		const id = requireParam(ctx, "id");
 		const body = await readJsonBodyOrEmpty(ctx);
 		const reason = body !== null ? optionalString(body, "reason") : undefined;
 		if ((await deps.repos.runs.require(id)).workerId === REMOTE_WORKER) {
-			if (!deps.remoteWorker)
-				throw new StateTransitionError("Restore the remote worker profile to cancel");
-			return jsonResponse(200, await deps.remoteWorker.cancel(id));
+			return cancelRemote(deps, id, ctx.authenticatedOperator);
 		}
 		const result = await cancelRun({
 			runId: id,

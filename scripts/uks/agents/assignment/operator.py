@@ -1,0 +1,67 @@
+"""Operator-side embedding API. No paths, callbacks or grants come from the MCP client."""
+
+import hashlib
+import re
+from dataclasses import dataclass
+
+from codex_controller import own, request
+from wire import require, text
+
+from workspace import Workspace
+
+from .turn import turn
+
+
+@dataclass(frozen=True, kw_only=True)
+class Admission:
+    run: str
+    base: str
+    prompt: str
+    subscription_only: bool
+    capacity_confirmed: bool
+    paid_fallbacks_off: bool
+    isolated: bool
+
+    def stage(self, store):
+        require(re.fullmatch("run_[0123456789abcdefghjkmnpqrstvwxyz]{12}", self.run))
+        require(text(self.prompt, 32768).strip())
+        require(self.subscription_only is True and self.capacity_confirmed is True)
+        require(self.paid_fallbacks_off is True and self.isolated is True)
+        return request(store, self.run, self.base)
+
+    def profile(self, job):
+        return {
+            "runId": self.run,
+            "base": self.base,
+            "job": job,
+            "digest": hashlib.sha256(self.prompt.encode()).hexdigest(),
+        }
+
+
+def verify(row):
+    workspace = Workspace(row)
+    require(workspace.git("rev-parse", "HEAD").strip().decode() == row["base"])
+
+
+def execute(host, driver, connect, confirm):
+    """Main-thread driver. The control socket services cancellation independently."""
+    store, job = host.store, host.job
+    with own(store, job, driver) as owner:
+        require(owner.binding()["request"] == host.admission.run)
+        row = store.get(job)
+        require(row["base"] == host.admission.base and host.accepted.is_set())
+        require(callable(confirm) and callable(connect))
+        try:
+            verify(row)
+            owner.start({"total": 1, "codex": 1})
+            turn(owner, connect, host.admission.prompt)
+            return owner.deliver(confirm, verify_source=lambda: verify(row))
+        except BaseException:
+            row = store.get(job)
+            # A failed removal or interrupted publication needs explicit recovery.
+            if row["reserved"] and row["state"] not in (
+                "cleanup-required",
+                "publishing",
+            ):
+                owner.reconcile()
+            raise

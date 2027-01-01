@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 if (process.platform === "linux") {
 	for (const suite of [
 		"test_codex_fences",
+		"test_assignment",
 		"test_codex_admission",
 		"test_codex_protocol",
 		"qualification/test_qualification",

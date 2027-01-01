@@ -85,7 +85,7 @@ def handle(ledger, msg):
         return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
 
 
-def serve(ledger):
+def serve(ledger, dispatch=handle):
     for line in sys.stdin.buffer:
         ident = None
         try:
@@ -96,7 +96,7 @@ def serve(ledger):
                 continue
             ident = msg["id"]
             require(type(ident) in (str, int))
-            reply = {"result": handle(ledger, msg)}
+            reply = {"result": dispatch(ledger, msg)}
         except (KeyError, TypeError, ValueError, RecursionError, Refused):
             reply = {"error": {"code": -32602, "message": "Invalid Warren request"}}
         print(json.dumps(dict(jsonrpc="2.0", id=ident, **reply)), flush=True)

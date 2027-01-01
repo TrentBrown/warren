@@ -161,6 +161,7 @@ export interface ServerDeps {
 	 */
 	readonly runPreviews?: RunPreviewsRepo;
 	readonly rehearsal?: () => import("../core/wire.ts").RelayReport;
+	readonly assignment?: import("../runtime/remote/assignment.ts").Assignment;
 	readonly remoteWorker?: import("../runtime/remote/controller.ts").RemoteWorker;
 	/** Boot-resolved default runtime. */
 	readonly runtimeProvider: RuntimeProvider;
