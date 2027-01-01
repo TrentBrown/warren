@@ -85,7 +85,7 @@ After verified closure, stop the private service and retire its active files und
 
 ## Native compatibility limits
 
-The controller checks decoded text for UTF-8 validity, validates nested tool records and token counts, and compares command inputs across start and completion. File changes must match the latest explicit patch update or the original change list. Unsupported records stop the exercise. Token counts cannot establish billing or remaining capacity.
+The controller checks decoded text for UTF-8 validity, validates nested tool records and token counts, and compares command inputs across start and completion. File changes must match the latest explicit patch update or the original change list. Only recognized notifications can enter the session. The supervisor rejects unsupported methods, embedded NULs in file names or commands, and inconsistent lifecycle timestamps. A new kind of notification from the provider may therefore stop the exercise. Token counts cannot establish billing or remaining capacity.
 
 This adapter targets the pinned client and one text turn. The thread reply, start notice and any settings update must agree on the sole worker and workspace. Only idle and active without pending input or approval are accepted. Both user message events must echo the single approved text exactly, allowing the native empty annotation list. The adapter pairs agent messages, commands, file changes, reasoning, plans and compaction. It checks the final message against the completed summary. Unrecognized item types or ambiguous evidence stop delivery. An intermediate command can fail and be corrected within the turn.
 

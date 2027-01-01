@@ -9,6 +9,7 @@ if (process.platform === "linux") {
 		"test_supervised_events",
 		"test_supervised_order",
 		"test_supervised_payload",
+		"test_supervised_notices",
 		"test_supervised_contract",
 		"test_supervised_release",
 		"test_supervised_transport",

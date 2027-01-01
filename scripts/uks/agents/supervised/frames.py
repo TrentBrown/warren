@@ -115,6 +115,7 @@ class Frames:
                 self.bindings.reply(frame["method"], obj["result"])
                 if frame["method"] == "turn/start":
                     turn_record(obj["result"].get("turn"), completed=False)
+                    self.bindings.turn_time(obj["result"]["turn"])
                 return obj
             if frame["method"] == "turn/start":
                 # Replay the entire interval in order against the acknowledged

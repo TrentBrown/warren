@@ -2,15 +2,13 @@
 
 from wire import require
 
-from .payload import changes, item_body, item_identity, plan
+from .payload import changes, item_body, item_identity, nonempty, plan, timing
 
 
 def turn_record(record, *, completed):
     require(type(record) is dict and record.get("error") is None)
-    require(type(record.get("id")) is str and record["id"].strip())
-    for key in ("startedAt", "completedAt", "durationMs"):
-        number = record.get(key)
-        require(number is None or (type(number) is int and 0 <= number < 2**63))
+    nonempty(record.get("id"))
+    timing(record, not completed, "startedAt", "completedAt")
     items = record.get("items")
     require(type(items) is list)
     if not completed:
@@ -38,7 +36,7 @@ def message_text(content):
 
 def item_shape(item, start, prompt=None):
     require(type(item) is dict and item.get("error") is None)
-    require(type(item.get("id")) is str and item["id"].strip())
+    nonempty(item.get("id"))
     kind = item.get("type")
     if kind != "commandExecution":
         require(item.get("exitCode") is None)

@@ -3,7 +3,43 @@
 from codex_protocol import CWD
 from wire import require
 
-from .payload import count, optional, string, token_usage
+from .payload import count, nonempty, optional, string, token_usage
+from .turn_record import DELTAS
+
+
+# A method outside this one-turn protocol must never be treated as an
+# ignorable notice, even when drained before the next outbound request.
+NOTICES = {
+    "configWarning",
+    "remoteControl/status/changed",
+    "account/updated",
+    "account/login/completed",
+    "account/rateLimits/updated",
+    "thread/started",
+    "thread/status/changed",
+    "thread/settings/updated",
+    "thread/name/updated",
+    "thread/tokenUsage/updated",
+    "turn/started",
+    "turn/completed",
+    "turn/plan/updated",
+    "turn/diff/updated",
+    "item/started",
+    "item/completed",
+    *DELTAS,
+}
+
+
+def system_notice(method, fields):
+    if method == "remoteControl/status/changed":
+        require(fields.get("status") == "disabled")
+        string(fields.get("installationId"))
+        string(fields.get("serverName"))
+        optional(fields, "environmentId", string)
+    if method == "configWarning":
+        nonempty(fields.get("summary"))
+        optional(fields, "details", string)
+        optional(fields, "path", nonempty)
 
 
 class ThreadEvidence:
@@ -11,6 +47,8 @@ class ThreadEvidence:
         self.ids = {}
         self.uid = None
         self.started = False
+        self.turn_start = None
+        self.item_starts = {}
         self.in_turn = False
         self.active = False
 
@@ -25,7 +63,7 @@ class ThreadEvidence:
                 self.bind(kind, fields[kind + "Id"])
 
     def bind(self, kind, value):
-        require(type(value) is str and value.strip())
+        nonempty(value)
         require(self.ids.setdefault(kind, value) == value)
 
     def sent(self, frame):
@@ -60,7 +98,44 @@ class ThreadEvidence:
             require(result.get("runtimeWorkspaceRoots") == [CWD])
             require(result.get("approvalPolicy") == "never")
 
+    def turn_time(self, turn):
+        # The immediate RPC reply may precede the first timestamp.
+        start = turn.get("startedAt")
+        if start is not None:
+            if self.turn_start is None:
+                self.turn_start = start
+            require(start == self.turn_start)
+        end = turn.get("completedAt")
+        if end is not None and self.turn_start is not None:
+            require(end >= self.turn_start)
+
+    def item_time(self, method, fields):
+        require("threadId" in fields and "turnId" in fields)
+        if method not in ("item/started", "item/completed"):
+            return
+        item = fields.get("item")
+        require(type(item) is dict)
+        key = item.get("id")
+        nonempty(key)
+        start = method == "item/started"
+        stamp = "startedAtMs" if start else "completedAtMs"
+        count(fields.get(stamp))
+        if item.get(stamp) is not None:
+            count(item[stamp])
+            require(item[stamp] == fields[stamp])
+        if start:
+            require(key not in self.item_starts)
+            self.item_starts[key] = fields[stamp]
+        else:
+            optional(fields, "contentTokenCount", count)
+            began = self.item_starts.pop(key, None)
+            require(began is not None and began <= fields[stamp])
+            if item.get("startedAtMs") is not None:
+                require(began == item["startedAtMs"])
+
     def notice(self, method, fields):
+        require(method in NOTICES)
+        system_notice(method, fields)
         self.check(fields)
         if method == "thread/started":
             require(not self.started)
@@ -80,15 +155,12 @@ class ThreadEvidence:
                 require(method == "thread/name/updated")
                 optional(fields, "threadName", string)
         elif method.startswith("item/"):
-            require("threadId" in fields and "turnId" in fields)
-            if method == "item/started":
-                count(fields.get("startedAtMs"))
-            elif method == "item/completed":
-                count(fields.get("completedAtMs"))
-                optional(fields, "contentTokenCount", count)
-        elif method == "turn/completed":
-            require(not self.active)
-            self.in_turn = False
+            self.item_time(method, fields)
+        elif method in ("turn/started", "turn/completed"):
+            self.turn_time(fields["turn"])
+            if method == "turn/completed":
+                require(not self.active and not self.item_starts)
+                self.in_turn = False
 
     def status(self, status):
         # This unattended turn has no approval or input channel. Only a

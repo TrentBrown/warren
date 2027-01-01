@@ -4,7 +4,7 @@ from wire import require
 
 
 def nonempty(value):
-    require(type(value) is str and value.strip())
+    require(type(value) is str and value.strip() and "\0" not in value)
 
 
 def count(value):
@@ -74,7 +74,7 @@ def command_action(action):
         nonempty(action.get("path"))
         keys.update(("name", "path"))
     elif kind in ("listFiles", "search"):
-        optional(action, "path", string)
+        optional(action, "path", nonempty)
         keys.add("path")
         if kind == "search":
             optional(action, "query", string)
@@ -97,7 +97,6 @@ def command(item, start):
     for key in ("processId", "scriptPath", "pluginId"):
         optional(item, key, nonempty)
     optional(item, "aggregatedOutput", string)
-    optional(item, "durationMs", count)
     code = item.get("exitCode")
     if code is not None:
         require(not start and type(code) is int and -(2**31) <= code < 2**31)
@@ -124,10 +123,19 @@ def item_identity(item):
     return (kind,)
 
 
+def timing(record, start, begin_key, end_key):
+    for key in (begin_key, end_key, "durationMs"):
+        optional(record, key, count)
+    begin, end = record.get(begin_key), record.get(end_key)
+    if start:
+        require(end is None and record.get("durationMs") is None)
+    elif begin is not None and end is not None:
+        require(end >= begin)
+
+
 def item_body(item, start):
     kind = item["type"]
-    for key in ("startedAtMs", "completedAtMs"):
-        optional(item, key, count)
+    timing(item, start, "startedAtMs", "completedAtMs")
     if kind == "commandExecution":
         command(item, start)
     elif kind == "fileChange":
