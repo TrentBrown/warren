@@ -109,7 +109,12 @@ export function cancelRunHandler(deps: ServerDeps): RouteHandler {
 			if (
 				deps.assignment &&
 				body &&
-				Object.entries(body).some(([key, value]) => key !== "reason" || typeof value !== "string")
+				Object.entries(body).some(
+					([key, value]) =>
+						key !== "reason" ||
+						typeof value !== "string" ||
+						Buffer.from(value).toString("utf8") !== value,
+				)
 			)
 				throw new ValidationError("Invalid assignment cancellation");
 			return cancelRemote(deps, id, ctx.authenticatedOperator);

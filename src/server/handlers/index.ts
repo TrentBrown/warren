@@ -73,13 +73,17 @@ export async function readJsonBodyOrEmpty(
 	ctx: RouteContext,
 	strict: boolean | "dispatch" = false,
 ): Promise<Record<string, unknown> | null> {
-	const raw = await ctx.request.text();
+	const bytes = strict ? Buffer.from(await ctx.request.arrayBuffer()) : undefined;
+	const raw = bytes ? bytes.toString("utf8") : await ctx.request.text();
 	if (raw.length === 0) return null;
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(raw);
-		if (strict === true || (strict === "dispatch" && isAssignmentBody(parsed)))
+		if (bytes && (strict === true || isAssignmentBody(parsed))) {
+			// A lossy text decoder can turn malformed bytes into an authorized request.
+			if (!Buffer.from(raw, "utf8").equals(bytes)) throw new Error();
 			parsed = inputJson(raw);
+		}
 	} catch (err) {
 		if (strict) throw new ValidationError("Invalid assignment request");
 		throw new ValidationError(

@@ -34,6 +34,7 @@ class Host:
         self.admission = admission
         self.job = admission.stage(store)
         self.accepted = threading.Event()
+        self.halted = threading.Event()
 
     def command(self, msg):
         profile = self.admission.profile(self.job)
@@ -43,13 +44,25 @@ class Host:
         with closing(store.db):
             if op == "start":
                 require(
-                    not self.accepted.is_set()
+                    not self.halted.is_set()
+                    and not self.accepted.is_set()
                     and store.get(self.job)["state"] == "pending"
                 )
                 self.accepted.set()
             elif op == "cancel":
                 store.cancel(self.job)
             data = snapshot(store, self.job)
+            if self.halted.is_set():
+                require(
+                    data["phase"]
+                    in (
+                        "failed",
+                        "cancelled",
+                        "complete",
+                        "cleanup-required",
+                        "account-check",
+                    )
+                )
             if data["phase"] == "pending" and self.accepted.is_set():
                 data["phase"] = "accepted"
             return dict(

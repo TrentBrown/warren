@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_assignment as fixture
 from assignment.operator import execute
 from codex_mcp import handle
+from session_fixtures import git
+from wire import Refused
 
 from server import serve
 
@@ -38,6 +40,25 @@ def broken_job():
 
 
 class Errors(unittest.TestCase):
+    def test_refused_snapshot(self):
+        case = fixture.Suite()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        (case.repo / ".codex").mkdir()
+        (case.repo / ".codex" / "config.toml").touch()
+        git(case.repo, "add", ".codex")
+        git(case.repo, "commit", "-qm", "unsuitable base")
+        case.grant = fixture.approval(git(case.repo, "rev-parse", "HEAD"))
+        host = case.start()
+        with self.assertRaises(Refused):
+            execute(host, case.worker, case.native.connect, lambda *_: True)
+        profile = case.grant.profile(host.job)
+        self.assertEqual(case.worker.starts, 0)
+        self.assertEqual(host.command(dict(profile, op="inspect"))["phase"], "failed")
+        self.assertEqual(case.store.get(host.job)["state"], "failed")
+        with self.assertRaises(Refused):
+            host.command(dict(profile, op="start"))
+
     def test_host_exception(self):
         result = subprocess.run(
             [sys.executable, "-IB", __file__, "fail"],
@@ -52,6 +73,8 @@ class Errors(unittest.TestCase):
 
     def test_bad_metadata(self):
         for raw in (
+            '"SURROGATE"',
+            r'"\ud800"',
             "NaN",
             "Infinity",
             "-Infinity",
@@ -71,7 +94,14 @@ class Errors(unittest.TestCase):
                 client = Mock()
                 client.call.return_value = {}
                 with (
-                    patch("sys.stdin", io.TextIOWrapper(io.BytesIO(frame.encode()))),
+                    patch(
+                        "sys.stdin",
+                        io.TextIOWrapper(
+                            io.BytesIO(
+                                frame.encode().replace(b"SURROGATE", b"\xed\xa0\x80")
+                            )
+                        ),
+                    ),
                     patch("sys.stdout", output),
                 ):
                     serve(client, handle)

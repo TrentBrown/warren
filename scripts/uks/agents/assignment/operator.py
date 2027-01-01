@@ -50,6 +50,7 @@ def execute(host, driver, connect, confirm):
     # at this process boundary, with no provider or cleanup exception chain.
     with suppress(BaseException):
         return _execute(host, driver, connect, confirm)
+    host.halted.set()
     raise Refused("Assignment stopped. Check controller status and reconcile.")
 
 
@@ -59,14 +60,24 @@ def _execute(host, driver, connect, confirm):
         require(owner.binding()["request"] == host.admission.run)
         row = store.get(job)
         require(row["base"] == host.admission.base and host.accepted.is_set())
-        require(callable(confirm) and callable(connect))
         try:
+            require(callable(confirm) and callable(connect))
             verify(row)
             owner.start({"total": 1, "codex": 1})
             turn(owner, connect, host.admission.prompt)
             return owner.deliver(confirm, verify_source=lambda: verify(row))
         except BaseException:
             row = store.get(job)
+            if row["state"] == "pending":
+                # The owner lock is held. Provision cannot begin before reserve.
+                # A concurrent cancellation wins if it commits first.
+                with store.transaction():
+                    store.db.execute(
+                        """UPDATE sessions SET state='failed',prompt=''
+                           WHERE id=? AND state='pending' AND reserved=0
+                           AND uid IS NULL AND stop=0 AND result IS NULL""",
+                        (job,),
+                    )
             # A failed removal or interrupted publication needs explicit recovery.
             if row["reserved"] and row["state"] not in (
                 "cleanup-required",

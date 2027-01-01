@@ -184,6 +184,18 @@ async function exercise(dir: string, p: AssignmentProfile, cancel: boolean) {
 				"interactive",
 			);
 		expect((await s.api(`${path}/cancel`, {}, false)).ok).toBe(false);
+		for (const body of [
+			Buffer.from('{"reason":"\xff"}', "latin1"),
+			Buffer.from('{"reason":"\\ud800"}'),
+		]) {
+			const cancelReply = await fetch(`http://localhost/runs${path}/cancel`, {
+				unix: s.url,
+				headers,
+				method: "POST",
+				body,
+			});
+			expect(cancelReply.status).toBe(400);
+		}
 		for (const body of [{ job: "another" }, { reason: "test", runId: p.runId }, { reason: null }])
 			expect((await s.api(`${path}/cancel`, body)).status).toBe(400);
 		expect(s.events).toContainEqual(

@@ -108,11 +108,14 @@ def serve(ledger, dispatch=handle):
         try:
             require(len(line) < 262144)
             msg = json.loads(
-                line,
+                line.decode("utf-8"),
                 object_pairs_hook=unique,
                 parse_float=finite,
                 parse_constant=finite,
             )
+            # Escaped lone surrogates survive strict input decoding. Check the
+            # full decoded tree, including keys and metadata, before any effect.
+            json.dumps(msg, ensure_ascii=False, allow_nan=False).encode("utf-8")
             require(type(msg) is dict and msg.get("jsonrpc") == "2.0")
             if "id" not in msg:
                 continue
