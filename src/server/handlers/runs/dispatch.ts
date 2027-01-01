@@ -444,7 +444,7 @@ async function checkDefault(deps: ServerDeps, body: Record<string, unknown>) {
 	}
 }
 async function remoteDispatch(deps: ServerDeps, body: Record<string, unknown>, operator?: boolean) {
-	if ("assignment" in body || "digest" in body) {
+	if (deps.assignment || "assignment" in body || "digest" in body) {
 		if (!deps.assignment || !operator || deps.remoteWorker || deps.rehearsal)
 			throw new ValidationError("Codex assignment unavailable");
 		const run = await deps.assignment.dispatch(body);

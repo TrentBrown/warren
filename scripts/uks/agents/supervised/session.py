@@ -87,7 +87,8 @@ def connected(stream, driver, stopped, verify, finish):
     uid = driver.identity(driver.job)
     token = secrets.token_hex(32)
     require(not stopped())
-    with timeout(230), driver.loopback(token) as (port, broken):
+    stream.stopped = stopped
+    with timeout(230), driver.loopback(token, stopped) as (port, broken):
         stream.stopped = lambda: broken.is_set() or stopped()
         stream.deadline = time.monotonic() + 210
         try:
@@ -123,6 +124,10 @@ class Session:
     def __init__(self, stream, account):
         self.stream, self.account = stream, account
         self.closed = False
+
+    def watch(self, stopped):
+        self.stream.stopped = stopped
+        self.stream.guard()
 
     def verify(self):
         require(identity(self.stream) == self.account)
@@ -160,5 +165,7 @@ def authenticated(binary, private):
             yield session
         finally:
             if not session.closed and process.poll() is None:
+                # Only logout may continue after a stop. A lost RPC still holds.
+                rpc.stopped = lambda: False
                 rpc.deadline = time.monotonic() + 10
                 session.logout()

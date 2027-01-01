@@ -93,6 +93,7 @@ class Assignment:
         # outside the handler keeps the original context out of service logs.
         stage = "session and source check"
         with suppress(BaseException):
+            self.session.watch(lambda: bool(self.host.store.get(self.host.job)["stop"]))
             self.session.verify()
             verify_source(self.host.store.get(self.host.job))
             stage = "admission"
@@ -107,6 +108,13 @@ class Assignment:
                 pre_release=lambda: self.released(self.host.job),
             )
         self.host.halted.set()
+        # Stop a request that failed before entering the owner lock. A
+        # concurrent cancellation already holds the pre-authenticated account.
+        with self.host.store.transaction():
+            self.host.store.db.execute(
+                "UPDATE sessions SET state='failed',prompt='' WHERE id=? AND state='pending' AND reserved=0 AND stop=0",
+                (self.host.job,),
+            )
         raise Refused(
             f"Stopped at {stage}. Keep the assignment held for reconciliation."
         )
@@ -133,6 +141,7 @@ def stage(store, root, session, operator):
         capacity_confirmed=True,
         paid_fallbacks_off=True,
         isolated=True,
+        signed_in=True,
     )
     host = Host(store, approval)
     target = RestrictedRemote(

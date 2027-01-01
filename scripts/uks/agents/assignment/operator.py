@@ -22,13 +22,14 @@ class Admission:
     capacity_confirmed: bool
     paid_fallbacks_off: bool
     isolated: bool
+    signed_in: bool = False
 
     def stage(self, store):
         require(re.fullmatch("run_[0123456789abcdefghjkmnpqrstvwxyz]{12}", self.run))
         require(text(self.prompt, 32768).strip())
         require(self.subscription_only is True and self.capacity_confirmed is True)
         require(self.paid_fallbacks_off is True and self.isolated is True)
-        return request(store, self.run, self.base)
+        return request(store, self.run, self.base, signed_in=self.signed_in)
 
     def profile(self, job):
         return {

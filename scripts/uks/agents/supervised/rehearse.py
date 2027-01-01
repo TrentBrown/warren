@@ -40,8 +40,11 @@ class Rehearsal(LabClient):
         self.decisions = []
         self.cluster = self.owner = self.verify_reader = None
 
+    def watch(self, stopped):
+        require(not stopped())
+
     def verify(self):
-        require(type(self.local) is Local)
+        require(type(self.local) is Local and self.account == (self.canary, "plus"))
 
     def observe(self, job, uid, stage):
         return {
@@ -63,6 +66,7 @@ class Rehearsal(LabClient):
         @contextmanager
         def connect(uid, stopped):
             require(driver.target is self.local and uid == self.local.uid)
+            self.private_check(driver.payload)
             wait(lambda: self.tool("status")["phase"] == "interactive")
             self.console("interactive")
             with tempfile.TemporaryDirectory(dir=self.folder) as work, timeout(240):
@@ -80,8 +84,8 @@ class Rehearsal(LabClient):
         with child(app(self.binary, folder, uid)) as proc:
 
             @contextmanager
-            def bridge(token):
-                with driver.tunnel(folder, token) as broken:
+            def bridge(token, stop):
+                with driver.tunnel(folder, token, stop) as broken:
                     port = int(proc.stdout.readline(10))
                     stream.initialize()
                     yield port, broken

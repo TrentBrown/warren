@@ -4,6 +4,10 @@ if (process.platform === "linux") {
 	for (const suite of [
 		"test_codex_fences",
 		"test_assignment",
+		"test_supervised",
+		"test_supervised_release",
+		"test_supervised_transport",
+		"test_supervised_native",
 		"test_assignment_errors",
 		"test_codex_admission",
 		"test_codex_protocol",

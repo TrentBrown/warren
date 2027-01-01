@@ -173,7 +173,13 @@ export function startServer(deps: ServerDeps, opts: ServeOptions = {}): ServeHan
  * UI logic out of the router keeps the route table easy to read.
  */
 function buildAllRoutes(deps: ServerDeps): Route[] {
-	const routes = [...buildApiRoutes(deps)];
+	// The single-assignment service exposes the console and only two mutations.
+	const routes = buildApiRoutes(deps).filter(
+		({ method, pattern }) =>
+			!deps.assignment ||
+			method === "GET" ||
+			(method === "POST" && (pattern === "/runs" || pattern === "/runs/:id/cancel")),
+	);
 	if (deps.uiDistDir !== null) {
 		routes.push({
 			method: "GET",

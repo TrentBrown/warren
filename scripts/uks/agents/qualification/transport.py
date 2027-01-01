@@ -10,6 +10,7 @@ from contextlib import contextmanager
 
 from cluster import timeout
 from codex_controller import Checked, Removal
+from handshake import handshake
 from exercise import AFTER, BEFORE, browser_proof, files
 from restricted import RestrictedRemote
 from targets import Local, Remote
@@ -107,32 +108,32 @@ class Driver:
         return self.uid
 
     @contextmanager
-    def tunnel(self, link, secret):
+    def tunnel(self, link, secret, stopped=None):
         with socket.socket(socket.AF_UNIX) as listener:
             listener.bind(str(link / "worker"))
-            with self._stream(listener, secret) as broken:
+            with self._stream(listener, secret, stopped) as broken:
                 yield broken
 
     @contextmanager
-    def loopback(self, secret):
+    def loopback(self, secret, stopped):
         """Only for a supervisor and app-server in a dedicated network namespace."""
         with socket.socket(socket.AF_INET) as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
-            with self._stream(listener, secret) as broken:
+            with self._stream(listener, secret, stopped) as broken:
                 yield port, broken
 
     @contextmanager
-    def _stream(self, listener, secret):
+    def _stream(self, listener, secret, stopped):
         uid = self.identity(self.job)
         require(not self.busy and not self.closed)
         self.busy = True
+        if stopped:
+            require(not stopped())
         with child(self.target.command("serve")) as p:
             listener.listen(1)
             listener.settimeout(20)
-            require(p.stdout.readline(90) == f"READY {uid}\n".encode())
-            write(p.stdin, self.payload + hashlib.sha256(secret.encode()).digest())
-            require(p.stdout.readline(30) == b"TUNNEL\n")
+            handshake(p, uid, self.payload, secret, stopped)
             broken = threading.Event()
             closed = threading.Event()
             thread = threading.Thread(

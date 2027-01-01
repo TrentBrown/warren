@@ -31,7 +31,7 @@ class Release(unittest.TestCase):
         self.store = Ledger(root / "state", "fixture", root / "repo")
         self.addCleanup(self.store.db.close)
         self.operator = Mock()
-        self.session = Mock(closed=True)
+        self.session = Mock(closed=True, account=(CANARY, "plus"))
         self.operator.observe.return_value = True
         self.driver = Worker(self.store)
         self.driver.closed = self.driver.browser_checked = self.driver.clean_exit = True
@@ -43,7 +43,7 @@ class Release(unittest.TestCase):
             patch("assignment_fixtures.PROMPT", pilot.PROMPT),
             Native().connect(uid, stopped) as link,
         ):
-            self.assertNotIn(CANARY, repr(self.driver.files))
+            self.assertNotIn(self.session.account[0], repr(self.driver.files))
             self.driver.files["index.html"] = (0o644, AFTER)
             yield link
 
@@ -65,13 +65,19 @@ class Release(unittest.TestCase):
                 self.operator.observe.side_effect = lambda job, uid, stage: (
                     stage != "removed"
                 )
+            if reject == "late":
+
+                def lose_observer(stage, *_):
+                    if stage == "RELEASE":
+                        self.operator.observe.return_value = False
+                    return True
+
+                private.confirm.side_effect = lose_observer
             with self.assertRaises(Refused):
                 assignment.run()
             self.assertTrue(h.halted.is_set())
             self.assertEqual(self.store.get(h.job)["state"], "failed")
-            self.assertEqual(
-                self.store.get(h.job)["account_pending"], int(reject != "RELEASE")
-            )
+            self.assertEqual(self.store.get(h.job)["account_pending"], 1)
             self.assertEqual(self.driver.stops, 1)
             self.assertEqual(
                 sp.check_output(
@@ -87,6 +93,36 @@ class Release(unittest.TestCase):
             pilot.stage(self.store, self.active, self.session, self.operator),
         ):
             self.fail()
+
+    def test_lost_while_releasing(self):
+        self.exercise("late")
+
+    def test_pending_cancel(self):
+        with (
+            patch.object(pilot, "RestrictedRemote"),
+            patch.object(pilot, "Driver", return_value=self.driver),
+            pilot.stage(
+                self.store, self.active, self.session, self.operator
+            ) as assignment,
+        ):
+            h = assignment.host
+            profile = h.admission.profile(h.job)
+            self.assertFalse(h.command(dict(op="start", **profile))["account"])
+
+            def cancel_during_check():
+                state = h.command(dict(op="cancel", **profile))
+                self.assertTrue(state["account"] and state["stop"])
+                self.assertEqual(state["phase"], "cancelled")
+                raise Refused()
+
+            self.session.verify.side_effect = cancel_during_check
+            with self.assertRaises(Refused):
+                assignment.run()
+            self.session.verify.assert_called_with()
+            self.session.connector.assert_not_called()
+            self.assertTrue(h.command(dict(op="inspect", **profile))["account"])
+            self.store.confirm_account(h.job)
+            self.assertFalse(h.command(dict(op="inspect", **profile))["account"])
 
     def test_closed(self):
         self.exercise("CLOSED")
