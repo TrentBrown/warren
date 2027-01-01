@@ -83,7 +83,11 @@ class PrivateTTY(unittest.TestCase):
 
         def tty(path, mode):
             self.assertEqual(path, "/dev/tty")
-            return native_open(os.ttyname(slave), mode)
+            return native_open(
+                os.ttyname(slave),
+                mode,
+                opener=lambda path, flags: os.open(path, flags | os.O_NOCTTY),
+            )
 
         terminal = Terminal()
         proof = Mock(tree="fixture-tree")
