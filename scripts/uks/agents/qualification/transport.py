@@ -1,6 +1,5 @@
 """Bounded stream and checked workspace driver for one verified executor."""
 
-import hashlib
 import os
 import select
 import socket
