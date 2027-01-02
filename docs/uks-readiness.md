@@ -155,15 +155,21 @@ scoped access. Keep write credentials out of the preflight.
 
 ### Profile and kit
 
-Use an operator-owned directory on an encrypted local filesystem outside any checkout. Set directory permissions to 0700 and file permissions to 0600. Use absolute canonical paths and regular files with one link, with no concurrent writers. Keep shell tracing and debug logging off. Do not put secrets in the profile, command line, source tree or PR.
+First follow [Protecting the Warren pilot files](uks-protected-storage.md). Verify the encrypted directory **before staging even a draft**. Use the mount check defined there throughout this procedure. Neither host-wide encryption nor FileVault inspection is required. Keep private inputs outside every checkout. Use absolute canonical paths, owner-only directories (0700), single-link regular files (0600) and one writer. Keep shell tracing and debug logging off. Do not put secrets in the profile, command line, source tree or PR.
+
+For a fresh mount, in the same Bash session, keep the renderer's temporary output under the mount too. On resumption verify the existing paths and permissions instead of re-creating directories.
 
 ```bash
+set -euo pipefail
 umask 077
-private="$HOME/warren-pilot"
-mkdir -m 700 "$private"
+require_pilot_mount || exit 1
+private="$clear"
 profile="$private/profile.json"
 kit="$private/kit"
-secrets="$HOME/.config/warren-uks-spike"
+secrets="$private/credentials"
+state="$private/state"
+export TMPDIR="$private/tmp"
+mkdir -m 700 "$TMPDIR" "$secrets"
 ```
 
 Create `$profile` privately. Replace **all** example settings. This template deliberately fails validation. Use the actual stable public egress IPv4 /32 of the operator and verify ownership. Check the private RFC1918 /24 against every connected network, VPN, pod and Service range. Confirm the account, Chicago availability, cluster name uniqueness and the version to deploy.
@@ -191,11 +197,12 @@ Create `$profile` privately. Replace **all** example settings. This template del
 }
 ```
 
-Use lower-case GitHub names and a short lower-case cluster name starting with a letter. Use single-line names and references without surrounding whitespace. Git names can contain accents and apostrophes. Avoid angle brackets and Kubernetes variable expansion syntax. Use a canonical absolute state directory such as `/home/operator/.local/state/warren-pilot`. Record encrypted backup and isolated restore exercise references. Verify the state directory is dedicated, private and recoverable. The tools only record these settings.
+Use lower-case GitHub names and a short lower-case cluster name starting with a letter. Use single-line names and references without surrounding whitespace. Git names can contain accents and apostrophes. Avoid angle brackets and Kubernetes variable expansion syntax. Set `stateDirectory` to the canonical absolute value of `$state` inside this mount. Reserve it for later authorized use. Record references to the source-encrypted off-host backup plan and the verified isolated restore exercise. Keep the recovery identity separate. Require a successful rehearsal with harmless data on the intended recovery path before a go. Verify the state directory is dedicated, private and recoverable. The tools only record these settings.
 
 Set positive whole USD cents for the total pilot and positive whole minutes from the first billable creation. The stop owner must monitor time and actual spend, including disks, IPs, control plane, traffic, agent usage and teardown time. Agree on an early stop margin, alert and authorize a cleanup procedure before creation. These are **manual thresholds**. The autoscaler range limits its worker target. The server defaults to three concurrent runs per project. A positive project setting for `admission.maxConcurrentRuns` overrides that default. Inspect every pilot project and remove higher overrides before enabling dispatch. Neither caps billing, provides three guaranteed slots or prevents other projects from submitting work.
 
 ```bash
+require_pilot_mount || exit 1
 bun --no-env-file scripts/uks/pilot.ts prepare "$profile" "$kit"
 ```
 
@@ -206,6 +213,7 @@ This creates a new private directory after a local render. It refuses overwrites
 Provide six separate private files under `$secrets` using an approved credential manager. Use nonempty single-line values for `upcloud-token`, `ghcr-pat`, `repo-pat`, `postgres-password`, `warren-api-token` and `claude-oauth-token`. A single LF or CRLF terminator is optional. Tokens must have no whitespace. Supply the original database password without URL escaping. The helper uses jq to encode it only in the Warren connection URL.
 
 ```bash
+require_pilot_mount || exit 1
 bun --no-env-file scripts/uks/pilot.ts check "$profile" "$kit" "$secrets"
 ```
 
@@ -216,6 +224,7 @@ This re-renders locally, compares every kit file with the supplied original and 
 Only run this with permission to contact the services. First confirm the current usage in `inUse` account-wide with the operator and inventory, including other zones. Confirm the three full SHA tags exist in the designated GHCR namespace. Building locally does not publish them. If absent, stop and obtain separate approval for a clean build, credential scan and publication. Use the full revision for `IMAGE_TAG`. Keep all private inputs away from build contexts.
 
 ```bash
+require_pilot_mount || exit 1
 bun --no-env-file scripts/uks/pilot.ts probe "$profile" "$kit" "$secrets"
 ```
 
@@ -240,7 +249,7 @@ Require the selected pair of complete independent GateReeve reviews, resolution 
 
 **Stop for fresh approval before provisioning.** Bring the checked profile, inventory, pricing, backup and stop plan to that decision privately. After approval, use the following gates.
 
-1. Use a single writer in the private state directory with a copy of the reviewed module's `*.tf`, lockfile and generated variables. Review the plan against the expected new inventory. Back up inputs and state encrypted off-host before and after changes, recording revision, checksums and resource IDs. Never mix with example or existing state.
+1. Use a single writer in the private state directory with a copy of the reviewed module's `*.tf`, lockfile and generated variables. Review the plan against the expected new inventory. Before and after changes, [encrypt the backup locally](uks-protected-storage.md#encrypt-a-backup-at-the-source) and transfer only ciphertext off-host with approval. Record revision, checksums and resource IDs. Never mix with example or existing state.
 2. Verify the cluster context, control plane access and worker readiness. For this pilot use the private state directory for **every** OpenTofu command, including output, later plans and teardown. Skip the checkout-based state example in the general procedure. From the repository root set `state` to the approved absolute `stateDirectory` and run `tofu -chdir="$state" output -json addons | bun --no-env-file scripts/render-upcloud-addons.ts` with pipefail enabled. Compare the UUID with the new cluster and inspect the 2–3 bounds. Keep warm capacity and experimental runtimes off. Stage only the generated child as `deploy/k8s/overlays/upcloud-live/kustomization.yaml` in a dedicated deployment checkout. Recheck the render and use matching `GHCR_USER`, `GHCR_OWNER` and `WARREN_UKS_SECRETS`. Review the [live procedure](../deploy/upcloud/README.md#future-live-rollout) before any write.
 3. Keep dispatch paused. Verify access restrictions, private pulls, storage, callbacks and [doctor checks](k8s-doctor.md). Exercise bounded synthetic load, drain and return to two workers. Stop on exposure, budget risk, failed health checks, stalled scaling or uncertain ownership. Require separate approval before any real job or capacity increase.
 4. Capture a consistent database dump and data volume backup. Restore to an isolated target with dispatch and delivery disabled. Compare IDs, run history, files and checksums and record recovery time. Follow the [recovery and teardown checklist](uks-rehearsal.md#recovery-and-separately-authorized-teardown). Retain originals until recovery is proven. Reconcile all billable resources with the owner.
