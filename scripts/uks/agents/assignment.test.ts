@@ -117,6 +117,7 @@ async function refusals(api: Awaited<ReturnType<typeof endpoint>>["api"], p: Ass
 	const body = { ...base, assignment: "codex" };
 	for (const input of [
 		base,
+		{ projectId: "local", agentName: "default" },
 		{ ...body, assignment: "other" },
 		{ ...body, digest: "0".repeat(64) },
 		{ ...body, command: "echo" },
@@ -138,6 +139,13 @@ async function exercise(dir: string, p: AssignmentProfile, cancel: boolean) {
 	const path = `/${p.runId}`;
 	try {
 		await refusals(s.api, p);
+		const creation = await fetch("http://localhost/projects", {
+			unix: s.url,
+			headers,
+			method: "POST",
+			body: "{}",
+		});
+		expect(creation.status).toBe(405);
 		await mcp(dir, s.url, p, "submit", { prompt }, { result: {} });
 		await mcp(dir, s.url, p, "submit", { prompt }, { id: { prompt } });
 		expect(await tool("submit", { prompt: "unapproved" })).toBeNull();

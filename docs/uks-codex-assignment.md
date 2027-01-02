@@ -2,6 +2,8 @@
 
 This opt-in integration connects the T3 stdio client to the same Warren service and Runs database as the console. It is for a dedicated, supervised instance and a disposable repository. A live subscription transport, approved UKS driver, installation and cluster permission are separate operator prerequisites. No default deployment is changed.
 
+See the [supervised Codex pilot](uks-codex-supervised.md) for project installation, the native session and a disposable worker rehearsal.
+
 ## Local rehearsal
 
 The following commands use a Linux Warren checkout with Bun, Python 3.11+, Git and Playwright Chromium available.

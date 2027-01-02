@@ -16,7 +16,7 @@ __all__ = ["Checked", "NeverCreated", "Removal", "own", "request"]
 PROFILE = "warren-codex-controller-v1"
 
 
-def request(ledger, request_id, base):
+def request(ledger, request_id, base, *, signed_in=False):
     """The caller supplies a random idempotency key, never a prompt."""
     opaque(request_id)
     with ledger.transaction():
@@ -30,6 +30,8 @@ def request(ledger, request_id, base):
             )
         except sqlite3.IntegrityError:
             raise Refused("Request already exists") from None
+        if signed_in:
+            ledger.db.execute("UPDATE sessions SET account_pending=1 WHERE id=?", (job,))
         emit(ledger.db, job, "requested")
     return job
 
@@ -192,5 +194,7 @@ class Controller:
             require(confirm("RELEASE", self.job, proof) is True)
             result = publish(ws, proof, lambda: self.store.release(self.job), verify_source)
         finally:
-            self._finish(result, pending)
+            # Preserve a pre-authenticated hold through any inconclusive publication.
+            unresolved = result is None and bool(self.store.get(self.job)["account_pending"])
+            self._finish(result, pending or unresolved)
         return result

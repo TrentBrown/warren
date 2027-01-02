@@ -18,7 +18,7 @@ def snapshot(store, job):
         "phase": phase,
         "generation": row["uid"],
         "stop": bool(row["stop"]),
-        "account": bool(row["account_pending"]),
+        "account": phase in ("failed", "cancelled") and bool(row["account_pending"]),
     }
     if phase == "complete":
         require(not row["reserved"] and not row["stop"] and not row["account_pending"])

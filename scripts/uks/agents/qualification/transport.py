@@ -1,6 +1,5 @@
 """Bounded stream and checked workspace driver for one verified executor."""
 
-import hashlib
 import os
 import select
 import socket
@@ -10,6 +9,7 @@ from contextlib import contextmanager
 
 from cluster import timeout
 from codex_controller import Checked, Removal
+from handshake import handshake
 from exercise import AFTER, BEFORE, browser_proof, files
 from restricted import RestrictedRemote
 from targets import Local, Remote
@@ -84,6 +84,7 @@ class Driver:
         self.clean_exit = False
         self.uid = None
         self.busy = False
+        self.stopped = None
         self.forwarding = threading.Event()
         self.closed = False
         self.turn_verified = False
@@ -107,20 +108,31 @@ class Driver:
         return self.uid
 
     @contextmanager
-    def tunnel(self, link, secret):
+    def tunnel(self, link, secret, stopped=None):
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(str(link / "worker"))
+            with self._stream(listener, secret, stopped) as broken:
+                yield broken
+
+    @contextmanager
+    def loopback(self, secret, stopped):
+        """Only for a supervisor and app-server in a dedicated network namespace."""
+        with socket.socket(socket.AF_INET) as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            with self._stream(listener, secret, stopped) as broken:
+                yield port, broken
+
+    @contextmanager
+    def _stream(self, listener, secret, stopped):
         uid = self.identity(self.job)
         require(not self.busy and not self.closed)
         self.busy = True
-        with (
-            socket.socket(socket.AF_UNIX) as listener,
-            child(self.target.command("serve")) as p,
-        ):
-            listener.bind(str(link / "worker"))
+        self.stopped = stopped
+        with child(self.command("serve")) as p:
             listener.listen(1)
             listener.settimeout(20)
-            require(p.stdout.readline(90) == f"READY {uid}\n".encode())
-            write(p.stdin, self.payload + hashlib.sha256(secret.encode()).digest())
-            require(p.stdout.readline(30) == b"TUNNEL\n")
+            handshake(p, uid, self.payload, secret, stopped)
             broken = threading.Event()
             closed = threading.Event()
             thread = threading.Thread(
@@ -143,13 +155,23 @@ class Driver:
         self.closed = True
         self.busy = False
 
+    def command(self, action):
+        if self.stopped:
+            require(not self.stopped())
+        args = self.target.command(action)
+        # Policy, owner and Pod checks above can block. Never rely solely on
+        # the stop snapshot taken before them for either executor invocation.
+        if self.stopped:
+            require(not self.stopped())
+        return args
+
     def check(self, job, uid):
         require(self.turn_verified and self.closed and not self.forwarding.is_set())
         require(
             not self.busy and not self.browser_checked and self.identity(job) == uid
         )
         challenge = os.urandom(32)
-        with timeout(80), child(self.target.command("check")) as p:
+        with timeout(80), child(self.command("check")) as p:
             write(p.stdin, challenge)
             p.stdin.close()
             raw = p.stdout.read(4097)
