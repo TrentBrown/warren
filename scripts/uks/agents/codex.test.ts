@@ -7,6 +7,7 @@ if (process.platform === "linux") {
 		"test_supervised",
 		"test_supervised_boundaries",
 		"test_supervised_validation",
+		"test_supervised_duration",
 		"test_supervised_events",
 		"test_supervised_order",
 		"test_supervised_payload",

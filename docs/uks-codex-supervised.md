@@ -91,6 +91,8 @@ This adapter targets the pinned client and one text turn. The thread reply, star
 
 Turn timestamps have whole-second precision. Every item's start and end must fall within the reported turn boundaries, including the entire final second. The controller checks late timestamps against earlier items. Parallel tool calls may overlap.
 
+When Codex reports a duration, Warren checks that the timestamps allow that duration. A turn must cover the interval from the first item start to the last item completion, even if a turn timestamp arrives late. Overlapping calls count once. Item timestamps are precise to the millisecond. A command may take less time than its enclosing item.
+
 Before showing a device challenge, Warren requires a login ID, verification URL and code made of printable ASCII without whitespace. The URL must begin with `https://auth.openai.com/` and contain no backslash. An invalid challenge stops sign-in before the terminal prompt.
 
 During device sign-in, the controller accepts a ChatGPT account notice and a routing-ready notice on either side of the successful login event through the initial capacity read. Any reported plan must match the directly verified account. Further account changes stop the job. If admission fails after sign-in begins, the controller attempts logout once while the process is reachable. A missing logout confirmation requires a personal account check.

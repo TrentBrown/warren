@@ -3,9 +3,17 @@
 from codex_protocol import CWD
 from wire import require
 
-from .payload import bind_times, count, nonempty, optional, string, timing, token_usage
+from .payload import (
+    bind_times,
+    check_span,
+    count,
+    nonempty,
+    optional,
+    string,
+    timing,
+    token_usage,
+)
 from .turn_record import DELTAS
-
 
 # A method outside this one-turn protocol must never be treated as an
 # ignorable notice, even when drained before the next outbound request.
@@ -48,7 +56,7 @@ class ThreadEvidence:
         self.uid = None
         self.started = False
         self.turn_times = {}
-        self.item_seconds = None
+        self.item_bounds = None
         self.item_times = {}
         self.prompt_end_ms = None
         self.in_turn = False
@@ -105,16 +113,10 @@ class ThreadEvidence:
         self.check_window()
 
     def check_window(self, stamp_ms=None):
-        # The server reports turn boundaries in whole seconds. Keep both
-        # extremes across completed and overlapping items for late replies.
         if stamp_ms is not None:
-            second = stamp_ms // 1000
-            first, last = self.item_seconds or (second, second)
-            self.item_seconds = min(first, second), max(last, second)
-        if self.item_seconds is not None:
-            first, last = self.item_seconds
-            require(self.turn_times.get("startedAt", first) <= first)
-            require(self.turn_times.get("completedAt", last) >= last)
+            first, last = self.item_bounds or (stamp_ms, stamp_ms)
+            self.item_bounds = min(first, stamp_ms), max(last, stamp_ms)
+        check_span(self.turn_times, turn=True, items=self.item_bounds)
 
     def item_time(self, method, fields):
         require("threadId" in fields and "turnId" in fields)
@@ -137,6 +139,7 @@ class ThreadEvidence:
         for record in (fields, item):
             timing(record, start, "startedAtMs", "completedAtMs")
             bind_times(known, record, "startedAtMs", "completedAtMs")
+        check_span(known, command=item.get("type") == "commandExecution")
         self.check_window(stamp)
         if start:
             # Only the prompt is a prerequisite for every output. Tool calls

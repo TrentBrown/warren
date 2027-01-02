@@ -131,18 +131,49 @@ def bind_times(known, record, begin, end):
         if value is not None:
             count(value)
             require(known.setdefault(key, value) == value)
-    if begin in known and end in known:
-        require(known[begin] <= known[end])
+
+
+def millisecond_bounds(value, unit):
+    if value is None:
+        return 0, float("inf")
+    first = value * unit
+    return first, first + unit - 1
+
+
+def check_span(times, *, turn=False, items=None, command=False):
+    """Require one possible start and end consistent with all known times."""
+    unit = 1000 if turn else 1
+    earliest_start, latest_start = millisecond_bounds(
+        times.get("startedAt" if turn else "startedAtMs"), unit
+    )
+    earliest_end, latest_end = millisecond_bounds(
+        times.get("completedAt" if turn else "completedAtMs"), unit
+    )
+    if items is not None:
+        # The turn must cover the full span, even for overlapping items.
+        first, last = items
+        latest_start = min(latest_start, first)
+        earliest_end = max(earliest_end, last)
+    require(earliest_start <= latest_start and earliest_end <= latest_end)
+    require(earliest_start <= latest_end)
+    duration = times.get("durationMs")
+    if duration is not None:
+        # Command execution may occupy only part of its item's lifetime.
+        minimum = 0 if command else max(0, earliest_end - latest_start)
+        require(minimum <= duration <= latest_end - earliest_start)
 
 
 def timing(record, start, begin_key, end_key):
     for key in (begin_key, end_key, "durationMs"):
         optional(record, key, count)
-    begin, end = record.get(begin_key), record.get(end_key)
     if start:
-        require(end is None and record.get("durationMs") is None)
-    elif begin is not None and end is not None:
-        require(end >= begin)
+        require(record.get(end_key) is None and record.get("durationMs") is None)
+    else:
+        check_span(
+            record,
+            turn=begin_key == "startedAt",
+            command=record.get("type") == "commandExecution",
+        )
 
 
 def item_body(item, start):
