@@ -82,6 +82,21 @@ class LoginTransition:
             signed_in_event(event)
 
 
+def device_field(value, limit):
+    value = text(value, limit)
+    require(value and value.isascii() and value.isprintable() and " " not in value)
+    return value
+
+
+def device_challenge(pending):
+    require(type(pending) is dict and pending.get("type") == "chatgptDeviceCode")
+    expected = device_field(pending.get("loginId"), 256)
+    url = device_field(pending.get("verificationUrl"), 512)
+    code = device_field(pending.get("userCode"), 128)
+    require(url.startswith("https://auth.openai.com/") and "\\" not in url)
+    return expected, url, code
+
+
 def sign_in(rpc, private, transition=None):
     transition = transition or LoginTransition()
     rpc.observe = before_device
@@ -89,14 +104,7 @@ def sign_in(rpc, private, transition=None):
     pending = rpc.ask("account/login/start", type="chatgptDeviceCode")
     # Only our own device exchange can arm cleanup. Never log out an existing user.
     transition.attempted = True
-    require(pending["type"] == "chatgptDeviceCode")
-    expected = text(pending["loginId"], 256)
-    url = text(pending["verificationUrl"], 512)
-    code = text(pending["userCode"], 128)
-    require(
-        expected and url.startswith("https://auth.openai.com/") and url.isprintable()
-    )
-    require(code and code.isascii() and code.isprintable())
+    expected, url, code = device_challenge(pending)
     # Only the explicit pending device read may see one login terminal.
     rpc.observe = transition.observe
     private.device(url, code)
@@ -104,7 +112,7 @@ def sign_in(rpc, private, transition=None):
         event = rpc.read()
         if event["method"] == "account/login/completed":
             params = event["params"]
-            require(params["loginId"] == expected and params["success"] is True)
+            require(params.get("loginId") == expected and params.get("success") is True)
             require(params.get("error") is None)
             transition.completed = True
             break

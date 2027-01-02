@@ -123,6 +123,18 @@ def item_identity(item):
     return (kind,)
 
 
+def bind_times(known, record, begin, end):
+    # Replies and notifications can arrive in either order. Bind all reported
+    # values, including the end when it is the first timestamp we learn.
+    for key in (begin, end, "durationMs"):
+        value = record.get(key)
+        if value is not None:
+            count(value)
+            require(known.setdefault(key, value) == value)
+    if begin in known and end in known:
+        require(known[begin] <= known[end])
+
+
 def timing(record, start, begin_key, end_key):
     for key in (begin_key, end_key, "durationMs"):
         optional(record, key, count)

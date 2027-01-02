@@ -3,7 +3,7 @@
 from codex_protocol import CWD
 from wire import require
 
-from .payload import count, nonempty, optional, string, timing, token_usage
+from .payload import bind_times, count, nonempty, optional, string, timing, token_usage
 from .turn_record import DELTAS
 
 
@@ -42,24 +42,13 @@ def system_notice(method, fields):
         optional(fields, "path", nonempty)
 
 
-def bind_times(known, record, begin, end):
-    # Replies and notifications can arrive in either order. Bind all reported
-    # values, including the end when it is the first timestamp we learn.
-    for key in (begin, end, "durationMs"):
-        value = record.get(key)
-        if value is not None:
-            count(value)
-            require(known.setdefault(key, value) == value)
-    if begin in known and end in known:
-        require(known[begin] <= known[end])
-
-
 class ThreadEvidence:
     def __init__(self):
         self.ids = {}
         self.uid = None
         self.started = False
         self.turn_times = {}
+        self.item_seconds = None
         self.item_times = {}
         self.prompt_end_ms = None
         self.in_turn = False
@@ -113,6 +102,19 @@ class ThreadEvidence:
 
     def turn_time(self, turn):
         bind_times(self.turn_times, turn, "startedAt", "completedAt")
+        self.check_window()
+
+    def check_window(self, stamp_ms=None):
+        # The server reports turn boundaries in whole seconds. Keep both
+        # extremes across completed and overlapping items for late replies.
+        if stamp_ms is not None:
+            second = stamp_ms // 1000
+            first, last = self.item_seconds or (second, second)
+            self.item_seconds = min(first, second), max(last, second)
+        if self.item_seconds is not None:
+            first, last = self.item_seconds
+            require(self.turn_times.get("startedAt", first) <= first)
+            require(self.turn_times.get("completedAt", last) >= last)
 
     def item_time(self, method, fields):
         require("threadId" in fields and "turnId" in fields)
@@ -123,7 +125,8 @@ class ThreadEvidence:
         key = item.get("id")
         nonempty(key)
         start = method == "item/started"
-        count(fields.get("startedAtMs" if start else "completedAtMs"))
+        stamp = fields.get("startedAtMs" if start else "completedAtMs")
+        count(stamp)
         if start:
             require(key not in self.item_times)
             known = {}
@@ -134,6 +137,7 @@ class ThreadEvidence:
         for record in (fields, item):
             timing(record, start, "startedAtMs", "completedAtMs")
             bind_times(known, record, "startedAtMs", "completedAtMs")
+        self.check_window(stamp)
         if start:
             # Only the prompt is a prerequisite for every output. Tool calls
             # can overlap and finish in a different order from their starts.
